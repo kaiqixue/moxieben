@@ -197,7 +197,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-function hasDirty() { return state.newTaskDirty || state.drafts.size > 0 || Translation.hasDirty() || Writing.hasDirty(); }
+function hasDirty() { return state.newTaskDirty || state.drafts.size > 0 || Translation.hasDirty() || Writing.hasDirty() || (typeof Practice!=='undefined'&&Practice.hasDirty()); }
 async function navigate(path, replace = false) {
   return Nav.go(path,replace);
 }
@@ -226,13 +226,13 @@ async function route() {
   attentionQueue = null;attentionContext=null;attentionLoadError='';photoRotations.clear();
   const version = ++state.routeVersion;
   const path = location.pathname;
-  const navMore=$('.nav-more');if(navMore)navMore.open=path==='/settings' && !matchMedia('(max-width: 680px)').matches;
+  const navMore=$('.nav-more');if(navMore)navMore.open=['/settings','/ai-settings'].includes(path) && !matchMedia('(max-width: 680px)').matches;
   lastPath = path+location.search;
   $('#main').innerHTML = loadingHTML('正在加载…');
   try {
     $$('.nav-item[data-nav]').forEach(link => {
       const fromList=path==='/'&&Workbench.legacyList();
-      const active=link.pathname==='/settings'?path==='/settings':
+      const active=['/settings','/ai-settings','/practice'].includes(link.pathname)?path===link.pathname:
         link.pathname==='/classes'?/^\/(classes|students)(?:\/|$)/.test(path):
         link.pathname==='/assignments'?fromList||/^\/(assignments|tasks|submissions)(?:\/|$)/.test(path):
         path==='/'&&!fromList;
@@ -242,7 +242,9 @@ async function route() {
     const workspaceMatch=path.match(/^\/assignments\/(\d+)(\/analysis)?\/?$/);
     if(workspaceMatch){if(workspaceMatch[2])await Analysis.render(Number(workspaceMatch[1]));else await Workspace.route(Number(workspaceMatch[1]));return;}
     if (await routeClasses(path)) return;
+    if (path === '/ai-settings') { await renderAISettings(); return; }
     if (path === '/settings') { await renderSettings(); return; }
+    if (path === '/practice') { await Practice.render(); return; }
     if (path === '/tasks/new') { renderNewTask(); await Workbench.mountCreation(); return; }
     const taskMatch = path.match(/^\/tasks\/(\d+)\/?$/);
     const submissionMatch = path.match(/^\/submissions\/(\d+)\/?$/);
@@ -298,30 +300,53 @@ async function route() {
 }
 
 async function renderSettings() {
-  $('#breadcrumb').textContent = '工作台 / 识别设置';
+  $('#breadcrumb').textContent = '工作台 / OCR 服务设置';
   const version = state.routeVersion;
   const data = await api('/api/settings');
   if (version !== state.routeVersion || location.pathname !== '/settings') return;
-  $('#main').innerHTML = heading('识别设置', '选择本机识别、PaddleOCR 云端或 OpenAI 兼容图片接口。', '<a class="btn" href="/" data-nav>返回工作台</a>') +
-    `<form id="settings-form" class="card"><div class="card-header"><div><h2>识别方式</h2><p>设置同时作用于照片中的学生身份与英文作答识别。云端速度取决于服务与网络。</p></div></div><div class="card-content form-grid"><label class="field">识别方式<select name="provider"><option value="local" ${data.provider === 'local' ? 'selected' : ''}>本机 PaddleOCR</option><option value="paddle_cloud" ${data.provider === 'paddle_cloud' ? 'selected' : ''}>PaddleOCR 云端（Jobs API）</option><option value="openai_compatible" ${data.provider === 'openai_compatible' ? 'selected' : ''}>OpenAI 兼容图片接口</option></select></label><p id="settings-local-note" class="notice">本机处理照片，不向外部服务上传；首次加载模型和 CPU 识别可能较慢。</p><div id="settings-openai-fields" class="form-grid"><label class="field">API 地址<input name="base_url" value="${escapeHTML(data.base_url || '')}" placeholder="https://api.example.com/v1"></label><label class="field">模型名<input name="model" value="${escapeHTML(data.model || '')}" placeholder="支持图片的模型名"></label><label class="field">OpenAI 兼容接口 API Key <span id="settings-key-status" class="muted tiny">${data.api_key_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置密钥"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除 OpenAI 接口 Key（请同时切到其他方式）</label></div><div id="settings-paddle-fields" class="form-grid"><label class="field">PaddleOCR Jobs 接口地址<input name="paddle_url" value="${escapeHTML(data.paddle_url || '')}" placeholder="https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"></label><label class="field">PaddleOCR 模型<input name="paddle_model" value="${escapeHTML(data.paddle_model || 'PaddleOCR-VL-1.6')}"></label><label class="field">PaddleOCR Token <span id="settings-paddle-status" class="muted tiny">${data.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="paddle_token" type="password" autocomplete="new-password" placeholder="填入 AI Studio 提供的 Token"></label><label class="inline-check"><input name="clear_paddle_token" type="checkbox">清除 PaddleOCR Token（请同时切到其他方式）</label><div class="notice">PaddleOCR 将提交图片任务、等待云端识别并下载文字结果，最长等待约 3 分钟，请保持页面打开。版面区域需要老师核对。</div></div><p class="tiny muted">凭据分开保存在本机数据库，页面不会回显。留空保留原凭据；测试连接会保存设置并发送一张系统样例图，服务商可能计费。</p><div class="button-row"><button class="btn primary" type="submit">保存设置</button><button class="btn" type="button" data-settings-action="test">保存并测试图片连接</button></div><div id="settings-message" role="status" aria-live="polite"></div><div class="notice warn" id="settings-cloud-note">云端模式会把照片发送到所填写的服务。自动批改会直接生成最终成绩，教师可对照原图修改并保存改判。</div></div></form>`;
+  $('#main').innerHTML = heading('OCR 服务设置', '配置当前账号的照片文字识别服务；AI 评分服务在独立页面管理。', '<a class="btn" href="/" data-nav>返回工作台</a>') +
+    `<form id="settings-form" class="card"><div class="card-header"><div><h2>识别方式</h2><p>设置同时作用于照片中的学生身份与英文作答识别。云端速度取决于服务与网络。</p><p id="settings-source">${data.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div></div><div class="card-content form-grid"><label class="field">识别方式<select name="provider">${data.local_available?`<option value="local" ${data.provider==='local'?'selected':''}>本机 PaddleOCR</option>`:''}<option value="paddle_cloud" ${data.provider === 'paddle_cloud' ? 'selected' : ''}>PaddleOCR 云端（Jobs API）</option><option value="openai_compatible" ${data.provider === 'openai_compatible' ? 'selected' : ''}>OpenAI 兼容图片接口</option></select></label><p id="settings-local-note" class="notice">本机处理照片，不向外部服务上传；首次加载模型和 CPU 识别可能较慢。</p><div id="settings-openai-fields" class="form-grid"><label class="field">API 地址<input name="base_url" value="${escapeHTML(data.base_url || '')}" placeholder="https://api.example.com/v1"></label><label class="field">模型名<input name="model" value="${escapeHTML(data.model || '')}" placeholder="支持图片的模型名"></label><label class="field">OpenAI 兼容接口 API Key <span id="settings-key-status" class="muted tiny">${data.api_key_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置密钥"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 OCR Key</label></div><div id="settings-paddle-fields" class="form-grid"><label class="field">PaddleOCR Jobs 接口地址<input name="paddle_url" value="${escapeHTML(data.paddle_url || '')}" placeholder="https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"></label><label class="field">PaddleOCR 模型<input name="paddle_model" value="${escapeHTML(data.paddle_model || 'PaddleOCR-VL-1.6')}"></label><label class="field">PaddleOCR Token <span id="settings-paddle-status" class="muted tiny">${data.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="paddle_token" type="password" autocomplete="new-password" placeholder="填入 AI Studio 提供的 Token"></label><label class="inline-check"><input name="clear_paddle_token" type="checkbox">清除当前账号使用的 PaddleOCR Token</label><div class="notice">PaddleOCR 将提交图片任务、等待云端识别并下载文字结果，最长等待约 3 分钟，请保持页面打开。版面区域需要老师核对。</div></div><p class="tiny muted">凭据按账号分别保存，页面不会回显。留空保留当前凭据；更换地址须重新填写对应 Key 或 Token。仅保存不调用 OCR；连接测试会发送系统样例图，可能计费。</p><div class="button-row"><button class="btn primary" type="submit">保存设置</button><button class="btn" type="button" data-settings-action="test">保存并测试图片连接（可能计费）</button></div><div id="settings-message" role="status" aria-live="polite"></div><div class="notice warn" id="settings-cloud-note">照片将发送至你配置的 OCR 服务。识别结果仍需核对；翻译、作文的 AI 建议分和教师最终成绩保持分离。</div></div></form>`;
   updateSettingsProvider();
-  const review = await api('/api/settings/ai-review');
-  if (version !== state.routeVersion || location.pathname !== '/settings') return;
-  $('#main').insertAdjacentHTML('beforeend', `<form id="ai-review-settings" class="card"><div class="card-content form-grid"><h2>批改后自动 AI 复核</h2><p>一次配置后，每次上传先对匹配失败的照片复核姓名、学号和班级，再在批改后按照片复核本次全部识别异常短答，不限制为 8 题，无需逐题打开。模型与可靠 OCR 相互印证时自动处理，老师只核对剩余冲突或看不清的题。使用支持图片的 OpenAI 兼容接口，独立于主 OCR 配置。</p><label class="inline-check"><input type="checkbox" name="enabled" ${review.enabled?'checked':''}>启用后台自动复核</label><label class="field">API 地址<input name="base_url" type="url" value="${escapeHTML(review.base_url)}" placeholder="https://api.example.com/v1"></label><label class="field">图片模型名<input name="model" value="${escapeHTML(review.model)}"></label><label class="field">API Key（${review.api_key_configured?'已配置，留空保留':'尚未配置'}）<input name="api_key" type="password" autocomplete="new-password"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除已保存的 Key</label><p class="notice">启用后会将单题裁图或整页照片（可能含姓名、学号）发送至此服务，可能产生费用。无法定位、看不清或识别仍冲突的题保留给老师；已确认答案不会自动覆盖。</p><div class="button-row"><button class="btn primary" type="submit">保存 AI 设置</button><button class="btn" type="submit" name="test" value="1">保存并测试图片接口（可能计费）</button></div><p data-ai-message role="status" aria-live="polite"></p></div></form>`);
+  $('#main').insertAdjacentHTML('beforeend','<section class="card"><div class="card-content"><h2>AI 批改与复核</h2><p>翻译、作文、AI 辅助分题与图片复核的服务在独立页面配置。</p><a class="btn" href="/ai-settings" data-nav>打开 AI 服务设置</a></div></section>');
+}
+async function renderAISettings() {
+  $('#breadcrumb').textContent='工作台 / AI 服务设置';
+  const version=state.routeVersion,review=await api('/api/settings/ai-review');
+  if(version!==state.routeVersion||location.pathname!=='/ai-settings')return;
+  $('#main').innerHTML=heading('AI 服务设置','配置当前账号的翻译、作文批改和 AI 辅助服务。','<a class="btn" href="/" data-nav>返回工作台</a>')+
+    `<form id="ai-review-settings" class="card"><div class="card-header"><div><h2>API 连接配置</h2><p data-ai-source>${review.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div><span class="badge" data-ai-key-status>${review.api_key_configured?'密钥已配置':'密钥尚未配置'}</span></div><div class="card-content form-grid"><p>翻译和作文批改、Word 的 AI 辅助分题共用此服务。主 OCR 设置独立管理；仅保存配置不会调用模型。</p><label class="field">API 地址<input name="base_url" type="url" maxlength="2000" value="${escapeHTML(review.base_url)}" placeholder="https://api.example.com/v1"><span class="muted tiny">使用 HTTPS 接口地址。更换地址时请重新填写 API Key。</span></label><label class="field">模型名称<input name="model" maxlength="2000" value="${escapeHTML(review.model)}" placeholder="服务商提供的模型标识"></label><label class="field">API Key<input name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="留空保留当前密钥"><span class="muted tiny">页面不会回显已保存的密钥。</span></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 Key</label><details><summary>可选：照片上传后的自动 AI 复核</summary><p>此功能需要模型支持图片，会将照片发送至配置的服务，可能包含姓名、学号。开启后，上传作业可能产生额外费用；未开启仍可手动请求翻译或作文评分。</p><label class="inline-check"><input name="enabled" type="checkbox" ${review.enabled?'checked':''}>启用后台自动图片复核</label></details><p class="notice">只有点击连接测试才会发送系统合成文本或样例图片，服务商可能计费。图片测试需模型支持图片；连接成功不等于评分质量已通过验收。</p><div class="button-row"><button class="btn primary" type="submit">保存配置</button><button class="btn" type="submit" name="test" value="text">保存并测试文本接口（可能计费）</button><button class="btn" type="submit" name="test" value="image">保存并测试图片接口（可能计费）</button></div><p data-ai-message role="status" aria-live="polite">尚未进行本页连接测试。</p></div></form>`;
 }
 
 document.addEventListener('submit', async event => {
   if(event.target.id !== 'ai-review-settings') return;
   event.preventDefault();
+  if(state.busy)return;
   const form=event.target, fields=form.elements, button=event.submitter;
+  if(button?.name==='test'&&!confirm('将保存配置并向此服务发送一份系统合成样例，可能产生 API 费用。是否继续？'))return;
   await busyAction(button, async () => {
-    await api('/api/settings/ai-review', {method:'PATCH',body:{enabled:fields.enabled.checked,
-      base_url:fields.base_url.value,model:fields.model.value,
-      api_key:fields.api_key.value,clear_key:fields.clear_key.checked}});
-    fields.api_key.value='';fields.clear_key.checked=false;
-    let message='AI 设置已保存。';
-    if(button?.name==='test') message=(await api('/api/settings/ai-review/test',{method:'POST',body:{}})).message;
-    $('[data-ai-message]',form).textContent=message;
+    const controls=$$('input,button',form).filter(el=>el!==button),disabled=controls.map(el=>el.disabled);
+    controls.forEach(el=>{el.disabled=true;});
+    $('[data-ai-message]',form).textContent='正在保存配置…';
+    try {
+      const saved=await api('/api/settings/ai-review', {method:'PATCH',body:{enabled:fields.enabled.checked,
+        base_url:fields.base_url.value,model:fields.model.value,
+        api_key:fields.api_key.value,clear_key:fields.clear_key.checked}});
+      fields.api_key.value='';fields.clear_key.checked=false;state.newTaskDirty=false;
+      if(!form.isConnected)return;
+      $('[data-ai-key-status]',form).textContent=saved.api_key_configured?'密钥已配置':'密钥尚未配置';
+      $('[data-ai-source]',form).textContent='当前使用本账号保存的配置。';
+      $('[data-ai-message]',form).textContent='AI 配置已保存，未调用模型。';
+      if(button?.name==='test'){
+        $('[data-ai-message]',form).textContent='配置已保存，正在测试连接…';
+        const result=await api('/api/settings/ai-review/test',{method:'POST',body:{mode:button.value}});
+        if(form.isConnected)$('[data-ai-message]',form).textContent=result.message;
+      }
+    } catch(error) {
+      if(form.isConnected)$('[data-ai-message]',form).textContent=error.message;
+      throw error;
+    } finally {
+      controls.forEach((el,i)=>{el.disabled=disabled[i];});
+    }
   });
 });
 function updateSettingsProvider() {
@@ -348,6 +373,7 @@ async function saveSettings(form) {
   form.elements.paddle_token.value = ''; form.elements.clear_paddle_token.checked = false;
   $('#settings-key-status').textContent = saved.api_key_configured ? '已配置；留空保持不变' : '尚未配置';
   $('#settings-paddle-status').textContent = saved.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置';
+  $('#settings-source').textContent='当前使用本账号保存的配置。';
   state.newTaskDirty = false;
   return saved;
 }
@@ -363,7 +389,8 @@ document.addEventListener('submit', async event => {
 });
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-settings-action="test"]');
-  if (!button) return;
+  if (!button||state.busy) return;
+  if(!confirm('将保存 OCR 配置，并向此服务发送一张系统样例图片，可能产生费用。是否继续？'))return;
   await busyAction(button,async () => {
     const saved = await saveSettings($('#settings-form'));
     $('#settings-message').textContent = saved.provider === 'paddle_cloud' ? '正在提交 PaddleOCR 样例任务并等待识别结果，最长约 3 分钟，请保持页面打开…' : '正在测试图片接口，请稍候…';
@@ -374,7 +401,7 @@ document.addEventListener('click', async event => {
   });
 });
 for (const eventName of ['input','change']) document.addEventListener(eventName,event => {
-  if (event.target.closest('#settings-form')) state.newTaskDirty = true;
+  if (event.target.closest('#settings-form,#ai-review-settings')) state.newTaskDirty = true;
 });
 
 function pollDashboard(previousTasks,version) {
@@ -414,7 +441,7 @@ function renderDashboard(tasks) {
 
 function answerRow(index, answer = '', question = {}) {
   const kind = question.scoring_mode === 'translation' ? 'translation' : question.kind || 'word';
-  return `<tr><td><input class="number-input" aria-label="题号" type="number" min="1" max="999" value="${question.number || index}" required style="width:65px"></td><td><select aria-label="第 ${index} 题类型">${Object.entries({...kindNames,translation:'中译英 · AI 建议评分'}).map(([value,label])=>`<option value="${value}" ${value===kind?'selected':''}>${label}</option>`).join('')}</select></td><td>${Translation.creationFields(question,kind)}${Writing.creationFields(question,kind)}<input class="answer-input" aria-label="第 ${index} 题标准答案" value="${escapeHTML(answer)}" placeholder="参考答案 / 范文（写作可留空）" ${Writing.isWriting(kind)?'':'required'} maxlength="4000"><details><summary>卷面题号 / 上下文（选填）</summary><label class="field">卷面分组<input class="paper-section-input" maxlength="40" value="${escapeHTML(question.paper_section||'')}" placeholder="例如 A（对应 Section A）"></label><label class="field">卷面原题号<input class="paper-number-input" type="number" min="1" max="999" value="${escapeHTML(question.paper_number||'')}" placeholder="分组内的原题号"></label><label class="field">题目上下文<textarea class="context-input" maxlength="10000" rows="3">${escapeHTML(question.context || '')}</textarea></label><label class="field">提示词<input class="hint-input" maxlength="200" value="${escapeHTML(question.hint || '')}"></label></details></td><td><input class="variant-input" aria-label="第 ${index} 题可接受写法" placeholder="多个写法 / 参考版本用 | 分隔" value="${escapeHTML((question.variants||[]).join(' | '))}" maxlength="20000"></td><td><input class="points-input" aria-label="第 ${index} 题分值" type="number" min="0.01" max="1000" step="0.01" value="${question.points===''||question.points==null?1:question.points}"></td><td><button type="button" class="icon-button" data-action="remove-row" aria-label="删除第 ${index} 题">×</button></td></tr>`;
+  return `<tr><td><input class="number-input" aria-label="题号" type="number" min="1" max="999" value="${question.number || index}" required style="width:65px"></td><td><select aria-label="第 ${index} 题类型">${Object.entries({...(kind==='unclassified'?{unclassified:'请选择题型'}:{}),...kindNames,translation:'中译英 · AI 建议评分'}).map(([value,label])=>`<option value="${value}" ${value===kind?'selected':''}>${label}</option>`).join('')}</select></td><td>${Translation.creationFields(question,kind)}${Writing.creationFields(question,kind)}<input class="answer-input" aria-label="第 ${index} 题标准答案" value="${escapeHTML(answer)}" placeholder="参考答案 / 范文（写作可留空）" ${Writing.isWriting(kind)?'':'required'} maxlength="4000"><details><summary>卷面题号 / 上下文（选填）</summary><label class="field">卷面分组<input class="paper-section-input" maxlength="40" value="${escapeHTML(question.paper_section||'')}" placeholder="例如 A（对应 Section A）"></label><label class="field">卷面原题号<input class="paper-number-input" type="number" min="1" max="999" value="${escapeHTML(question.paper_number||'')}" placeholder="分组内的原题号"></label><label class="field">题目上下文<textarea class="context-input" maxlength="10000" rows="3">${escapeHTML(question.context || '')}</textarea></label><label class="field">提示词<input class="hint-input" maxlength="200" value="${escapeHTML(question.hint || '')}"></label></details></td><td><input class="variant-input" aria-label="第 ${index} 题可接受写法" placeholder="多个写法 / 参考版本用 | 分隔" value="${escapeHTML((question.variants||[]).join(' | '))}" maxlength="20000"></td><td><input class="points-input" aria-label="第 ${index} 题分值" type="number" min="0.01" max="1000" step="0.01" value="${question.points===''||question.points==null?1:question.points}"></td><td><button type="button" class="icon-button" data-action="remove-row" aria-label="删除第 ${index} 题">×</button></td></tr>`;
 }
 function contextHTML(q) {
   return `${q.context ? `<div class="question-context"><span class="muted tiny">题目上下文</span><p>${escapeHTML(q.context)}</p></div>` : ''}${q.hint ? `<p class="tiny">提示词：<strong>${escapeHTML(q.hint)}</strong></p>` : ''}`;
@@ -424,25 +451,7 @@ function selectedWord(id) {
   if (!file || !/\.docx$/i.test(file.name) || file.size > 5*1024*1024) throw new Error('请选择不超过 5MB 的 Word（.docx）文件。');
   return file;
 }
-async function previewWord(useAI = false) {
-  const file = selectedWord('#word-file');
-  const hasAnswers = $$('#answer-rows .answer-input,#answer-rows textarea').some(input=>input.value.trim()) || $('#new-task-form').elements.task_name.value.trim() || $('#task-passage').value.trim() || $('#task-instructions').value.trim();
-  if (hasAnswers && !confirm('Word 预览将替换当前答案表及原文。尚未保存的内容会丢失，确定继续？')) return;
-  const body = new FormData(); body.append('file',file);
-  if(useAI)body.append('mode','ai');
-  const draft = await api('/api/tasks/import-word',{method:'POST',body});
-  $('#answer-rows').innerHTML = draft.questions.map(q=>answerRow(q.number,q.answer,q)).join('');
-  $('#new-task-form').elements.task_name.value = draft.name;
-  $('#task-passage').value = draft.passage;
-  $('#task-instructions').value = draft.instructions;
-  $('#word-source-name').value = draft.source_name;
-  $('#word-warnings').innerHTML = `<p>已识别 ${draft.questions.length} 道题，默认分值可修改；创建前请核对任务名称与题型。</p><div class="notice warn">${draft.warnings.map(escapeHTML).join('<br>')}</div>`;
-  $('#word-confirmation').hidden = false;
-  $('#word-confirmed').checked = false; $('#word-confirmed').required = true;
-  state.newTaskDirty = true;
-  updateEditorTotal();
-  toast(`已提取 ${draft.questions.length} 道候选题，请核对后创建。`);
-}
+async function previewWord(useAI = false) { return TaskCreate.preview(useAI); }
 async function previewAnswerWord() {
   const file=selectedWord('#answer-word-file'),body=new FormData();body.append('file',file);body.append('mode','answers');
   const draft=await api('/api/tasks/import-word',{method:'POST',body}),preview=$('#answer-word-preview');preview._answerDraft=draft;
@@ -464,19 +473,16 @@ function applyAnswerWord() {
   $('#answer-rows').innerHTML=questions.join('');$('#new-task-form').elements.task_name.value=draft.name;
   $('#word-source-name').value=draft.source_name;$('#task-passage').value=draft.passage||'';$('#task-instructions').value=draft.instructions||'';
   $('#word-confirmation').hidden=false;$('#word-confirmed').checked=false;$('#word-confirmed').required=true;state.newTaskDirty=true;updateEditorTotal();
+  if(typeof TaskCreate!=='undefined')TaskCreate.showEditor();
   toast(`已填入 ${questions.length} 道题，缺失分值已按 1 分填写，请核对。`);
 }
-function renderNewTask() {
-  $('#breadcrumb').textContent = '工作台 / 新建默写任务';
-  $('#main').innerHTML = heading('新建默写任务', '先准备标准答案，再开始收集学生答卷。', '<a class="btn" href="/" data-nav>返回任务列表</a>') +
-    '<form id="new-task-form"><section class="card"><div class="card-header"><div><h2>从 Word 导入题目与答案</h2><p>支持语法填空及分组翻译卷，自动区分原题与参考答案；只生成可编辑草稿，不自动保存。</p></div></div><div class="card-content form-grid"><label class="field">选择 Word 试题（.docx，不超过 5MB）<input id="word-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><button class="btn" type="button" data-action="preview-word">解析 Word 并预览题目</button><button class="btn" type="button" data-action="preview-word-ai">AI 辅助分题并预览</button><p class="muted tiny">普通解析在本机完成。AI 辅助会把这份文档的文字发送到当前账号配置的 AI 服务，可能计费；不会发送学生照片。分题结果仍需核对，不会自动生成成绩。</p><div id="word-warnings" aria-live="polite"></div><input id="word-source-name" type="hidden"><details><summary>试题原文与说明（可修改）</summary><label class="field">试题说明<textarea id="task-instructions" maxlength="4000" rows="2"></textarea></label><label class="field">完整题干（不包含答案区）<textarea id="task-passage" maxlength="200000" rows="10"></textarea></label></details><label class="inline-check" id="word-confirmation" hidden><input id="word-confirmed" type="checkbox">我已对照原 Word 核对题号、上下文、提示词、答案与分值</label></div></section><section class="card"><div class="card-header"><div><h2>导入答案 Word</h2><p>上传纯答案，按半句、整句和概要写作分组预览。</p></div></div><div class="card-content form-grid"><label class="field">选择答案 Word（.docx，不超过 5MB）<input id="answer-word-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><button class="btn" type="button" data-action="preview-answer-word">识别并预览答案</button><div id="answer-word-preview" class="form-grid" aria-live="polite"></div></div></section><section class="card"><div class="card-header"><div><h2>任务信息</h2><p>使用清晰的名称，方便以后查找</p></div></div><div class="card-content"><label class="field">任务名称<input name="task_name" placeholder="例如：Unit 3 单词与短语默写" maxlength="120" required></label></div></section><section class="card"><div class="card-header"><div><h2>快速录入标准答案</h2><p>先把答案一行一题粘贴进来，题号、每题 1 分和单词类型会自动生成；之后可在表格中调整。</p></div><button class="btn small" type="button" data-action="add-row">＋ 添加一题</button></div><div class="card-content"><div class="paste-row"><label class="field">批量添加<textarea id="paste-answers" rows="3" placeholder="一行一题，例如：&#10;apple&#10;go to school&#10;I like reading."></textarea></label><button class="btn" type="button" data-action="paste-rows">添加到答案表</button></div></div><div class="table-wrap"><table class="answer-editor"><thead><tr><th>题号</th><th>类型</th><th>标准答案</th><th>可接受写法（选填）</th><th>分值</th><th></th></tr></thead><tbody id="answer-rows">'+answerRow(1)+'</tbody></table></div><div class="editor-footer"><span class="muted tiny" id="editor-total">共 1 题 · 总分 1 分</span><button class="btn primary" type="submit">创建默写任务 →</button></div></section><p class="notice"><strong>创建前预览：</strong>题数和总分会随表格实时更新。普通题采用标准答案或可接受写法匹配，区分大小写和标点，合并连续空白。概要和作文采用内容与语言综合评价，AI 仅给建议分，须教师确认。</p></form>';
-}
+function renderNewTask() { TaskCreate.render(); }
 function updateEditorTotal() {
   const translation=$$('#answer-rows select').some(el=>el.value==='translation');
   let note=$('#translation-creation-note');if(translation&&!note){note=document.createElement('p');note.id='translation-creation-note';note.className='notice';$('#new-task-form').append(note);}if(note){note.hidden=!translation;note.textContent='中译英题使用独立评分细则判断语义、信息、语法与表达；合理的其他译法可以得分。AI 生成建议后，教师逐题确认最终成绩。上方完全匹配规则仅适用于其他题型。';}
   const rows = $$('#answer-rows tr');
   const counts={};rows.forEach(row=>{const kind=$('select',row).value;counts[kind]=(counts[kind]||0)+1;});
-  $('#editor-total').textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||'翻译')+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
+  $('#editor-total').textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||(kind==='translation'?'翻译':'待分类'))+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
 }
 async function createTask(form) {
   const rows = $$('#answer-rows tr');
@@ -486,7 +492,7 @@ async function createTask(form) {
   if ($('#word-source-name').value && !$('#word-confirmed').checked) throw new Error('请先核对 Word 候选内容并勾选确认。');
   const workflow=new URLSearchParams(location.search).get('workflow')==='1',class_ids=$$('input[name=workflow_classes]:checked',form).map(el=>Number(el.value));
   if(workflow&&!class_ids.length)throw new Error('请至少选择一个布置班级。');
-  const data = await api('/api/tasks', {method:'POST',body:{name:form.elements.task_name.value.trim(),questions,passage:$('#task-passage').value,instructions:$('#task-instructions').value,source_name:$('#word-source-name').value}});
+  const data = await api('/api/tasks', {method:'POST',body:{...TaskCreate.creationPayload(),name:form.elements.task_name.value.trim(),questions,passage:$('#task-passage').value,instructions:$('#task-instructions').value,source_name:$('#word-source-name').value}});
   $('#word-file').value = '';
   $('#answer-word-file').value = '';
   state.newTaskDirty = false;
@@ -1109,7 +1115,7 @@ document.addEventListener('click', async event => {
   if (action === 'apply-answer-word') { await busyAction(button,applyAnswerWord); return; }
   if (action === 'preview-word') { await busyAction(button,previewWord); return; }
   if (action === 'preview-word-ai') { await busyAction(button,()=>previewWord(true)); return; }
-  if (action === 'add-row') { $('#answer-rows').insertAdjacentHTML('beforeend',answerRow(Math.max(0,...$$('#answer-rows .number-input').map(input=>Number(input.value)))+1)); state.newTaskDirty = true; updateEditorTotal(); return; }
+  if (action === 'add-row') { $('#answer-rows').insertAdjacentHTML('beforeend',answerRow(Math.max(0,...$$('#answer-rows .number-input').map(input=>Number(input.value)))+1,'',TaskCreate.defaults())); state.newTaskDirty = true; updateEditorTotal(); return; }
   if (action === 'remove-row') { button.closest('tr').remove(); state.newTaskDirty = true; updateEditorTotal(); return; }
   if (action === 'paste-rows') {
     const answers = $('#paste-answers').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);

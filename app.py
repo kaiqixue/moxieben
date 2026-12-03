@@ -369,11 +369,9 @@ def create_app(config=None):
                 return
             if not getattr(g, 'teacher_id', None):
                 fail('此账号不能进入教学工作台。', 403)
-            if request.path == '/settings' and app.config.get('PRODUCTION_MODE'):
-                fail('识别服务由平台统一配置。', 403)
             enabled = {'index', 'list_classes', 'create_class', 'get_class', 'update_class',
-                       'list_tasks', 'import_word', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
-                       'get_writing','grade_writing','confirm_writing','undo_writing',
+                       'list_tasks', 'import_word', 'import_task_text', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
+                       'get_writing','save_writing_points','grade_writing','confirm_writing','undo_writing',
                        'create_member', 'update_member', 'transfer_member', 'import_members',
                        'search_students', 'get_student', 'update_student', 'get_assignment',
                        'save_answer_card_format', 'set_assignment_archive', 'append_assignment_student',
@@ -391,10 +389,11 @@ def create_app(config=None):
                        'deletion_preview', 'delete_task',
                        'class_analysis_json', 'class_analysis_page', 'memories', 'candidates',
                        'import_memory', 'update_memory'}
-            if not app.config.get('PRODUCTION_MODE'):
-                enabled.update(('get_settings', 'update_settings', 'test_settings',
-                                'get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
+            enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
+            enabled.update(('get_settings', 'update_settings', 'test_settings'))
             enabled.update(app.extensions.get('translation_endpoints', ()))
+            enabled.update(app.extensions.get('scoring_endpoints', ()))
+            enabled.update(app.extensions.get('practice_endpoints', ()))
             if request.endpoint not in enabled:
                 fail('此功能的教师数据隔离尚未完成。', 403)
 
@@ -461,6 +460,8 @@ def create_app(config=None):
                 aids.update(r[0] for r in conn.execute(query, (args[key],) * query.count('?')) if r[0])
             if deleting_task:
                 aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=?', (args['tid'],)))
+            if request.endpoint=='save_writing_points':
+                aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=(SELECT task_id FROM submissions WHERE id=?)',(sid,)))
             if target_rid is not None:
                 aids.update(r[0] for r in conn.execute('SELECT assignment_id FROM assignment_students WHERE id=?', (target_rid,)))
             cids = {row(conn, 'assignments', aid)['class_id'] for aid in aids}
@@ -603,6 +604,9 @@ def create_app(config=None):
         result['correct_count'] = sum(r['graded'] and r['score'] == r['points'] for r in reviews)
         result['wrong_count'] = sum(r['graded'] and r['score'] is not None and r['score'] < r['points'] for r in reviews)
         result['grading_source'] = ('机器批改／教师改判' if result['confirmed_count'] else '机器自动批改') if result['machine_graded_count'] else ('教师复核' if result['confirmed_count'] else '未批改')
+        result['text_submission']=bool(app.config.get('SCORE_V2_ENABLED') and any(
+            r['teacher_edited'] and (r['transcript'].strip() or r['confirmed_blank'] or
+            json.loads(r.get('score_v2_input') or '{}').get('slots_verified')) for r in reviews))
         result['recognition'] = teacher_workbench.recognition_status(result)
         return result
 
@@ -674,12 +678,17 @@ def create_app(config=None):
     @app.get('/assignments/<int:record_id>')
     @app.get('/assignments/<int:record_id>/analysis')
     @app.get('/settings')
+    @app.get('/ai-settings')
+    @app.get('/practice')
     @app.get('/students/<int:record_id>')
     def index(record_id=None):
         return render_template('index.html', csrf_token=teacher_auth.csrf_token(app),
                                teacher_login_enabled=teacher_auth.auth_required(app),
-                               settings_available=not app.config.get('PRODUCTION_MODE'),
-                               tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''))
+                               settings_available=True,
+                               tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),
+                               scoring_v2_enabled=app.config.get('SCORE_V2_ENABLED',False),
+                               practice_enabled=app.config.get('PRACTICE_ENABLED',False),
+                               practice_mock=app.config.get('PRACTICE_MOCK',False))
 
     @app.get('/api/health')
     def health():
@@ -701,6 +710,8 @@ def create_app(config=None):
             records = (conn.execute('SELECT id FROM tasks WHERE owner_id=? ORDER BY id DESC', (g.teacher_id,))
                        if tenant_mode else conn.execute('SELECT id FROM tasks ORDER BY id DESC'))
             for record in records.fetchall():
+                if app.config.get('PRACTICE_ENABLED') and conn.execute('SELECT 1 FROM practice_sessions WHERE task_id=?',(record['id'],)).fetchone():
+                    continue
                 item = task_detail(conn, record['id'])
                 result.append({'id': item['id'], 'name': item['name'], 'created_at': item['created_at'],
                     'question_count': len(item['questions']), 'total_points': item['total_points'],
@@ -719,13 +730,39 @@ def create_app(config=None):
         try:
             raw=incoming.read(WORD_LIMIT+1)
             filename=Path(incoming.filename).name
+            selected_type = request.form.get('task_type')
+            if selected_type:
+                from task_import import check_type, preview_word, validate_task_type
+                check_type(selected_type)
             if request.form.get('mode') == 'ai':
+                if selected_type and request.files.get('answers_file'):
+                    raise ValueError('AI 辅助请将试题和答案放入同一 Word；分离答案请使用普通导入。')
                 from settings import read_ai_review
                 result=parse_task_word_ai(raw,filename,read_ai_review(db))
+                if selected_type:
+                    from task_import import adapt_ai_draft, heading
+                    from word_import import word_paragraphs
+                    result = adapt_ai_draft(result, selected_type, any(heading(p) == 'translation' or p == '翻译' for p in word_paragraphs(raw)))
+            elif selected_type and request.form.get('mode') != 'answers':
+                answers = request.files.get('answers_file')
+                if answers and Path(answers.filename or '').suffix.lower() != '.docx':
+                    raise ValueError('参考答案请上传 .docx 文件。')
+                result = preview_word(raw, filename, selected_type, answers.read(WORD_LIMIT+1) if answers else None)
             else:
                 parser = parse_answer_word if request.form.get('mode') == 'answers' else parse_task_word
                 result = parser(raw,filename)
         except ValueError as exc:
+            fail(str(exc))
+        return jsonify(result)
+
+    @app.post('/api/tasks/import-text')
+    def import_task_text():
+        from task_import import preview_text
+        payload = body()
+        try:
+            result = preview_text(payload.get('text'), payload.get('task_type'),
+                                  payload.get('answers_text', ''), payload.get('name', '粘贴题目'),default_points=payload.get('default_points',1))
+        except (ValueError, TypeError) as exc:
             fail(str(exc))
         return jsonify(result)
 
@@ -739,6 +776,14 @@ def create_app(config=None):
         items = payload.get('questions')
         if not isinstance(items, list) or not 1 <= len(items) <= 200:
             fail('每份任务须包含 1—200 道题。')
+        if 'task_type' in payload:
+            from task_import import validate_task_type
+            try:
+                validate_task_type(payload['task_type'], items)
+            except (ValueError, TypeError) as exc:
+                fail(str(exc))
+            if source_name and payload.get('material_reviewed') is not True:
+                fail('请先核对导入的题目、参考答案和分值，再确认创建。')
         validated, seen = [], set()
         for q in items:
             if not isinstance(q, dict):
@@ -793,7 +838,7 @@ def create_app(config=None):
                     conn.execute('UPDATE questions SET scoring_mode=?,source_text=?,translation_requirements=? WHERE task_id=? AND number=?',
                         (item.get('scoring_mode', 'strict'), item.get('source_text', ''), item.get('translation_requirements', ''), tid, item['number']))
             result = task_detail(conn, tid)
-        if any(item.get('scoring_mode') == 'translation' for item in items):
+        if any(item.get('scoring_mode') == 'translation' for item in items) and not app.config.get('SCORE_V2_ENABLED'):
             runner = app.extensions['grading_jobs']
             runner.enqueue(task_id=tid, options={'rubric_only': True})
             runner.kick()
@@ -1770,6 +1815,11 @@ def create_app(config=None):
     teacher_workbench.register(app, db, row, submission_detail, uploads, submission_summaries)
     class_analysis.register(app, db, row, submission_summaries)
     grading_jobs.register(app, db, row, now)
+    if app.config.get('SCORE_V2_ENABLED'):
+        if not tenant_mode:
+            raise ValueError('V2评分标准需要独立的教师账号数据库。')
+        import scoring_standards
+        scoring_standards.register(app,db,row,now)
     import translation_review
     if app.testing or translation_new_database:
         translation_review.migrate(database)
@@ -1781,6 +1831,13 @@ def create_app(config=None):
     task_deletion.register(app, db, row, database.resolve(), uploads)
     import writing_review
     writing_review.register(app,db,row,submission_detail,now)
+    if app.config.get('SCORE_V2_ENABLED'):
+        import scoring_workflow
+        scoring_workflow.register(app,db,row,now)
+    if app.config.get('PRACTICE_ENABLED'):
+        if not app.config.get('SCORE_V2_ENABLED'):raise ValueError('试批需要在隔离库显式启用 V2 评分')
+        import practice_workspace
+        practice_workspace.register(app,db,row,now,uploads,decode_photo)
     return app
 
 

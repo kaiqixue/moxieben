@@ -227,6 +227,17 @@ details[open]>.class-details-summary{border-bottom:1px solid var(--border)}
 .answer-editor details summary{font-size:12px;cursor:pointer}
 #word-confirmation[hidden]{display:none}
 .batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:14px}
+.batch-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.batch-photo .identity-evidence{grid-template-columns:minmax(0,1fr)}
+.batch-photo .identity-evidence-body{min-width:0;overflow-wrap:break-word}
+.batch-photo .identity-original img{height:210px}
+.batch-photo>div:first-child{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.batch-photo .identity-readings>div{padding:8px 10px;background:var(--surface-subtle);border-radius:6px}
+.batch-photo .identity-readings dt,.batch-photo .identity-readings dd{display:block;word-break:normal}
+.batch-summary{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.batch-filters{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.batch-filters [aria-pressed=true]{background:var(--surface-accent);border-color:var(--accent-primary)}
+@media(min-width:1500px){.batch-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .batch-photo{min-width:0;border:1px solid var(--border);border-radius:12px;padding:14px;display:grid;gap:10px;align-content:start}
 .batch-photo img{display:block;width:100%;height:170px;object-fit:contain;background:#f5f7fb;border-radius:8px}
 .batch-student{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid #dce7fb;border-radius:8px;background:var(--blue-light);overflow-wrap:anywhere}

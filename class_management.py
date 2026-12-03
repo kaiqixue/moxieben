@@ -146,7 +146,7 @@ def register_class_routes(app, db, body, row, submission_detail, task_detail, su
             if item['exempt']:
                 state = 'exempt'
                 item['score'] = None
-            elif not pages:
+            elif not pages and not (detail and detail.get('text_submission')):
                 state = 'not_submitted'
                 item['score'] = None
             elif detail['is_final']:
@@ -162,7 +162,7 @@ def register_class_routes(app, db, body, row, submission_detail, task_detail, su
             counts[state] += 1
             if not item['exempt']:
                 counts['expected'] += 1
-                counts['submitted'] += bool(pages)
+                counts['submitted'] += bool(pages or detail and detail.get('text_submission'))
                 if detail:
                     attention = submission_attention(detail)
                     counts['attention_submissions'] += attention['attention']

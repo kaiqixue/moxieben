@@ -4,11 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
+  {% if practice_enabled %}<meta name="practice-enabled" content="enabled">{% endif %}
+  {% if practice_mock %}<meta name="practice-mock" content="enabled">{% endif %}
+  {% if scoring_v2_enabled %}<meta name="scoring-v2" content="enabled"><script src="{{ url_for('static', filename='scoring.js') }}" defer></script>{% endif %}
   <meta name="theme-color" content="#FAF9F7">
   <title>默写本 · 英语默写批改</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='translation.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='task-create.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='practice.css') }}">
   <script src="{{ url_for('static', filename='translation.js') }}" defer></script>
   <script src="{{ url_for('static', filename='writing.js') }}" defer></script>
   <script src="{{ url_for('static', filename='navigation.js') }}" defer></script>
@@ -16,6 +21,8 @@
   <script src="{{ url_for('static', filename='workspace.js') }}" defer></script>
   <script src="{{ url_for('static', filename='analysis.js') }}" defer></script>
   <script src="{{ url_for('static', filename='classes.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='task-create.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='practice.js') }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
@@ -26,9 +33,11 @@
     <nav aria-label="主要导航">
       <a class="nav-item active" href="/" data-nav>工作台</a>
       <a class="nav-item" href="/assignments" data-nav>作业管理</a>
+      <a class="nav-item" href="/practice" data-nav>试批工作台</a>
       <a class="nav-item" href="/classes" data-nav>班级与学生</a>
       <details class="nav-more"><summary class="nav-item">更多</summary><div class="nav-menu">
-        {% if settings_available %}<a class="nav-item" href="/settings" data-nav>识别设置</a>{% endif %}
+        <a class="nav-item" href="/ai-settings" data-nav>AI 服务设置</a>
+        {% if settings_available %}<a class="nav-item" href="/settings" data-nav>OCR 服务设置</a>{% endif %}
         <button class="nav-item" id="guide-button">操作指南</button>
       </div></details>
     </nav>

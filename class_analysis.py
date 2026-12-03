@@ -73,7 +73,8 @@ def register(app, db, row, submission_summaries):
         counts['identity_photos']=len(pending_identity_photos(conn,[aid]))
         return {'assignment':assignment,'counts':counts,'students':students,
                 'questions':sorted(questions.values(),key=lambda q:(-q['wrong_count'],q['number'])),
-                'generated_at':datetime.now().astimezone().isoformat(timespec='seconds')}
+                'generated_at':datetime.now().astimezone().isoformat(timespec='seconds'),
+                'confirmed_scoring_feedback':app.extensions['scoring_confirmed_feedback'](conn,aid) if app.config.get('SCORE_V2_ENABLED') else None}
 
     @app.get('/api/assignments/<int:aid>/analysis')
     def class_analysis_json(aid):

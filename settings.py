@@ -47,38 +47,79 @@ AI_DEFAULTS = dict(enabled=False, limit=None, base_url='', model='', api_key='')
 
 
 def read_ai_review(db):
-    if current_app.config.get('PRODUCTION_MODE'):
-        return dict(AI_DEFAULTS, **(current_app.config.get('VISUAL_REVIEW_CONFIG') or {}),
-                    enabled=current_app.config.get('AI_REVIEW_AUTO', False)) | {'limit':None}
+    production = current_app.config.get('PRODUCTION_MODE')
+    platform = dict(AI_DEFAULTS, **(current_app.config.get('VISUAL_REVIEW_CONFIG') or {}),
+                    enabled=current_app.config.get('AI_REVIEW_AUTO', False))
+    if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
+        return platform | {'limit':None,'configuration_source':'platform'}
     keys = settings_keys({'ai_review': ''})
     with db() as conn:
         found = conn.execute('SELECT value FROM settings WHERE key=?', (next(iter(keys)),)).fetchone()
-    return dict(AI_DEFAULTS, **(json.loads(found['value']) if found else {})) | {'limit':None}
+    stored = json.loads(found['value']) if found else None
+    config = dict(AI_DEFAULTS, **(stored if stored is not None else platform if production else {}))
+    if production:
+        if stored and stored.get('platform_key_reference') is True:
+            config['api_key'] = platform['api_key'] if config['base_url']==platform['base_url'] else ''
+        if config['base_url']:
+            from production import hostname, validate_outbound_url
+            host=urlsplit(config['base_url']).hostname
+            if not hostname(host or ''):raise ValueError('AI 接口须为有效的公网 HTTPS 域名。')
+            validate_outbound_url(config['base_url'],[host],resolve=False)
+            config['outbound_hosts']=[host]
+    return config | {'limit':None,'configuration_source':'account' if found else 'platform' if production else 'account'}
 
 
 def public_ai_review(config):
-    return {k: config[k] for k in AI_DEFAULTS if k != 'api_key'} | {'api_key_configured': bool(config['api_key'])}
+    return {k: config[k] for k in AI_DEFAULTS if k != 'api_key'} | {
+        'api_key_configured': bool(config['api_key']), 'configuration_source':config.get('configuration_source','account')}
 
 
 def read_settings(db):
-    if has_app_context() and current_app.config.get('PRODUCTION_MODE'):
-        return dict(current_app.config['OCR_CONFIG'])
+    production=has_app_context() and current_app.config.get('PRODUCTION_MODE')
+    platform=dict(DEFAULTS,**(current_app.config.get('OCR_CONFIG') or {})) if production else dict(DEFAULTS)
+    if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
+        return platform
     keys = settings_keys()
     with db() as conn:
         rows = conn.execute(f"SELECT key,value FROM settings WHERE key IN ({','.join('?' for _ in keys)})",
-                            tuple(keys))
-        return {**DEFAULTS, **{keys[r['key']]: r['value'] for r in rows}}
+                            tuple(keys)).fetchall()
+        refs={}
+        if production and rows:
+            found=conn.execute('SELECT value FROM settings WHERE key=?',
+                (next(iter(settings_keys({'ocr_platform_refs':''}))),)).fetchone()
+            refs=json.loads(found['value']) if found else {}
+    config={**(platform if production and not rows else DEFAULTS),**{keys[r['key']]:r['value'] for r in rows}}
+    borrowed={}
+    if production:
+        for secret,address in (('api_key','base_url'),('paddle_token','paddle_url')):
+            inherited=not rows or refs.get(secret) is True and config[address]==platform[address]
+            if inherited:config[secret]=platform.get(secret,'')
+            borrowed[secret]=bool(inherited and config[secret])
+        config['_platform_ocr_refs']=borrowed
+        config['result_hosts']=platform.get('result_hosts',[])
+        endpoint=config['paddle_url'] if config['provider']=='paddle_cloud' else config['base_url']
+        if endpoint:
+            from production import hostname, validate_outbound_url
+            host=urlsplit(endpoint).hostname
+            if not hostname(host or ''):raise ValueError('OCR 接口须为有效的公网 HTTPS 域名。')
+            validate_outbound_url(endpoint,[host],resolve=False)
+            config['outbound_hosts']=[host]
+    return config | {'configuration_source':'platform' if production and not rows else 'account','local_available':not production}
 
 
 def public_settings(config):
     return {k: config[k] for k in ('provider', 'base_url', 'model', 'paddle_url', 'paddle_model')} | {
-        'api_key_configured': bool(config['api_key']), 'paddle_token_configured': bool(config['paddle_token'])}
+        'api_key_configured': bool(config['api_key']), 'paddle_token_configured': bool(config['paddle_token']),
+        'configuration_source':config.get('configuration_source','account'), 'local_available':config.get('local_available',True)}
 
 
 def recognize_selected(db, path, local_recognize, *, layout_detection=True):
     config = read_settings(db)
     if config['provider'] == 'local':
         return local_recognize(path)
+    if has_app_context() and current_app.config.get('PRODUCTION_MODE') and not (config['paddle_token'] if config['provider']=='paddle_cloud'
+            else all(config[k] for k in ('base_url','model','api_key'))):
+        raise RecognitionError('OCR 服务未配置完整，请先在 OCR 服务设置中补充凭据。')
     try:
         if config['provider'] == 'paddle_cloud':
             from paddle_cloud import recognize
@@ -102,7 +143,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 _open = urllib.request.build_opener(NoRedirect()).open
 
 
-def _chat(config, raw, prompt, max_tokens=4000, *, timeout=90):
+def text_scoring_options(config):
+    """Explicit non-thinking mode for structured scoring on supported official DeepSeek models."""
+    if (urlsplit(config.get('base_url') or '').hostname=='api.deepseek.com'
+            and config.get('model') in ('deepseek-flash','deepseek-v4-pro')):
+        return {'thinking':{'type':'disabled'}}
+    return {}
+
+
+class ModelResponseError(ValueError):
+    """The provider returned a definite rejection or an unusable response."""
+
+
+def _chat(config, raw, prompt, max_tokens=4000, *, timeout=90, response_metadata=None, scoring=False):
     if not all(config.get(k) for k in ('base_url', 'model', 'api_key')):
         raise ValueError('请先填写并保存 API 地址、模型名和 API Key。')
     endpoint = config['base_url'].rstrip('/')
@@ -118,44 +171,52 @@ def _chat(config, raw, prompt, max_tokens=4000, *, timeout=90):
     if raw is not None and urlsplit(endpoint).hostname == 'api.deepseek.com' and config['model'] in ('deepseek-flash','deepseek-pro'):
         # Visual transcription needs original text, not a reasoning-token budget.
         payload['thinking'] = {'type':'disabled'}
+    elif scoring:
+        payload.update(text_scoring_options(config))
     req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(),
         headers={'Authorization': 'Bearer ' + config['api_key'], 'Content-Type': 'application/json'}, method='POST')
     try:
         with _open(req, timeout=timeout) as response:
             raw_response = response.read(2 * 1024 * 1024 + 1)
         if len(raw_response) > 2 * 1024 * 1024:
-            raise ValueError('接口响应过大，请减少单张照片内容。')
+            raise ModelResponseError('接口响应过大，请减少单张照片内容。')
         data = json.loads(raw_response)
+        if response_metadata is not None and isinstance(data, dict):
+            response_metadata.update(model=data.get('model', config['model']),
+                                     usage=data.get('usage') or 'unavailable')
         choice = data['choices'][0]
         if choice.get('finish_reason') == 'length':
-            raise ValueError('识别内容被接口截断，请拆分照片后重试。')
+            raise ModelResponseError('识别内容被接口截断，请拆分照片后重试。')
         content = choice['message']['content']
         if isinstance(content, list):
             content = ''.join(p.get('text', '') for p in content if isinstance(p, dict))
         if not isinstance(content, str) or not content.strip():
-            raise ValueError('接口没有返回识别文字，请确认模型支持图片。')
+            raise ModelResponseError('接口没有返回识别文字，请确认模型支持图片。')
         return content.strip()
     except urllib.error.HTTPError as exc:
         hints = {401: 'API Key 无效或已过期', 403: '接口拒绝访问，请检查权限',
                  404: '请检查 API 地址和模型名', 429: '请求过于频繁或额度不足'}
-        raise ValueError(f"接口返回 HTTP {exc.code}：{hints.get(exc.code, '请检查服务状态和模型配置')}。") from None
+        raise ModelResponseError(f"接口返回 HTTP {exc.code}：{hints.get(exc.code, '请检查服务状态和模型配置')}。") from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ValueError('无法连接识别服务或等待超时，请检查 API 地址、网络后重试。') from None
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
-        raise ValueError('接口响应不符合 Chat Completions 格式，请核对服务兼容性。') from None
+        raise ModelResponseError('接口响应不符合 Chat Completions 格式，请核对服务兼容性。') from None
 
 
-def test_openai_compatible(base_url, model, api_key):
+def test_openai_compatible(base_url, model, api_key, *, outbound_hosts=None):
     image = io.BytesIO()
     Image.new('RGB', (32, 32), 'white').save(image, 'PNG')
-    _chat({'base_url': base_url, 'model': model, 'api_key': api_key}, image.getvalue(), '这张图片是什么颜色？用一个词回答。', 64)
+    config={'base_url':base_url,'model':model,'api_key':api_key}
+    if outbound_hosts is not None:config['outbound_hosts']=outbound_hosts
+    _chat(config, image.getvalue(), '这张图片是什么颜色？用一个词回答。', 64)
     return {'ok': True, 'message': '图片接口连接成功；真实手写效果仍需用作业照片核对。'}
 
 
 def visual_review_config():
     if has_app_context() and current_app.config.get('PRODUCTION_MODE'):
-        config = current_app.config.get('VISUAL_REVIEW_CONFIG')
-        if not config:
+        reader=current_app.extensions.get('read_ai_review')
+        config=reader() if reader and getattr(g,'teacher_id',None) else current_app.config.get('VISUAL_REVIEW_CONFIG')
+        if not config or not all(config.get(k) for k in ('base_url','model','api_key')):
             raise ValueError('视觉复读服务尚未配置。')
         return dict(config)
     config = {key: os.environ.get('VLM_REVIEW_' + key.upper(), '').strip()
@@ -331,6 +392,9 @@ def register_settings_routes(app, db):
         if not isinstance(payload, dict) or set(payload) - (set(AI_DEFAULTS) | {'clear_key'}):
             fail('AI 设置字段无效。')
         config = read_ai_review(db)
+        original_url = config['base_url']
+        using_platform_key = current_app.config.get('PRODUCTION_MODE') and (
+            config.get('configuration_source')=='platform' or config.get('platform_key_reference') is True)
         if ('enabled' in payload and type(payload['enabled']) is not bool
                 or 'limit' in payload and payload['limit'] is not None and (type(payload['limit']) is not int or not 1 <= payload['limit'] <= 100)
                 or 'clear_key' in payload and type(payload['clear_key']) is not bool):
@@ -348,6 +412,8 @@ def register_settings_routes(app, db):
             config[key] = value
         if payload.get('clear_key'):
             config['api_key'] = ''
+        if current_app.config.get('PRODUCTION_MODE') and config['base_url'] != original_url and config['api_key'] and not payload.get('api_key','').strip():
+            fail('更换 API 地址时请重新填写 API Key，避免将原密钥发送到其他服务。')
         # Accept the legacy limit field without cutting off the assignment.
         config['limit'] = None
         try:
@@ -357,26 +423,40 @@ def register_settings_routes(app, db):
                 raise ValueError()
         except ValueError:
             fail('AI 接口须为有效 HTTPS 地址，不能包含凭据或查询参数。')
+        if current_app.config.get('PRODUCTION_MODE') and config['base_url']:
+            from production import hostname, validate_outbound_url
+            try:
+                if not hostname(url.hostname or ''):raise ValueError()
+                validate_outbound_url(config['base_url'],[url.hostname],resolve=False)
+            except ValueError:fail('AI 接口须为有效的公网 HTTPS 域名，不能使用本机或内网地址。')
         if config['enabled'] and not all(config[k] for k in ('base_url', 'model', 'api_key')):
             fail('请先完整配置支持图片的 AI 接口。')
+        stored = {k:config[k] for k in AI_DEFAULTS}
+        if using_platform_key and config['api_key'] and not payload.get('api_key','').strip():
+            stored.update(api_key='',platform_key_reference=True)
         with db() as conn:
             conn.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',
-                         (next(iter(settings_keys({'ai_review': ''}))), json.dumps(config)))
-        return jsonify(public_ai_review(config))
+                         (next(iter(settings_keys({'ai_review': ''}))), json.dumps(stored)))
+        return jsonify(public_ai_review(read_ai_review(db)))
 
     @app.post('/api/settings/ai-review/test')
     def test_ai_review_settings():
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict) or set(payload)-{'mode'} or payload.get('mode','image') not in ('text','image'):
+            fail('请选择文本或图片接口测试。')
         config = read_ai_review(db)
         image = io.BytesIO()
         Image.new('RGB', (64, 64), 'white').save(image, 'PNG')
         try:
-            reread_page(config, image.getvalue(), [1])
+            if payload.get('mode')=='text':
+                _chat(config,None,'Reply with OK only. This is a connection test.',64,scoring=True)
+            else:reread_page(config, image.getvalue(), [1])
         except (ValueError, OSError) as exc:
             code = visual_error_code(exc)
             return jsonify(ok=False, error=visual_error_message(code), error_code=code), 400
         except Exception:
             return jsonify(ok=False, error=visual_error_message('provider'), error_code='provider'), 400
-        return jsonify(ok=True, message='图片和结构化响应测试通过；真实手写准确率仍需验收。')
+        return jsonify(ok=True, message='文本接口连接成功；实际评分质量仍需单独验收。' if payload.get('mode')=='text' else '图片和结构化响应测试通过；真实手写准确率仍需验收。')
 
     @app.get('/api/settings')
     def get_settings():
@@ -385,9 +465,11 @@ def register_settings_routes(app, db):
     @app.patch('/api/settings')
     def update_settings():
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or set(payload)-set(DEFAULTS):
             fail('请求必须是 JSON 对象。')
         current = read_settings(db)
+        original=dict(current)
+        production=app.config.get('PRODUCTION_MODE')
         for key in DEFAULTS:
             if key in payload:
                 if not isinstance(payload[key], str) or len(payload[key]) > (4096 if key in ('api_key', 'paddle_token') else 2000):
@@ -395,6 +477,7 @@ def register_settings_routes(app, db):
                 current[key] = payload[key].strip()
         if current['provider'] not in ('local', 'openai_compatible', 'paddle_cloud'):
             fail('不支持的识别方式。')
+        if production and current['provider']=='local':fail('服务器版请使用云端 OCR，本机 OCR 仅适用于本地运行环境。')
         try:
             address = urlsplit(current['base_url'])
             if current['base_url'] and (address.scheme not in ('http', 'https') or not address.hostname or
@@ -410,25 +493,51 @@ def register_settings_routes(app, db):
                 fail('PaddleOCR 地址须为 HTTPS Jobs 接口，以 /api/v2/ocr/jobs 结尾。')
         except ValueError:
             fail('PaddleOCR 接口地址格式无效。')
-        if current['provider'] == 'openai_compatible' and not all(current[k] for k in ('base_url', 'model', 'api_key')):
+        if production:
+            from production import hostname,validate_outbound_url
+            for secret,url_key in (('api_key','base_url'),('paddle_token','paddle_url')):
+                if current[url_key]!=original[url_key] and current[secret] and not payload.get(secret,'').strip():
+                    fail('更换 OCR 接口地址时请重新填写对应 Key 或 Token，避免发送原凭据到其他服务。')
+                if current[url_key]:
+                    try:
+                        host=urlsplit(current[url_key]).hostname
+                        if not hostname(host or ''):raise ValueError()
+                        validate_outbound_url(current[url_key],[host],resolve=False)
+                    except ValueError:fail('OCR 接口须为公网 HTTPS 域名，不能使用本机或内网地址。')
+        cleared=production and payload.get('api_key')==''
+        if current['provider'] == 'openai_compatible' and not all(current[k] for k in ('base_url', 'model', 'api_key')) and not cleared:
             fail('云端模式请填写地址、模型和 Key；留空 Key 输入框会保留已配置密钥。')
-        if current['provider'] == 'paddle_cloud' and not all(current[k] for k in ('paddle_url', 'paddle_model', 'paddle_token')):
+        cleared_paddle=production and payload.get('paddle_token')==''
+        if current['provider'] == 'paddle_cloud' and not all(current[k] for k in ('paddle_url', 'paddle_model', 'paddle_token')) and not cleared_paddle:
             fail('请填写 PaddleOCR 模型和 Token；Token 留空会保留已保存凭据。')
+        stored={k:current[k] for k in DEFAULTS}
+        refs={}
+        if production:
+            for secret in ('api_key','paddle_token'):
+                if original.get('_platform_ocr_refs',{}).get(secret) and current[secret] and not payload.get(secret,'').strip():
+                    stored[secret]='';refs[secret]=True
         with db() as conn:
             conn.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',
-                             [(stored, current[key]) for stored, key in settings_keys().items()])
-        return jsonify(public_settings(current))
+                             [(name, stored[key]) for name, key in settings_keys().items()])
+            if production:
+                conn.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',
+                    (next(iter(settings_keys({'ocr_platform_refs':''}))),json.dumps(refs)))
+        return jsonify(public_settings(read_settings(db)))
 
     @app.post('/api/settings/test')
     def test_settings():
         current = read_settings(db)
         if current['provider'] == 'local':
             return jsonify(ok=True, message='当前使用本机 OCR，不会调用云端接口。')
+        if app.config.get('PRODUCTION_MODE') and not (current['paddle_token'] if current['provider']=='paddle_cloud'
+                else all(current[k] for k in ('base_url','model','api_key'))):
+            fail('OCR 服务未配置完整，请先补充当前账号的凭据。')
         try:
             if current['provider'] == 'paddle_cloud':
                 from paddle_cloud import test_connection
                 return jsonify(test_connection(current))
-            result = test_openai_compatible(current['base_url'], current['model'], current['api_key'])
+            result = test_openai_compatible(current['base_url'], current['model'], current['api_key'],
+                **({'outbound_hosts':current['outbound_hosts']} if app.config.get('PRODUCTION_MODE') else {}))
             return jsonify(ok=True, message=result['message'])
         except Exception:
             # Never echo provider errors or credentials.

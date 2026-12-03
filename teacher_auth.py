@@ -68,7 +68,8 @@ def register(app, db):
     accounts = preview or app.config.get('TEACHER_TENANT_MODE', False)
     if not app.secret_key:
         app.secret_key = secrets.token_hex(32)
-    app.config.update(SESSION_COOKIE_NAME='moxieben_accounts' if accounts else 'moxieben_teacher',
+    app.config.update(SESSION_COOKIE_NAME=(app.config['SESSION_COOKIE_NAME'] if app.config.get('SESSION_COOKIE_NAME') not in (None, 'session')
+                                          else 'moxieben_accounts' if accounts else 'moxieben_teacher'),
                       SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE='Lax')
     with db() as conn:
@@ -188,25 +189,25 @@ def register(app, db):
             if actor():
                 return redirect(target)
             if accounts:
-                return preview_page()
+                return preview_page(target=target)
         if accounts:
             email = normalized_email(request.form.get('email', ''))
             password = request.form.get('password', '')
             if not allow_preview_attempt('login', 10, email):
-                return preview_page('尝试次数过多，请稍后再试。', 429, email=email)
+                return preview_page('尝试次数过多，请稍后再试。', 429, email=email, target=target)
             with db() as conn:
                 user = conn.execute('SELECT id,password_hash,disabled_at FROM users WHERE email=?', (email,)).fetchone()
             if (not 8 <= len(password) <= 128
                     or not check_password_hash(user['password_hash'] if user else dummy_hash, password)
                     or user is None or user['disabled_at'] is not None):
-                return preview_page('邮箱或密码不正确。', 401, email=email)
+                return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
             with db() as conn:
                 conn.execute('BEGIN IMMEDIATE')
                 current = conn.execute('SELECT password_hash,disabled_at FROM users WHERE id=?', (user['id'],)).fetchone()
                 if current is None or current['disabled_at'] is not None or current['password_hash'] != user['password_hash']:
-                    return preview_page('邮箱或密码不正确。', 401, email=email)
+                    return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
                 token = start_user_session(conn, user['id'])
-            return signed_in(token)
+            return signed_in(token, target)
         with db() as conn:
             account = conn.execute('SELECT username,password_hash FROM teacher_account WHERE id=1').fetchone()
 
@@ -246,10 +247,10 @@ def register(app, db):
             failed_attempts.clear()
         return signed_in(token, target)
 
-    def preview_page(error='', status=200, *, is_register=False, name='', email=''):
+    def preview_page(error='', status=200, *, is_register=False, name='', email='', target='/'):
         return render_template('teacher_login.html', csrf_token=csrf_token(app), ready=True, preview=True,
                                registration_open=app.config.get('TEACHER_REGISTRATION_OPEN', True),
-                               is_register=is_register, error=error, name=name, email=email, target='/'), status
+                               is_register=is_register, error=error, name=name, email=email, target=target), status
 
     @app.route('/teacher/register', methods=('GET', 'POST'))
     def teacher_register():

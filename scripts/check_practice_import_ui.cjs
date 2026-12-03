@@ -1,0 +1,70 @@
+'use strict';
+// Run only against the explicitly marked Mock preview, never the live trial.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const base=process.env.PRACTICE_TEST_URL||'http://127.0.0.1:5046';
+assert.equal(new URL(base).hostname,'127.0.0.1');assert(!['5000','5045'].includes(new URL(base).port));
+const out=path.resolve('outputs/practice-workspace-20261203/question-import-ui');fs.mkdirSync(out,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ const page=await browser.newPage({viewport:{width:1440,height:1050}}),errors=[];let imageCalls=0;
+ page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+ page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/practice/import-image'))imageCalls++;});
+ await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+ const action=(a)=>page.locator(`[data-practice="${a}"]`),idle=()=>page.waitForFunction(()=>!state.busy);
+ try{
+  await page.goto(base+'/teacher/login?next=/practice');
+  await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');
+  await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');
+  await page.locator('#practice-create').waitFor();assert(await page.locator('meta[name=practice-mock]').count());
+  assert(await page.locator('#practice-input').textContent().then(s=>s.includes('支持粘贴文字或上传答案图片')));
+  for(const width of [390,900,1440]){await page.setViewportSize({width,height:1050});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'import-start-'+width+'.png'),fullPage:true});}
+  await page.setViewportSize({width:1440,height:1050});
+  const numbered=['她步她父亲的后尘，在一家秘密营销机构工作。（follow）','根据内部消息，他们的价格比竞争者的要优惠。（compare）','玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）','汤姆被那些花哨的新功能诱导，买了几件看似很酷的设备。（trick）','网红在社交媒体上通过直播展示产品的使用方式。（display）'];
+  const beforeImport=(await page.evaluate(()=>api('/api/practice'))).sessions.length;
+  await page.locator('#practice-create [name=points]').fill('5');await page.locator('#practice-material').fill(numbered.map((s,i)=>`${i+1}.${s}`).join(String.fromCharCode(10)));
+  await action('parse-material').click();await idle();assert.equal(await action('apply-import').count(),5);
+  for(let i=0;i<5;i++){const card=page.locator('.practice-import-candidate').nth(i),text=await card.innerText();assert.equal(text.split(numbered[i]).length-1,1,'source must appear once');assert(text.includes('5 分'));assert(text.includes('尚未提供'));}
+  await page.screenshot({path:path.join(out,'five-questions-fixed.png'),fullPage:true});
+  assert.equal((await page.evaluate(()=>api('/api/practice'))).sessions.length,beforeImport);
+  await action('apply-import').first().click();assert.equal(await page.locator('[name=source_text]').inputValue(),numbered[0]);assert.equal(await page.locator('[name=reference]').inputValue(),'');assert.equal(await page.locator('#practice-create [name=points]').inputValue(),'5');
+  assert.equal(await page.locator('[name=requirements]').inputValue(),'','Chinese source must not become a teacher instruction');
+  await page.locator('#practice-material').fill('中译英（5分）'+String.fromCharCode(10)+'1. 他喜欢阅读。'+String.fromCharCode(10)+'参考译文：He enjoys reading.'+String.fromCharCode(10)+'2. 她喜欢画画。'+String.fromCharCode(10)+'参考译文：She enjoys painting.');
+  await action('parse-material').click();await idle();assert.equal(await action('apply-import').count(),2);
+  assert((await page.locator('.practice-import-candidate').first().innerText()).includes('参考答案：He enjoys reading.'));
+  await action('apply-import').first().click();assert.equal(await page.locator('[name=source_text]').inputValue(),'他喜欢阅读。');
+  assert.equal(await page.locator('[name=reference]').inputValue(),'He enjoys reading.');
+  assert.equal((await page.evaluate(()=>api('/api/practice'))).sessions.length>0,true);
+  await page.locator('#practice-create [type=submit]').click();await idle();await page.locator('#practice-answer').waitFor();
+  let p=await page.evaluate(()=>api('/api/practice/'+new URLSearchParams(location.search).get('id')));const original=p.id;
+  assert.equal(p.transcript,'');assert.equal(p.history.length,0);
+  const form=page.locator('#practice-standard-form');
+  await page.locator('#practice-rules > summary').click();await page.locator('.practice-existing-standard > summary').click();
+  for(const f of await form.locator('[data-band]').all())await f.fill('合成界面验收：完整准确并有原文支持给满分，部分正确按证据计分，遗漏错误为零，无法确定交教师复核。');
+  await form.locator('[data-source]').fill('他喜欢阅读。');await form.locator('[data-description]').fill('准确表达喜欢阅读，允许合理同义表达。');await form.locator('[data-maximum]').fill('5');
+  await form.locator('[name=review_note]').fill('合成试批验收，不代表教师评分效度审核。');await form.locator('[name=acknowledged]').check();
+  await form.locator('[type=submit]').click();await idle();
+  await page.locator('#practice-answer').fill('He enjoys reading.');
+  await action('grade').click();await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});
+  await action('reuse').filter({hasText:'同题批改'}).click();await idle();
+  p=await page.evaluate(()=>api('/api/practice/'+new URLSearchParams(location.search).get('id')));
+  assert.notEqual(p.id,original);assert.equal(p.transcript,'');assert.equal(p.history.length,0);assert(p.binding.standard);
+  assert.equal(await page.locator('#practice-rules').getAttribute('open'),null);
+  await page.locator('#practice-answer').fill('He likes reading books.');
+  await action('grade').click();await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});
+  await action('new').click();await idle();await page.locator('[data-practice=import-mode][data-mode=image]').click();await idle();
+  const png=Buffer.from(await page.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=80;const context=canvas.getContext('2d');context.fillStyle='white';context.fillRect(0,0,240,80);context.fillStyle='black';context.fillText('SYNTHETIC QUESTION',10,40);return canvas.toDataURL('image/png').split(',')[1];}),'base64');
+  await page.locator('#practice-question-file').setInputFiles({name:'synthetic-question.png',mimeType:'image/png',buffer:png});assert.equal(imageCalls,0);
+  await action('question-ocr').click();await idle();assert.equal(imageCalls,1);assert((await page.locator('#practice-question-text').inputValue()).includes('HEADER'));
+  await action('question-ocr').click();await idle();assert.equal(imageCalls,2);
+  const records=await page.evaluate(()=>api('/api/practice/import-images'));assert.equal(records.imports[0].state,'succeeded');
+  await page.locator('#practice-question-text').fill('中文原题：他喜欢阅读。'+String.fromCharCode(10)+'参考译文：He enjoys reading.');await action('parse-image').click();await idle();await action('apply-import').click();
+  assert.equal(await page.locator('[name=source_text]').inputValue(),'他喜欢阅读。');
+  await page.locator('#practice-question-text').fill('He likes reading.');await page.locator('#practice-import-target').selectOption('student');await action('apply-image-text').click();await idle();
+  await page.locator('#practice-create [type=submit]').click();await idle();assert.equal(await page.locator('#practice-answer').inputValue(),'He likes reading.');assert.equal(await page.locator('#practice-verified').isChecked(),false);
+  await page.reload();await page.locator('#practice-answer').waitFor();assert.equal(imageCalls,2);
+  assert.deepEqual(errors,[]);
+  fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({status:'passed',mode:'Mock',checks:['text multi-question preview','question image explicit OCR','same OCR request replay','same question new answer and same standard','grading without re-publishing','mixed photo text manually assigned','student text must be verified','refresh without resend','390/900/1440 layout'],errors},null,2));
+  console.log('PASS: question imports, image OCR, retained standards, new answers, paid-call guards and layouts.');
+ }catch(e){await page.screenshot({path:path.join(out,'failure.png'),fullPage:true});throw e;}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,0 +1,515 @@
+{
+  "version": "score05-candidates-v1",
+  "provenance": "synthetic_unreviewed",
+  "cases": [
+    {
+      "case_id": "translation",
+      "question": {
+        "kind": "sentence",
+        "scoring_mode": "translation",
+        "points": 5,
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "answer": "Although it was very cold, he decided to walk to school.",
+        "context": "",
+        "variants": []
+      },
+      "definition": {
+        "standard_type": "classroom",
+        "question_type": "translation",
+        "total_score_cents": 500,
+        "dimensions": {
+          "semantic": 400,
+          "completeness": 0,
+          "grammar": 100,
+          "expression": 0
+        },
+        "score_bands": {
+          "semantic": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 160,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 161,
+              "max_score_cents": 280,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 281,
+              "max_score_cents": 400,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            }
+          ],
+          "completeness": [
+            {
+              "id": "not_budgeted",
+              "min_score_cents": 0,
+              "max_score_cents": 0,
+              "description": "本题不单独给分，相关表现由其他已列单元承担。"
+            }
+          ],
+          "grammar": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 40,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 41,
+              "max_score_cents": 70,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 71,
+              "max_score_cents": 100,
+              "description": "按该单元none/partial/full处理，不重复扣同一根因。"
+            }
+          ],
+          "expression": [
+            {
+              "id": "not_budgeted",
+              "min_score_cents": 0,
+              "max_score_cents": 0,
+              "description": "本题不单独给分，相关表现由其他已列单元承担。"
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "仅合成课堂候选，不适用于正式成绩；待教师审核",
+          "notes": "synthetic_unreviewed"
+        },
+        "policy": {
+          "requirements": "",
+          "special_cases": [],
+          "source_text": "尽管天气很冷，他还是决定步行去学校。",
+          "criteria": [
+            {
+              "id": "concession",
+              "dimension": "semantic",
+              "description": "让步与天气：完整保留为full；弱化让步但天气保留为partial；遗漏或反转为none。",
+              "source_span": {
+                "start": 0,
+                "end": 6,
+                "text": "尽管天气很冷"
+              },
+              "max_points_cents": 200,
+              "allowed_levels": {
+                "full": 200,
+                "partial": 100,
+                "none": 0
+              },
+              "equivalent_expressions": [
+                "Despite the cold weather",
+                "chose to go to school on foot"
+              ],
+              "dedup_notes": "语义否定已扣分时，不再次按同一根因扣语法分。"
+            },
+            {
+              "id": "decision",
+              "dimension": "semantic",
+              "description": "主体决定及步行到校完整为full；只表达去学校但方式缺失为partial；否定决定或遗漏为none。",
+              "source_span": {
+                "start": 7,
+                "end": 17,
+                "text": "他还是决定步行去学校"
+              },
+              "max_points_cents": 200,
+              "allowed_levels": {
+                "full": 200,
+                "partial": 100,
+                "none": 0
+              },
+              "equivalent_expressions": [
+                "Despite the cold weather",
+                "chose to go to school on foot"
+              ],
+              "dedup_notes": "语义否定已扣分时，不再次按同一根因扣语法分。"
+            },
+            {
+              "id": "tense",
+              "dimension": "grammar",
+              "description": "过去事件的句法正确为full；轻微形式错但意义清楚为partial；错误妨碍理解为none。",
+              "source_span": {
+                "start": 10,
+                "end": 12,
+                "text": "决定"
+              },
+              "max_points_cents": 100,
+              "allowed_levels": {
+                "full": 100,
+                "partial": 50,
+                "none": 0
+              },
+              "equivalent_expressions": [],
+              "dedup_notes": "语义否定已扣分时，不再次按同一根因扣语法分。"
+            }
+          ]
+        }
+      },
+      "student_answer": "Despite the cold weather, he chose to go to school on foot.",
+      "slot_answers": null,
+      "provenance": "synthetic_unreviewed",
+      "teacher_review_status": "pending"
+    },
+    {
+      "case_id": "summary",
+      "question": {
+        "kind": "summary",
+        "points": 10,
+        "answer": "",
+        "context": "Summarize the main ideas.",
+        "writing_config": {
+          "key_points": [
+            {
+              "requirement_id": "activity",
+              "text": "说明合作改善校园的活动"
+            },
+            {
+              "requirement_id": "reason",
+              "text": "说明活动使学生学会合作这一收获"
+            }
+          ],
+          "source_passage": "Students worked together to improve the school garden. They learned cooperation.",
+          "requirements": "忠实概括，不添加材料外事实"
+        }
+      },
+      "definition": {
+        "standard_type": "classroom",
+        "question_type": "summary",
+        "total_score_cents": 1000,
+        "dimensions": {
+          "content": 400,
+          "expression": 200,
+          "language": 300,
+          "organization": 100
+        },
+        "score_bands": {
+          "content": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 160,
+              "description": "只涉及零散题目信息，关键任务或关系缺失；不能以语言流畅代替完成任务。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 161,
+              "max_score_cents": 280,
+              "description": "主要任务已回应，部分关键细节或因果联系不足，读者获得多数所需信息。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 281,
+              "max_score_cents": 400,
+              "description": "必需要点和关系完整准确，并用具体细节解释；无材料之外的无依据断言。"
+            }
+          ],
+          "expression": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 80,
+              "description": "依赖逐句摘取，概括不足或改写造成意义失真。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 81,
+              "max_score_cents": 140,
+              "description": "能提炼主要信息，部分概括或同义改写准确，仍有局部冗余。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 141,
+              "max_score_cents": 200,
+              "description": "用简洁独立表达概括主要命题及关系，忠实原意且不堆砌原句。"
+            }
+          ],
+          "language": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 120,
+              "description": "表达范围有限且错误影响理解；按错误对意义影响评价而非简单计数。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 121,
+              "max_score_cents": 210,
+              "description": "常用词汇句法基本准确，部分变化恰当，错误通常不妨碍理解。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 211,
+              "max_score_cents": 300,
+              "description": "词汇句式多样且适合语境，整体准确自然，不为堆砌复杂句加分。"
+            }
+          ],
+          "organization": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 40,
+              "description": "信息次序或文体安排不清，衔接不足，读者难追踪逻辑。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 41,
+              "max_score_cents": 70,
+              "description": "信息基本有序，常见衔接有效，文体多数适合目的和读者。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 71,
+              "max_score_cents": 100,
+              "description": "结构紧凑、关系清晰，衔接和文体符合任务，读者能顺畅理解。"
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "仅合成课堂候选，不适用于正式成绩；待教师审核",
+          "notes": "synthetic_unreviewed"
+        },
+        "policy": {
+          "requirements": "忠实概括，不添加材料外事实",
+          "special_cases": [
+            "所有要点缺失而内容正分时交教师复核；部分缺失按内容档位判断。",
+            "本题未启用字数或照抄专项扣分，不另加卷面分。"
+          ]
+        }
+      },
+      "student_answer": "Students improved the garden together and learned cooperation.",
+      "slot_answers": null,
+      "provenance": "synthetic_unreviewed",
+      "teacher_review_status": "pending"
+    },
+    {
+      "case_id": "essay",
+      "question": {
+        "kind": "essay",
+        "points": 25,
+        "answer": "",
+        "context": "Write an email about a school activity and explain why.",
+        "writing_config": {
+          "key_points": [
+            {
+              "requirement_id": "activity",
+              "text": "说明合作改善校园的活动"
+            },
+            {
+              "requirement_id": "reason",
+              "text": "说明收获或喜欢原因"
+            }
+          ],
+          "source_passage": "",
+          "requirements": "写给朋友的邮件，说明活动及原因；不要求固定数量语法结构"
+        }
+      },
+      "definition": {
+        "standard_type": "classroom",
+        "question_type": "essay",
+        "total_score_cents": 2500,
+        "dimensions": {
+          "content": 1000,
+          "language": 1000,
+          "organization": 500
+        },
+        "score_bands": {
+          "content": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 400,
+              "description": "只涉及零散题目信息，关键任务或关系缺失；不能以语言流畅代替完成任务。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 401,
+              "max_score_cents": 700,
+              "description": "主要任务已回应，部分关键细节或因果联系不足，读者获得多数所需信息。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 701,
+              "max_score_cents": 1000,
+              "description": "必需要点和关系完整准确，并用具体细节解释；无材料之外的无依据断言。"
+            }
+          ],
+          "language": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 400,
+              "description": "表达范围有限且错误影响理解；按错误对意义影响评价而非简单计数。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 401,
+              "max_score_cents": 700,
+              "description": "常用词汇句法基本准确，部分变化恰当，错误通常不妨碍理解。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 701,
+              "max_score_cents": 1000,
+              "description": "词汇句式多样且适合语境，整体准确自然，不为堆砌复杂句加分。"
+            }
+          ],
+          "organization": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 200,
+              "description": "信息次序或文体安排不清，衔接不足，读者难追踪逻辑。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 201,
+              "max_score_cents": 350,
+              "description": "信息基本有序，常见衔接有效，文体多数适合目的和读者。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 351,
+              "max_score_cents": 500,
+              "description": "结构紧凑、关系清晰，衔接和文体符合任务，读者能顺畅理解。"
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "仅合成课堂候选，不适用于正式成绩；待教师审核",
+          "notes": "synthetic_unreviewed"
+        },
+        "policy": {
+          "requirements": "写给朋友的邮件，说明活动及原因；不要求固定数量语法结构",
+          "special_cases": [
+            "所有要点缺失而内容正分时交教师复核；部分缺失按内容档位判断。",
+            "本题未启用字数或照抄专项扣分，不另加卷面分。"
+          ]
+        }
+      },
+      "student_answer": "Dear Tom,\nI enjoyed our school gardening activity because working together made our school greener.\nBest,\nLi Ming",
+      "slot_answers": null,
+      "provenance": "synthetic_unreviewed",
+      "teacher_review_status": "pending"
+    },
+    {
+      "case_id": "summary_cloze",
+      "question": {
+        "kind": "summary_cloze",
+        "points": 2,
+        "answer": "",
+        "context": "Students {{s1}} and gained {{s2}}.",
+        "writing_config": {
+          "source_passage": "Students worked in teams and gained confidence.",
+          "key_points": []
+        }
+      },
+      "definition": {
+        "standard_type": "classroom",
+        "question_type": "summary_cloze",
+        "total_score_cents": 200,
+        "dimensions": {
+          "content": 100,
+          "language": 100
+        },
+        "score_bands": {
+          "content": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 40,
+              "description": "只涉及零散题目信息，关键任务或关系缺失；不能以语言流畅代替完成任务。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 41,
+              "max_score_cents": 70,
+              "description": "主要任务已回应，部分关键细节或因果联系不足，读者获得多数所需信息。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 71,
+              "max_score_cents": 100,
+              "description": "必需要点和关系完整准确，并用具体细节解释；无材料之外的无依据断言。"
+            }
+          ],
+          "language": [
+            {
+              "id": "low",
+              "min_score_cents": 0,
+              "max_score_cents": 40,
+              "description": "表达范围有限且错误影响理解；按错误对意义影响评价而非简单计数。"
+            },
+            {
+              "id": "developing",
+              "min_score_cents": 41,
+              "max_score_cents": 70,
+              "description": "常用词汇句法基本准确，部分变化恰当，错误通常不妨碍理解。"
+            },
+            {
+              "id": "secure",
+              "min_score_cents": 71,
+              "max_score_cents": 100,
+              "description": "词汇句式多样且适合语境，整体准确自然，不为堆砌复杂句加分。"
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "仅合成课堂候选，不适用于正式成绩；待教师审核",
+          "notes": "synthetic_unreviewed"
+        },
+        "policy": {
+          "requirements": "同义且语境正确得满；意义部分保留按partial；意义正确语法错按language_error，轻微拼写错按spelling_error；无法映射为unknown。",
+          "special_cases": [],
+          "template": "Students {{s1}} and gained {{s2}}.",
+          "slots": [
+            {
+              "slot_id": "s1",
+              "position": 0,
+              "start": 9,
+              "end": 15,
+              "expected_answer": "worked in teams",
+              "acceptable_answers": [
+                "worked together"
+              ],
+              "total_score_cents": 100,
+              "content_cents": 50,
+              "language_cents": 50,
+              "partial_content_cents": 25,
+              "partial_language_cents": 25
+            },
+            {
+              "slot_id": "s2",
+              "position": 1,
+              "start": 27,
+              "end": 33,
+              "expected_answer": "confidence",
+              "acceptable_answers": [
+                "self-confidence"
+              ],
+              "total_score_cents": 100,
+              "content_cents": 50,
+              "language_cents": 50,
+              "partial_content_cents": 25,
+              "partial_language_cents": 25
+            }
+          ]
+        }
+      },
+      "student_answer": "worked together confidence",
+      "slot_answers": {
+        "s1": "worked together",
+        "s2": "confidence"
+      },
+      "provenance": "synthetic_unreviewed",
+      "teacher_review_status": "pending"
+    }
+  ]
+}

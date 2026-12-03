@@ -1,0 +1,523 @@
+"""Versioned scoring stage inside the existing GradingJobs queue.
+
+The attempt ledger owns request snapshots and receipts. AI scoring facts remain in
+translation_ai_runs / review_events; teacher grades remain in reviews.
+"""
+from copy import deepcopy
+import json
+from uuid import uuid4
+
+from flask import abort,g,jsonify,request
+from scoring_snapshot import build,canonical,fingerprint
+import scoring_standards as standards
+import translation_grading
+import writing_grading
+
+
+class InputBlocked(ValueError):
+    pass
+
+
+def migrate(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS scoring_attempts(
+      id TEXT PRIMARY KEY,owner_teacher_id INTEGER NOT NULL,submission_id INTEGER NOT NULL,
+      question_id INTEGER NOT NULL,input_hash TEXT NOT NULL,input_snapshot TEXT NOT NULL CHECK(json_valid(input_snapshot)),
+      state TEXT NOT NULL CHECK(state IN ('pending','requesting','succeeded','failed','unknown')),
+      native_engine TEXT,native_id INTEGER,retry_of TEXT,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT,
+      error_code TEXT NOT NULL DEFAULT '')""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_attempt_input_immutable BEFORE UPDATE ON scoring_attempts
+      WHEN NEW.id!=OLD.id OR NEW.owner_teacher_id!=OLD.owner_teacher_id OR NEW.submission_id!=OLD.submission_id
+        OR NEW.question_id!=OLD.question_id OR NEW.input_hash!=OLD.input_hash OR NEW.input_snapshot!=OLD.input_snapshot
+        OR NEW.retry_of IS NOT OLD.retry_of OR NEW.created_at!=OLD.created_at
+      BEGIN SELECT RAISE(ABORT,'frozen scoring input is immutable');END""")
+    conn.execute('CREATE INDEX IF NOT EXISTS scoring_attempt_unit ON scoring_attempts(owner_teacher_id,submission_id,question_id,created_at)')
+    conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS one_requesting_scoring_unit
+      ON scoring_attempts(owner_teacher_id,submission_id,question_id) WHERE state='requesting'""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_attempt_final BEFORE UPDATE ON scoring_attempts
+      WHEN OLD.state IN ('succeeded','failed','unknown')
+      BEGIN SELECT RAISE(ABORT,'scoring attempt is immutable');END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_attempt_no_delete BEFORE DELETE ON scoring_attempts
+      BEGIN SELECT RAISE(ABORT,'scoring attempt history is immutable');END""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS scoring_receipts(
+      id INTEGER PRIMARY KEY,attempt_id TEXT NOT NULL REFERENCES scoring_attempts(id),
+      raw_response TEXT,usage_json TEXT NOT NULL DEFAULT '{}',error_code TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL)""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_receipt_immutable BEFORE UPDATE ON scoring_receipts
+      BEGIN SELECT RAISE(ABORT,'provider receipt is immutable');END""")
+
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_receipt_no_delete BEFORE DELETE ON scoring_receipts
+      BEGIN SELECT RAISE(ABORT,'provider receipt history is immutable');END""")
+
+
+def register(app,db,row,stamp):
+    import settings
+    before=set(app.view_functions)
+    runner=app.extensions['grading_jobs']
+    active_attempts=set()
+    with db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        migrate(conn)
+
+    def unit(conn,sid,qid):
+        sub=row(conn,'submissions',sid);q=row(conn,'questions',qid)
+        if sub['task_id']!=q['task_id']:
+            abort(404)
+        row(conn,'tasks',q['task_id'])
+        review=conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,qid)).fetchone()
+        if review is None:abort(409,description='请先保存答卷文字')
+        q['variants']=json.loads(q.get('variants') or '[]')
+        q['writing_config']=writing_grading.config(q.get('writing_config'),q['kind']) if q['kind'] in writing_grading.KINDS else {}
+        return sub,q,dict(review)
+
+    def selected(conn,q,owner):
+        if not q.get('scoring_standard_id'):
+            raise InputBlocked('standard_unpublished')
+        standard=standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],owner)
+        if standard['status']!='published' or not standard['reviewed_by']:
+            raise InputBlocked('standard_unpublished')
+        kind='translation' if q.get('scoring_mode')=='translation' else q['kind']
+        if standard['question_type']!=kind or standard['total_score_cents']!=translation_grading.points_to_cents(q['points']):
+            raise InputBlocked('standard_unpublished')
+        if kind=='translation' and standard['definition']['policy']['source_text']!=q.get('source_text'):
+            raise InputBlocked('standard_unpublished')
+        if kind=='summary_cloze' and standard['definition']['policy']['template']!=q.get('context'):
+            raise InputBlocked('slot_mapping_uncertain')
+        return standard
+
+    def snapshot(conn,q,review,config=None):
+        owner=row(conn,'tasks',q['task_id'])['owner_id']
+        standard=selected(conn,q,owner)
+        kind=standard['question_type']
+        revisions=[dict(page_id=r['id'],ocr_run_id=r['ocr_run_id'],image_revision=r['image'])
+            for r in conn.execute("""SELECT p.id,p.image,(SELECT MAX(id) FROM ocr_runs WHERE page_id=p.id) AS ocr_run_id
+              FROM pages p WHERE p.submission_id=? ORDER BY p.id""",(review['submission_id'],))]
+        result=build(q,review,standard,config if config is not None else settings.read_ai_review(db),
+            prompt_version=translation_grading.V2_PROMPT_VERSION if kind=='translation' else writing_grading.V2_PROMPT_VERSION,
+            ocr_revision=revisions)
+        if kind=='translation':
+            result['model_parameters'].update(max_tokens=4000,timeout_seconds=60)
+        return result
+
+    def current_hash(conn,q,review):
+        try:return fingerprint(snapshot(conn,q,review))
+        except InputBlocked:return None
+
+    def bound_standard(conn,q,require_published=True):
+        owner=row(conn,'tasks',q['task_id'])['owner_id']
+        if require_published:return selected(conn,q,owner)
+        return standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],owner)
+
+    def verified(context):
+        if not context['verification']['teacher_edited']:
+            raise InputBlocked('input_unverified')
+        if context['question_type']=='summary_cloze':
+            slots=context['scoring_standard']['policy']['slots']
+            answers=context.get('slot_answers')
+            if (context.get('slots_verified') is not True or context.get('template_revision')!=fingerprint(context['scoring_standard']['policy']['template'])
+                    or not isinstance(answers,dict) or set(answers)!={s['slot_id'] for s in slots}):
+                raise InputBlocked('slot_mapping_uncertain')
+        elif not context['student_answer'].strip():
+            raise InputBlocked('input_unverified')
+        if context['question_type']=='summary' and not context['reading_material'].strip():
+            raise InputBlocked('input_unverified')
+
+    def parse_payload():
+        try:value=translation_grading.parse_json(request.get_data(as_text=True))
+        except ValueError:abort(400,description='评分任务须为完整JSON对象')
+        fields={'request_key','mode','question_ids','retry_of_attempt_id','expected_input_hash','acknowledge_possible_recharge'}
+        if set(value)-fields or not isinstance(value.get('request_key'),str) or not 1<=len(value['request_key'])<=160:
+            abort(400,description='评分请求编号或字段无效')
+        return value
+
+    def legacy_unknown(conn,sid,qid,kind):
+        if kind=='translation':
+            saved=conn.execute('SELECT id,state,input_hash FROM translation_ai_runs WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1',(sid,qid)).fetchone()
+            if saved and saved['state'] in ('unknown','requesting'):
+                return dict(id='tr:'+str(saved['id']),input_hash=saved['input_hash'])
+        else:
+            saved=conn.execute("""SELECT id,snapshot FROM review_events WHERE submission_id=? AND question_id=?
+              AND json_extract(snapshot,'$.action') IN ('writing_ai_request','writing_ai_result') ORDER BY id DESC LIMIT 1""",(sid,qid)).fetchone()
+            if saved:
+                data=json.loads(saved['snapshot'])
+                if data.get('action')=='writing_ai_request' or data.get('scoring_contract',{}).get('execution_state')=='unknown':
+                    return dict(id='wr:'+data['request_id'] if data.get('request_id') else 'wr-event:'+str(saved['id']),
+                                input_hash=data.get('input_hash'))
+        return None
+
+    def enqueue(sid=None,aid=None,value=None):
+        value=value or parse_payload()
+        if not isinstance(value.get('request_key'),str) or not 1<=len(value['request_key'])<=160:
+            abort(400,description='评分请求编号无效')
+        mode=value.get('mode','missing')
+        if mode not in ('missing','regrade_unconfirmed','retry_failed','retry_unknown'):
+            abort(400,description='请选择有效的评分范围')
+        config=settings.read_ai_review(db)
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            owner=g.teacher_id
+            if aid:
+                assignment=row(conn,'assignments',aid)
+                if assignment['archived'] or row(conn,'classes',assignment['class_id'])['archived']:abort(409,description='班级或作业已归档')
+                task_id=assignment['task_id']
+                sids=[r[0] for r in conn.execute("""SELECT sub.id FROM submissions sub
+                    JOIN assignment_students ast ON ast.id=sub.assignment_student_id
+                    WHERE ast.assignment_id=? AND ast.exempt=0 ORDER BY sub.id""",(aid,))]
+            else:
+                sub=row(conn,'submissions',sid);task_id=sub['task_id'];sids=[sid]
+                assignment=conn.execute("""SELECT a.* FROM assignments a JOIN assignment_students ast ON ast.assignment_id=a.id
+                    WHERE ast.id=?""",(sub['assignment_student_id'],)).fetchone()
+                if assignment and (assignment['archived'] or row(conn,'classes',assignment['class_id'])['archived']):
+                    abort(409,description='班级或作业已归档')
+            questions=[dict(q) for q in conn.execute("""SELECT * FROM questions WHERE task_id=?
+                AND (scoring_mode='translation' OR kind IN ('summary_cloze','summary','essay')) ORDER BY number""",(task_id,))]
+            ids={q['id'] for q in questions}
+            chosen=value.get('question_ids',sorted(ids))
+            if not isinstance(chosen,list) or not chosen or any(type(i) is not int or i not in ids for i in chosen) or len(chosen)!=len(set(chosen)):
+                abort(400,description='请选择本作业的英语评分题')
+            signature=fingerprint(dict(scope=dict(submission_id=sid,assignment_id=aid),payload=value))
+            for saved in conn.execute("SELECT * FROM grading_jobs WHERE owner_id=? AND stage='scoring' ORDER BY id DESC",(owner,)):
+                options=json.loads(saved['options'])
+                if options.get('request_key')==value['request_key']:
+                    if options.get('payload_hash')!=signature:abort(409,description='同一请求编号不能用于不同内容')
+                    return dict(job=runner.dto(saved))
+            import grading_jobs
+            if any(grading_jobs.active_submission_job(conn,i,('queued','running','interrupted')) for i in sids):
+                abort(409,description='已有交叠的后台任务，请继续或完成原任务')
+            if mode=='retry_unknown' and (len(sids)!=1 or len(chosen)!=1 or value.get('acknowledge_possible_recharge') is not True):
+                abort(409,description='未知请求只允许逐题明确确认可能重复计费后重试')
+            units=[]
+            for submission in sids:
+                for qid in chosen:
+                    _,q,review=unit(conn,submission,qid)
+                    kind='translation' if q['scoring_mode']=='translation' else q['kind']
+                    item=dict(submission_id=submission,question_id=qid,kind=kind,attempt_id=None,
+                              expected_input_hash=None,outcome=None,reason_code=None)
+                    units.append(item)
+                    if review['confirmed']:
+                        item['outcome']='confirmed';continue
+                    try:
+                        context=snapshot(conn,q,review,config);verified(context)
+                    except InputBlocked as error:
+                        item.update(outcome='needs_review',reason_code=str(error));continue
+                    digest=fingerprint(context);item['expected_input_hash']=digest
+                    previous=conn.execute("""SELECT rowid,* FROM scoring_attempts WHERE owner_teacher_id=? AND
+                      submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1""",(owner,submission,qid)).fetchone()
+                    previous=dict(previous) if previous else None
+                    unknown=previous if previous and previous['state']=='unknown' else (
+                        legacy_unknown(conn,submission,qid,kind) if previous is None else None)
+                    if unknown and mode!='retry_unknown':
+                        item.update(outcome='unknown',attempt_id=unknown['id'],reason_code='unknown_outcome');continue
+                    retry=None
+                    if mode=='retry_unknown':
+                        target=value.get('retry_of_attempt_id','')
+                        target=target[3:] if target.startswith('sc:') else target
+                        if not unknown or target!=unknown['id'] or value.get('expected_input_hash')!=digest:
+                            abort(409,description='未知尝试或当前输入已改变，请刷新并逐题确认')
+                        retry=target
+                    elif previous and previous['state']=='requesting':
+                        item.update(outcome='unknown',attempt_id=previous['id'],reason_code='unknown_outcome');continue
+                    elif previous and previous['input_hash']==digest:
+                        if previous['state']=='succeeded' and mode!='regrade_unconfirmed':
+                            item.update(outcome='skipped',attempt_id=previous['id']);continue
+                        if previous['state']=='failed' and mode!='retry_failed':
+                            item.update(outcome='failed',attempt_id=previous['id']);continue
+                    if mode=='retry_failed' and (not previous or previous['state']!='failed'):
+                        item.update(outcome='skipped');continue
+                    if previous and previous['state']=='pending':
+                        abort(409,description='原评分单元尚未完成，请恢复原任务')
+                    attempt='attempt_'+uuid4().hex
+                    conn.execute("""INSERT INTO scoring_attempts(id,owner_teacher_id,submission_id,question_id,
+                      input_hash,input_snapshot,state,retry_of,created_at) VALUES(?,?,?,?,?,?,'pending',?,?)""",
+                      (attempt,owner,submission,qid,digest,canonical(context),retry,stamp()))
+                    item['attempt_id']=attempt
+            options=dict(scoring_only=True,scoring_units=units,request_key=value['request_key'],payload_hash=signature)
+            result=runner.enqueue_frozen_scoring(conn,assignment_id=aid,submission_id=sid,options=options)
+        runner.kick()
+        return dict(job=result)
+
+    def new_native(conn,attempt,context,q,review):
+        metadata=dict(scoring_context=context,score_attempt_id=attempt['id'],model_name=context['model_identifier'],
+            prompt_version=context['prompt_version'],scoring_contract=dict(schema_version='score-v2-1',execution_state='requesting'))
+        if context['question_type']=='translation':
+            rubric=app.extensions['translation_current_rubric'](conn,q['id'])
+            if not rubric:
+                rubric=app.extensions['translation_publish_standard'](conn,q,bound_standard(conn,q))
+            metadata['rubric_version']=rubric['version']
+            maximum=conn.execute('SELECT COALESCE(MAX(attempt_no),0)+1 FROM translation_ai_runs WHERE submission_id=? AND question_id=?',
+                                (attempt['submission_id'],q['id'])).fetchone()[0]
+            native=conn.execute("""INSERT INTO translation_ai_runs(submission_id,question_id,rubric_id,attempt_no,
+              request_key,input_hash,answer_snapshot,input_snapshot,state,provider_metadata,created_at,started_at)
+              VALUES(?,?,?,?,?,?,?,?,'requesting',?,?,?)""",
+              (attempt['submission_id'],q['id'],rubric['id'],maximum,attempt['id'],attempt['input_hash'],
+               context['student_answer'],canonical(dict(question=context['question'],answer=context['student_answer'])),
+               canonical(metadata),stamp(),stamp())).lastrowid
+            engine='translation'
+        else:
+            data=dict(action='writing_ai_request',request_id=attempt['id'],input_hash=attempt['input_hash'],
+                model=context['model_identifier'],prompt_version=context['prompt_version'],
+                input_snapshot=dict(question=q,answer_snapshot=context['student_answer']),**{
+                    k:v for k,v in metadata.items() if k in ('scoring_context','score_attempt_id','scoring_contract')})
+            native=conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                (attempt['submission_id'],q['id'],stamp(),canonical(data))).lastrowid
+            engine='writing'
+        conn.execute("UPDATE scoring_attempts SET state='requesting',native_engine=?,native_id=?,started_at=? WHERE id=?",
+                     (engine,native,stamp(),attempt['id']))
+
+    def parse_result(context,raw):
+        definition=context['scoring_standard']
+        if context['question_type']=='translation':
+            return translation_grading.score_v2_response(raw,definition,context['student_answer'],context['question']['source_text'])
+        q=dict(context['question'],writing_config=context['writing_config'],
+               scoring_standard=dict(definition=definition))
+        return writing_grading.score_v2_response(raw,q,context['student_answer'],context.get('slot_answers'))
+
+    def finish(attempt_id,receipt):
+        with db() as conn:
+            attempt=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(attempt_id,)).fetchone())
+        context=json.loads(attempt['input_snapshot'])
+        state=('failed' if receipt['error_code']=='invalid_provider_response' else 'unknown') if receipt['error_code'] else 'succeeded'
+        code=receipt['error_code'];result=None
+        if not code:
+            try:result=parse_result(context,receipt['raw_response'])
+            except (ValueError,KeyError,TypeError):
+                state,code='failed','invalid_model_response'
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            current=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(attempt_id,)).fetchone())
+            if current['state'] in ('succeeded','failed','unknown'):
+                return current['state']
+            _,q,review=unit(conn,attempt['submission_id'],attempt['question_id'])
+            stale=current_hash(conn,q,review)!=attempt['input_hash']
+            metadata=dict(scoring_context=context,score_attempt_id=attempt_id,model_name=context['model_identifier'],
+                prompt_version=context['prompt_version'],scoring_contract=dict(schema_version='score-v2-1',execution_state=state),
+                usage=json.loads(receipt['usage_json']))
+            if result and stale:
+                result.update(can_adopt=False,risk_flags=list(result.get('risk_flags',[]))+['input_changed'])
+            if attempt['native_engine']=='translation':
+                run=conn.execute('SELECT * FROM translation_ai_runs WHERE id=?',(attempt['native_id'],)).fetchone()
+                old=json.loads(run['provider_metadata']);old.update(metadata)
+                result=result or {}
+                if result:
+                    result.update(question_id=q['id'],submission_id=attempt['submission_id'],
+                        prompt_version=context['prompt_version'],model_name=context['model_identifier'],
+                        rubric_version=old['rubric_version'],input_hash=attempt['input_hash'])
+                conn.execute("""UPDATE translation_ai_runs SET state=?,result_json=?,provider_metadata=?,error_code=?,
+                    finished_at=? WHERE id=? AND state='requesting'""",
+                    (state,canonical(result),canonical(old),code,stamp(),attempt['native_id']))
+            else:
+                data=dict(action='writing_ai_result',request_id=attempt_id,input_hash=attempt['input_hash'],
+                    model=context['model_identifier'],prompt_version=context['prompt_version'],result=result,
+                    error=None if state=='succeeded' else '本次评分未取得可采纳结果，请核对后明确处理。',
+                    **{k:v for k,v in metadata.items() if k in ('scoring_context','score_attempt_id','scoring_contract','usage')})
+                native=conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                    (attempt['submission_id'],q['id'],stamp(),canonical(data))).lastrowid
+                conn.execute('UPDATE scoring_attempts SET native_id=? WHERE id=?',(native,attempt_id))
+            conn.execute('UPDATE scoring_attempts SET state=?,error_code=?,finished_at=? WHERE id=?',
+                         (state,code,stamp(),attempt_id))
+            return 'stale' if stale and state=='succeeded' else 'needs_review' if result and result.get('can_adopt') is False else state
+
+    def process(attempt_id):
+        with db() as conn:
+            attempt=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(attempt_id,)).fetchone())
+            receipt=conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(attempt_id,)).fetchone()
+            if attempt['state'] in ('succeeded','failed','unknown'):
+                return attempt['state']
+        if receipt:
+            return finish(attempt_id,dict(receipt))
+        if attempt['state']=='requesting':
+            with db() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                if attempt['native_engine']=='translation':
+                    conn.execute("UPDATE translation_ai_runs SET state='unknown',error_code='interrupted',finished_at=? WHERE id=? AND state='requesting'",
+                                 (stamp(),attempt['native_id']))
+                conn.execute("UPDATE scoring_attempts SET state='unknown',error_code='interrupted',finished_at=? WHERE id=? AND state='requesting'",
+                             (stamp(),attempt_id))
+            return 'unknown'
+        context=json.loads(attempt['input_snapshot'])
+        if fingerprint(context)!=attempt['input_hash']:
+            with db() as conn:
+                conn.execute("UPDATE scoring_attempts SET state='failed',error_code='input_snapshot_corrupt',finished_at=? WHERE id=?",
+                             (stamp(),attempt_id))
+            return 'failed'
+        config=settings.read_ai_review(db)
+        if not all(config.get(k) for k in ('base_url','model','api_key')):
+            with db() as conn:
+                conn.execute("UPDATE scoring_attempts SET state='failed',error_code='configuration_missing',finished_at=? WHERE id=?",(stamp(),attempt_id))
+            return 'failed'
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            _,q,review=unit(conn,attempt['submission_id'],attempt['question_id'])
+            skip='confirmed' if review['confirmed'] else 'stale' if current_hash(conn,q,review)!=attempt['input_hash'] else None
+            if skip:
+                conn.execute("UPDATE scoring_attempts SET state='failed',error_code=?,finished_at=? WHERE id=?",
+                             ('skipped_'+skip,stamp(),attempt_id))
+                return skip
+            new_native(conn,attempt,context,q,review)
+        # No SQLite write transaction spans this provider call.
+        raw=None;error='';usage={}
+        active_attempts.add(attempt_id)
+        try:
+            if context['question_type']=='translation':
+                model=app.extensions['translation_model']
+                prompt=translation_grading.prompt_v2(context['question'],context['scoring_standard'],context['student_answer'])
+                raw=model(prompt,response_metadata=usage,config=config) if model is app.extensions['translation_default_model'] else model(prompt)
+            else:
+                question=dict(context['question'],writing_config=context['writing_config'])
+                raw=settings._chat(config,None,writing_grading.prompt_v2(question,context['scoring_standard'],
+                    context['student_answer'],context.get('slot_answers')),8192,timeout=90,response_metadata=usage,scoring=True)
+            if config['api_key'] and config['api_key'] in raw:
+                raw=raw.replace(config['api_key'],'[REDACTED]');error='sensitive_model_response'
+        except settings.ModelResponseError:
+            error='invalid_provider_response'
+        except Exception:
+            error='provider_unconfirmed'
+        # Commit the returned receipt before input validity, OCR idleness or scoring validation.
+        with db() as conn:
+            conn.execute('INSERT INTO scoring_receipts(attempt_id,raw_response,usage_json,error_code,created_at) VALUES(?,?,?,?,?)',
+                         (attempt_id,raw,canonical(usage),error,stamp()))
+            receipt=conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(attempt_id,)).fetchone()
+        try:return finish(attempt_id,dict(receipt))
+        finally:active_attempts.discard(attempt_id)
+
+    def step(runner,job):
+        options=json.loads(job['options']);units=options['scoring_units'];cursor=job['grade_cursor']
+        if cursor>=len(units):
+            warnings=any(u.get('outcome') in ('failed','unknown','needs_review','stale') for u in units)
+            runner.save(job,state='done',total=len(units),completed=len(units),
+                        message='本轮英语评分处理结束；存在需核查项目。' if warnings else '本轮英语评分处理结束，等待教师确认。')
+            return
+        item=units[cursor]
+        outcome=item.get('outcome')
+        if outcome is None:
+            outcome=process(item['attempt_id'])
+            item['outcome']=outcome
+        changes=dict(options=canonical(options),grade_cursor=cursor+1,completed=cursor+1,total=len(units))
+        if outcome=='unknown' and cursor+1<len(units):
+            changes.update(state='interrupted',message='存在未知请求，可明确继续其他未派发项；未知单元不会自动重发。')
+        runner.save(job,**changes)
+
+    @app.post('/api/submissions/<int:sid>/scoring-jobs')
+    def scoring_submission_job(sid):
+        return jsonify(enqueue(sid=sid)),202
+
+    @app.post('/api/assignments/<int:aid>/scoring-jobs')
+    def scoring_assignment_job(aid):
+        return jsonify(enqueue(aid=aid)),202
+
+    @app.get('/api/submissions/<int:sid>/scoring-attempts')
+    def scoring_attempt_history(sid):
+        with db() as conn:
+            row(conn,'submissions',sid)
+            attempts=[dict(r) for r in conn.execute('SELECT * FROM scoring_attempts WHERE submission_id=? AND owner_teacher_id=? ORDER BY rowid DESC',(sid,g.teacher_id))]
+            for attempt in attempts:
+                attempt['input_snapshot']=json.loads(attempt['input_snapshot'])
+                attempt['receipts']=[dict(r) for r in conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id',(attempt['id'],))]
+            events=[dict(r) for r in conn.execute('SELECT * FROM review_events WHERE submission_id=? ORDER BY id DESC LIMIT 100',(sid,))]
+            for event in events:event['snapshot']=json.loads(event['snapshot'])
+            return jsonify(attempts=attempts,events=events)
+
+
+    def feedback(conn,aid):
+        assignment=row(conn,'assignments',aid);items=[]
+        rows=conn.execute("""SELECT r.*,s.assignment_student_id FROM reviews r JOIN submissions s ON s.id=r.submission_id
+             JOIN assignment_students ast ON ast.id=s.assignment_student_id WHERE ast.assignment_id=? AND ast.exempt=0 AND r.confirmed=1""",(aid,)).fetchall()
+        import scoring_contract
+        for review in rows:
+            review=dict(review);q=row(conn,'questions',review['question_id'])
+            kind='translation' if q['scoring_mode']=='translation' else q['kind']
+            if kind not in ('translation',*writing_grading.KINDS):continue
+            events=[dict(r) for r in conn.execute('SELECT * FROM review_events WHERE submission_id=? AND question_id=? ORDER BY id DESC',
+                (review['submission_id'],q['id']))]
+            confirmed=scoring_contract.matching_confirmation(events,review,'translation' if kind=='translation' else 'writing')
+            if not confirmed:continue
+            saved=json.loads(confirmed['snapshot']);evaluation=None
+            if kind=='translation':
+                meta=json.loads(review['translation_meta'])
+                evaluation=dict(errors=meta.get('final_errors',[]),feedback=meta.get('feedback',''))
+            elif saved.get('confirmed_evaluation') and saved.get('ai_event_id'):
+                record=conn.execute('SELECT snapshot FROM review_events WHERE id=? AND submission_id=? AND question_id=?',
+                    (saved['ai_event_id'],review['submission_id'],q['id'])).fetchone()
+                if record:evaluation=json.loads(record[0]).get('result')
+            if evaluation:
+                items.append(dict(submission_id=review['submission_id'],question_id=q['id'],kind=kind,
+                    confirmation_event_id=confirmed['id'],errors=evaluation.get('errors',[]),feedback=evaluation.get('feedback','')))
+        frequent={}
+        for item in items:
+            for error in item['errors']:
+                kind=error.get('error_type',error.get('type','other'))
+                frequent[kind]=frequent.get(kind,0)+1
+        return dict(evaluations=items,frequent_errors=frequent,
+            note='仅使用教师明确确认的评价；教师只确认总分时，不推定其接受全部AI批注。')
+
+    def overview(conn,aid):
+        assignment=row(conn,'assignments',aid);klass=row(conn,'classes',assignment['class_id'])
+        task=row(conn,'tasks',assignment['task_id'])
+        questions=[dict(q) for q in conn.execute("""SELECT * FROM questions WHERE task_id=?
+             AND (scoring_mode='translation' OR kind IN ('summary_cloze','summary','essay')) ORDER BY number""",(task['id'],))]
+        roster=[dict(r) for r in conn.execute("""SELECT ast.*,sub.id AS submission_id FROM assignment_students ast
+             LEFT JOIN submissions sub ON sub.assignment_student_id=ast.id WHERE ast.assignment_id=? ORDER BY ast.student_code,ast.id""",(aid,))]
+        students=[];counts=dict.fromkeys(('total','pending','requesting','succeeded','failed','unknown','needs_review','confirmed','stale'),0)
+        for member in roster:
+            member['questions']=[];sid=member['submission_id']
+            if member['exempt']:
+                students.append(member);continue
+            native=[]
+            if sid:
+                native=app.extensions['translation_submission_dto'](conn,sid)['questions']+app.extensions['writing_submission_dto'](conn,sid)['questions']
+            mapped={q['question_id']:q for q in native}
+            for q in questions:
+                data=mapped.get(q['id'])
+                counts['total']+=1
+                state='pending';projection=data.get('score_v2') if data else None;digest=None
+                if data:
+                    _,current,review=unit(conn,sid,q['id'])
+                    digest=current_hash(conn,current,review)
+                    if projection['review_status']=='confirmed':state='confirmed'
+                    elif projection['applicability'] in ('stale','needs_review'):state=projection['applicability']
+                    elif projection['execution_state']!='not_requested':state=projection['execution_state']
+                    elif not digest:state='needs_review'
+                    elif not review['teacher_edited']:state='needs_review'
+                if sid and state=='pending':
+                    last=conn.execute('SELECT state FROM scoring_attempts WHERE owner_teacher_id=? AND submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',
+                                      (g.teacher_id,sid,q['id'])).fetchone()
+                    if last:state='pending' if last['state']=='pending' else last['state']
+                counts[state]+=1
+                disposition=None
+                if sid:
+                    saved=conn.execute("""SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=?
+                         AND json_extract(snapshot,'$.action')='scoring_review_disposition' ORDER BY id DESC LIMIT 1""",(sid,q['id'])).fetchone()
+                    if saved:disposition=json.loads(saved[0])['disposition']
+                member['questions'].append(dict(question_id=q['id'],number=q['number'],
+                    kind='translation' if q['scoring_mode']=='translation' else q['kind'],state=state,
+                    native=data,score_v2=projection,current_input_hash=digest,disposition=disposition))
+            students.append(member)
+        jobs=[runner.dto(j) for j in conn.execute("""SELECT * FROM grading_jobs WHERE owner_id=? AND stage='scoring'
+              AND (assignment_id=? OR EXISTS(SELECT 1 FROM json_each(grade_ids) u JOIN submissions sub ON sub.id=u.value
+                 JOIN assignment_students ast ON ast.id=sub.assignment_student_id WHERE ast.assignment_id=?))
+              ORDER BY id DESC LIMIT 20""",(g.teacher_id,aid,aid))]
+        return dict(assignment=assignment,class_name=klass['name'],task_name=task['name'],student_count=len(roster),
+            questions=[dict(question_id=q['id'],number=q['number'],kind='translation' if q['scoring_mode']=='translation' else q['kind']) for q in questions],
+            counts=counts,students=students,jobs=jobs,feedback=feedback(conn,aid))
+
+    @app.get('/api/assignments/<int:aid>/scoring')
+    def scoring_overview(aid):
+        with db() as conn:return jsonify(overview(conn,aid))
+
+    @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/scoring-disposition')
+    def scoring_disposition(sid,qid):
+        value=request.get_json(silent=True)
+        if (not isinstance(value,dict) or set(value)!={'disposition','reason'}
+                or value['disposition'] not in ('detail','deferred','ready') or not isinstance(value['reason'],str)
+                or len(value['reason'])>1000):
+            abort(400,description='请选择详细批改、暂缓或返回复核，并填写简短说明')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE');unit(conn,sid,qid)
+            conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                (sid,qid,stamp(),canonical(dict(action='scoring_review_disposition',actor=g.teacher_id,**value))))
+        return jsonify(saved=True)
+
+
+    app.extensions.update(scoring_job_step=step,scoring_enqueue=enqueue,
+        scoring_current_hash=current_hash,scoring_selected_standard=bound_standard,
+        scoring_snapshot=snapshot,scoring_active_attempts=active_attempts,scoring_confirmed_feedback=feedback)
+    app.extensions['scoring_endpoints'].update(set(app.view_functions)-before)

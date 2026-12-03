@@ -1,0 +1,132 @@
+"""Local trial UI: Mock by default; --live reuses the local test account."""
+import argparse
+import io
+from contextlib import ExitStack, closing
+import json
+import os
+import sqlite3
+from pathlib import Path
+import sys
+from unittest.mock import patch
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+BASE=(ROOT/'outputs/practice-workspace-20261203/preview').resolve()
+EMAIL='test-practice@example.test'
+PASSWORD='SyntheticPractice123'
+
+def prompt_mock_open(request,**kwargs):
+    """Synthetic instructions-to-rubric response; all other Mock calls stay unchanged."""
+    from practice_prompt import VERSION,WRITING_VERSION
+    from scripts.check_score_master import mock_open
+    prompt=json.loads(request.data)['messages'][0]['content'][0]['text']
+    if prompt.startswith('为高中英语课堂试批准备评分标准，版本：'+WRITING_VERSION):
+        import re
+        data=json.loads(prompt.split('题目数据：',1)[1]);definition=data['draft'];q=data['question']
+        definition['score_bands']={d:[dict(id='generated_range',min_score_cents=0,max_score_cents=n,description='课堂合成细则：准确完整为满分，部分满足按证据计分，缺失错误为零，无法判断交人工复核。')] for d,n in definition['dimensions'].items()}
+        if q['kind']=='summary_cloze':
+            matches=list(re.finditer(r'{{([A-Za-z][A-Za-z0-9_-]*)}}',q['context']));remaining=definition['total_score_cents'];slots=[]
+            for i,m in enumerate(matches):
+                n=remaining//(len(matches)-i);remaining-=n
+                slots.append(dict(slot_id=m[1],position=i,start=m.start(),end=m.end(),expected_answer=q['answer'] or 'worked',acceptable_answers=[],total_score_cents=n,content_cents=n//2,language_cents=n-n//2,partial_content_cents=0,partial_language_cents=0))
+            definition['policy']['slots']=slots;definition['dimensions']={d:sum(s[d+'_cents'] for s in slots) for d in ('content','language')}
+        value=dict(definition=definition,summary='合成写作评分细则，仅供流程验收。',conflicts=[])
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
+    if '本次细则准备版本：'+VERSION not in prompt:return mock_open(request,**kwargs)
+    data=json.loads(prompt.split('题目数据：',1)[1]);source=data['source_text'];points=round(data['points']*100)
+    value=dict(criteria=[dict(id='meaning',dimension='semantic',description='准确完整传达中文意义，接受合理同义表达；合成演示细则，未评估真实模型质量。',
+        max_points_cents=points,allowed_levels=dict(full=points,partial=points//2,none=0),
+        source_span=dict(start=0,end=len(source),text=source),equivalent_expressions=[],dedup_notes='同一根因不重复扣分')],
+        summary='合成 Mock：按中文意义核对，合理改写可接受；不代表真实评分效果。',conflicts=[])
+    return io.BytesIO(json.dumps(dict(model='synthetic-preview',usage=dict(prompt_tokens=10,completion_tokens=20,total_tokens=30),
+        choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode('utf-8'))
+
+def prepare_live_app(source, target, *, testing=False):
+    """Copy only the authorized account/settings; never open classroom data for writing."""
+    from app import create_app
+    import settings
+    source, target = Path(source).resolve(), Path(target).resolve()
+    if source.is_relative_to(target) or target.is_relative_to(source.parent):
+        raise ValueError('Trial data must be separate from the daily database')
+    marker = target / 'local-test-account.json'
+    purpose = dict(purpose='practice-local-test-account', email='test@example.test')
+    if target.exists() and any(target.iterdir()) and not marker.exists():
+        raise ValueError('Unmarked trial directory; refusing to open')
+    if marker.exists() and json.loads(marker.read_text(encoding='utf-8')) != purpose:
+        raise ValueError('Unexpected trial directory marker')
+    with closing(sqlite3.connect(source.as_uri()+'?mode=ro', uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        account = conn.execute('SELECT id,name,email,password_hash FROM users WHERE email=? AND role=? AND disabled_at IS NULL',
+                               (purpose['email'], 'teacher')).fetchone()
+        if account is None:
+            raise ValueError('The existing local test account was not found')
+        allowed = (*settings.DEFAULTS, 'ai_review')
+        keys = {f'teacher:{account["id"]}:{name}': name for name in allowed}
+        saved = [(keys[r['key']], r['value']) for r in conn.execute(
+            f'SELECT key,value FROM settings WHERE key IN ({",".join("?" for _ in keys)})', tuple(keys))]
+    target.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps(purpose), encoding='utf-8')
+    app = create_app(dict(TESTING=testing, DATA_DIR=str(target), TEACHER_TENANT_MODE=True,
+        SCORE_V2_ENABLED=True, PRACTICE_ENABLED=True, PRACTICE_MOCK=False,
+        SESSION_COOKIE_NAME='moxieben_practice_live', TEACHER_REGISTRATION_OPEN=False,
+        GRADING_JOBS_AUTOSTART=not testing))
+    with closing(sqlite3.connect(target / 'dictation.sqlite3')) as conn, conn:
+        conn.execute('INSERT OR IGNORE INTO users(name,email,password_hash,role) VALUES(?,?,?,?)',
+                     (account['name'], account['email'], account['password_hash'], 'teacher'))
+        owner = conn.execute('SELECT id FROM users WHERE email=? AND role=? AND disabled_at IS NULL',
+                             (account['email'], 'teacher')).fetchone()
+        if owner is None:
+            raise ValueError('The trial account is disabled')
+        conn.executemany('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)',
+                         [(f'teacher:{owner[0]}:{name}', value) for name, value in saved])
+    return app
+
+def guard(event,args):
+    if event=='sqlite3.connect' and str(args[0])!=':memory:':
+        value=str(args[0]);target=Path(url2pathname(urlsplit(value).path)) if value.startswith('file:') else Path(value)
+        if not target.resolve().is_relative_to(BASE):raise PermissionError('Only the isolated synthetic database is allowed')
+    if event=='socket.connect':raise PermissionError('Mock preview cannot call external APIs')
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port',type=int,default=5045)
+    parser.add_argument('--live',action='store_true',help='Reuse the existing test account and real configured services; calls require explicit UI actions')
+    args=parser.parse_args()
+    if not 1024<=args.port<=65535 or args.port==5000:parser.error('Use a separate local test port')
+    if args.live:
+        daily = Path((ROOT/'local-data-dir.txt').read_text(encoding='utf-8-sig').strip())
+        if not daily.is_absolute():raise ValueError('Expected an absolute daily data directory')
+        app = prepare_live_app(daily/'dictation.sqlite3', ROOT/'outputs/practice-workspace-20261203/live')
+        app.run(host='127.0.0.1',port=args.port,debug=False,use_reloader=False,threaded=True)
+        return
+    marker=BASE/'synthetic-only.json'
+    if BASE.exists() and any(BASE.iterdir()) and not marker.exists():raise ValueError('Unmarked data directory; refusing to open')
+    BASE.mkdir(parents=True,exist_ok=True)
+    purpose=dict(purpose='practice-workspace-synthetic-only')
+    if marker.exists() and json.loads(marker.read_text(encoding='utf-8'))!=purpose:raise ValueError('Invalid isolation marker')
+    marker.write_text(json.dumps(purpose),encoding='utf-8')
+    os.environ['MOXIEBEN_TENANT_DIR']=str(BASE)
+    sys.addaudithook(guard)
+    from app import create_app
+    import settings
+    from scripts.check_score_master import mock_open
+    app=create_app(dict(DATA_DIR=str(BASE),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,
+        PRACTICE_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='moxieben_practice_mock',GRADING_JOBS_AUTOSTART=True))
+    with app.test_client() as client:
+        client.get('/teacher/register')
+        with client.session_transaction() as session:token=session['csrf_token']
+        response=client.post('/teacher/register',data=dict(csrf_token=token,name='合成测试教师',email=EMAIL,
+            password=PASSWORD,confirm_password=PASSWORD))
+        if response.status_code not in (303,409,400):raise RuntimeError('Synthetic teacher initialization failed')
+    with ExitStack() as stack:
+        stack.enter_context(patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,
+            base_url='https://mock.invalid/v1',model='synthetic-preview',api_key='mock-only')))
+        stack.enter_context(patch('settings._open',side_effect=prompt_mock_open))
+        stack.enter_context(patch('settings.recognize_selected',return_value=dict(blocks=[dict(
+            text='SYNTHETIC QUESTION HEADER\nI enjoyed our school fair because we worked together to help others.',
+            x=0,y=0,width=600,height=120)])))
+        app.run(host='127.0.0.1',port=args.port,debug=False,use_reloader=False,threaded=True)
+
+if __name__=='__main__':main()

@@ -10,7 +10,7 @@ from PIL import Image
 def submission_attention(detail):
     """Completion describes grading; attention describes evidence still worth checking."""
     pages = detail['pages']
-    if not pages or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
+    if not has_submission_content(detail) or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
         return {'failed':False, 'ungraded':False, 'uncertain':0, 'attention':False}
     uncertain = sum(q['uncertain'] for q in detail['reviews'])
     confirmed = all(q['confirmed'] for q in detail['reviews'])
@@ -18,14 +18,18 @@ def submission_attention(detail):
         p['status'] == 'error' or (p.get('error') and not (
             p['status'] == 'done' and confirmed and p.get('manually_reviewed') and not p['needs_review']))
         for p in pages)
-    return {'failed': bool(failed), 'ungraded': bool(pages) and not detail['is_final'] and not failed,
-            'uncertain': uncertain, 'attention': bool(pages) and (not detail['is_final'] or failed or bool(uncertain))}
+    return {'failed': bool(failed), 'ungraded': has_submission_content(detail) and not detail['is_final'] and not failed,
+            'uncertain': uncertain, 'attention': has_submission_content(detail) and (not detail['is_final'] or failed or bool(uncertain))}
+
+
+def has_submission_content(detail):
+    return bool(detail and (detail.get('pages') or detail.get('text_submission')))
 
 
 def recognition_status(detail):
     attention = submission_attention(detail)
     processing = detail['grading_state']=='running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in detail['pages'])
-    state = ('not_uploaded' if not detail['pages'] else 'processing' if processing else
+    state = ('not_uploaded' if not has_submission_content(detail) else 'processing' if processing else
              'failed' if attention['failed'] else 'uncertain' if attention['uncertain'] else
              'completed' if detail['is_final'] else 'ungraded')
     return {'state':state, 'needs_attention':attention['attention'], 'uncertain_count':attention['uncertain'],
@@ -228,7 +232,7 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
             for detail in summaries.values():
                 aid = detail['identity']['assignment_id']
                 totals[aid]['submitted'] += bool(detail['pages'])
-                totals[aid]['completed'] += bool(detail['pages']) and detail['is_final']
+                totals[aid]['completed'] += has_submission_content(detail) and detail['is_final']
             for assignment in assignments:
                 aid = assignment['id']
                 counts = snapshot[aid]

@@ -37,6 +37,9 @@ def load_config(env):
     registration = env.get('REGISTRATION_OPEN', '0')
     if registration not in ('0', '1'):
         raise ValueError('REGISTRATION_OPEN must be 0 or 1')
+    scoring_v2 = env.get('SCORE_V2_ENABLED', '0')
+    if scoring_v2 not in ('0', '1'):
+        raise ValueError('SCORE_V2_ENABLED must be 0 or 1')
     result_hosts = [h.strip().lower() for h in env.get('PADDLE_RESULT_HOSTS', '').split(',') if h.strip()]
     if not result_hosts or not all(hostname(h) for h in result_hosts):
         raise ValueError('PADDLE_RESULT_HOSTS must list exact trusted result domains')
@@ -61,6 +64,7 @@ def load_config(env):
     return {'PRODUCTION_MODE': True, 'DEBUG': False, 'TESTING': False,
             'TEACHER_TENANT_MODE': True, 'TEACHER_AUTH_REQUIRED': True,
             'TEACHER_REGISTRATION_OPEN': registration == '1',
+            'SCORE_V2_ENABLED': scoring_v2 == '1',
             'DATA_DIR': data, 'SECRET_KEY': secret_file(env, 'SECRET_KEY_FILE', 64),
             'SESSION_COOKIE_SECURE': True, 'PUBLIC_ORIGIN': 'https://' + host,
             'TRUSTED_HOSTS': [host, 'localhost', '127.0.0.1'],

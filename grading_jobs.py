@@ -132,6 +132,11 @@ def register(app, db, row, stamp):
                     conn.execute("SELECT id FROM grading_jobs WHERE assignment_id=? AND state IN ('queued','running') AND id!=?", (job['assignment_id'], jid)).fetchone())
                 if active:
                     abort(409, description='本班已有后台任务，请等待完成。')
+                options=json.loads(job['options'])
+                if job['stage'] in ('translation','scoring') and ('units' in options or 'scoring_units' in options):
+                    total=len(options.get('scoring_units',options.get('units',[])))
+                    conn.execute('UPDATE grading_jobs SET total=?,completed=? WHERE id=?',
+                                 (total,min(max(job['grade_cursor'],0),total),jid))
                 conn.execute("UPDATE grading_jobs SET state='queued',message='等待继续后台任务。',updated_at=? WHERE id=?", (stamp(), jid))
                 job = row(conn, 'grading_jobs', jid)
             result = runner.dto(job)
@@ -233,7 +238,8 @@ class GradingJobs:
                         abort(409, description='本作业仍有后台任务，请完成后重试。')
             if not job:
                 created = self.stamp()
-                values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),len(grades or ids),created,created)
+                total = len(options['units']) if translation and options is not None and 'units' in options else len(grades or ids)
+                values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),total,created,created)
                 columns = 'assignment_id,submission_id,options,stage,photo_ids,grade_ids,total,created_at,updated_at'
                 if task_id:
                     columns += ',task_id'
@@ -247,15 +253,37 @@ class GradingJobs:
                 job = self.row(conn, 'grading_jobs', job['id'])
             return self.dto(job)
 
+    def enqueue_frozen_scoring(self,conn,*,assignment_id,submission_id,options):
+        """Called in the creator's transaction: attempts and frozen list commit together."""
+        units=options['scoring_units']
+        serialized=json.dumps(options,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+        if not 1<=len(units)<=1000 or len(serialized.encode('utf-8'))>1024*1024:
+            abort(400,description='评分任务上限为1000单元 / 1MiB，请缩小范围')
+        created=self.stamp()
+        jid=conn.execute("""INSERT INTO grading_jobs(assignment_id,submission_id,owner_id,options,
+            state,stage,message,photo_ids,grade_ids,total,created_at,updated_at)
+            VALUES(?,?,?,?,'queued','scoring','等待英语评分；完成不代表全部成功','[]',?,?,?,?)""",
+            (assignment_id,submission_id,g.teacher_id,serialized,
+             json.dumps(sorted({u['submission_id'] for u in units})),len(units),created,created)).lastrowid
+        return self.dto(self.row(conn,'grading_jobs',jid))
+
     @staticmethod
     def dto(job):
         value = dict(job)
         options=json.loads(value.get('options') or '{}')
+        if value['stage'] in ('translation','scoring') and ('units' in options or 'scoring_units' in options):
+            value['total']=len(options.get('scoring_units',options.get('units',[])))
+            value['completed']=min(max(value['grade_cursor'],0),value['total'])
         stats=options.get('ai_metrics',{})
         # Correct historical display from stored metrics without rewriting jobs or grades.
         if value['message'].startswith('AI 复核结束：'):
             value['message'] = ai_review_summary(options) + value['message'].partition('。')[2]
-        return {'ai_incomplete':bool(stats.get('failed_pages') or stats.get('stopped'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
+        counts={}
+        if value['stage']=='scoring':
+            for unit in options['scoring_units']:
+                state=unit.get('outcome') or 'pending'
+                counts[state]=counts.get(state,0)+1
+        return {'outcome_counts':counts,'ai_incomplete':bool(stats.get('failed_pages') or stats.get('stopped'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
                  for key in ('id', 'assignment_id', 'submission_id', 'state', 'stage', 'message', 'completed',
                             'total', 'errors', 'created_at', 'updated_at')}
 
@@ -333,7 +361,11 @@ class GradingJobs:
                         for sid in json.loads(job['grade_ids']):
                             self.row(conn, 'submissions', sid)
                 self.save(job, state='running')
-                if job['stage'] == 'translation':
+                if job['stage'] == 'practice_standard':
+                    self.app.extensions['practice_standard_job_step'](self,job)
+                elif job['stage'] == 'scoring':
+                    self.app.extensions['scoring_job_step'](self,job)
+                elif job['stage'] == 'translation':
                     self.app.extensions['translation_job_step'](self, job)
                 elif job['stage'] == 'identifying':
                     self.identify(job)

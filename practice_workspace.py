@@ -1,0 +1,366 @@
+"""Teacher-owned trial contexts; all scoring stays in the existing engines/queue."""
+import io
+import json
+from uuid import uuid4
+from functools import wraps
+from threading import RLock
+
+from flask import abort, g, jsonify, request, send_file
+import scoring_standards as standards
+from scoring_contract import points_to_cents
+from scoring_snapshot import fingerprint
+import teacher_auth
+import writing_grading
+
+def register(app,db,row,stamp,uploads,decode_photo):
+    before=set(app.view_functions)
+    # ponytail: serialize this small single-worker trial surface; per-session locks if throughput matters.
+    lock=RLock()
+    def serialized(func):
+        @wraps(func)
+        def run(*args,**kwargs):
+            with lock:return func(*args,**kwargs)
+        return run
+    with db() as conn:
+        conn.executescript('''CREATE TABLE IF NOT EXISTS practice_sessions(
+          id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),
+          task_id INTEGER NOT NULL UNIQUE REFERENCES tasks(id),submission_id INTEGER NOT NULL UNIQUE REFERENCES submissions(id),
+          question_id INTEGER NOT NULL UNIQUE REFERENCES questions(id),request_key TEXT NOT NULL,payload_hash TEXT NOT NULL,
+          revision INTEGER NOT NULL DEFAULT 0,ocr_state TEXT NOT NULL DEFAULT 'not_requested',
+          image_id INTEGER,ocr_request_key TEXT,ocr_result TEXT NOT NULL DEFAULT '{}',
+          comparison TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,
+          UNIQUE(owner_id,request_key));''')
+        conn.execute("UPDATE practice_sessions SET ocr_state='unknown' WHERE ocr_state='requesting'")
+        conn.executescript('''CREATE TABLE IF NOT EXISTS practice_question_imports(
+          id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),
+          request_key TEXT NOT NULL,image_hash TEXT NOT NULL,image TEXT NOT NULL,
+          state TEXT NOT NULL,result TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,
+          UNIQUE(owner_id,request_key));''')
+        conn.execute("UPDATE practice_question_imports SET state='unknown' WHERE state='requesting'")
+
+    def call(path,value=None,method='POST',data=None):
+        # Reuse the same server-only identity boundary as grading_jobs.
+        with app.test_client() as client:
+            response=client.open(path,method=method,json=value if data is None else None,data=data,
+                headers={'X-CSRF-Token':app.config['CSRF_TOKEN']},environ_overrides={
+                    'moxieben.internal_request':teacher_auth._INTERNAL_REQUEST,'moxieben.internal_owner_id':g.teacher_id})
+        if response.status_code>=400:abort(response.status_code,description=(response.json or {}).get('error','试批操作未完成'))
+        return response.json
+    def payload(allowed):
+        value=request.get_json(silent=True)
+        if not isinstance(value,dict) or set(value)-set(allowed):abort(400,description='试批请求字段无效')
+        return value
+    def owned(conn,pid):
+        p=conn.execute('SELECT * FROM practice_sessions WHERE id=? AND owner_id=?',(pid,g.teacher_id)).fetchone()
+        if p is None:abort(404)
+        return dict(p)
+    def idle(conn,p):
+        from grading_jobs import active_submission_job
+        if active_submission_job(conn,p['submission_id']) or p['ocr_state']=='requesting':abort(409,description='本次试批仍在处理中，请等待完成')
+    def dto(pid):
+        with db() as conn:
+            p=owned(conn,pid);q=dict(row(conn,'questions',p['question_id']))
+            review=dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id'])).fetchone())
+            prompt_settings=app.extensions['practice_prompt_settings'](conn,p)
+            standard_request=app.extensions['practice_standard_request'](conn,p)
+        engine='translation' if q['scoring_mode']=='translation' else 'writing'
+        native=call(f"/api/submissions/{p['submission_id']}/{engine}",method='GET')['questions'][0]
+        history=call(f"/api/submissions/{p['submission_id']}/scoring-attempts",method='GET')
+        binding=call(f"/api/questions/{p['question_id']}/scoring-standard",method='GET')
+        return {**p,'question':q,'transcript':review['transcript'],'transcript_verified':bool(review['teacher_edited']),'native':native,'projection':native.get('score_v2'),
+                'prompt_settings':prompt_settings,'standard_request':standard_request,
+                'binding':binding,
+                'ocr_result':json.loads(p['ocr_result']),'comparison':json.loads(p['comparison']),
+                'history':history['attempts'],'ocr_history':[e['snapshot'] for e in history['events'] if e['snapshot'].get('action')=='practice_ocr'],
+                'image_url':f"/api/pages/{p['image_id']}/image" if p['image_id'] else None}
+
+    @app.before_request
+    def protect_practice_records():
+        if not request.view_args:return
+        sid=request.view_args.get('sid') if '/submissions/' in request.path else None
+        tid=request.view_args.get('tid') if '/tasks/' in request.path else None
+        with db() as conn:
+            if '/questions/' in request.path and request.view_args.get('qid'):
+                q=conn.execute('SELECT task_id FROM questions WHERE id=?',(request.view_args['qid'],)).fetchone()
+                tid=q[0] if q else tid
+            if request.path.startswith('/api/pages/') and request.view_args.get('pid'):
+                page=conn.execute('SELECT submission_id FROM pages WHERE id=?',(request.view_args['pid'],)).fetchone()
+                sid=page[0] if page else sid
+            p=conn.execute('SELECT * FROM practice_sessions WHERE submission_id=? OR task_id=?',(sid,tid)).fetchone()
+        if p is None:return
+        if p['owner_id']!=g.teacher_id:abort(404)
+        path=request.path
+        if (path.endswith(('/assignments','/grades.csv','/report','/sheet','/answer-card')) or '/answer-card/' in path
+            or request.method=='DELETE' or request.endpoint=='link_submission'):
+            abort(409,description='这是独立试批记录，不可布置、导出为正式成绩或关联学生')
+        if request.method!='GET' and not teacher_auth.is_internal_request():
+            abort(409,description='请从试批工作台操作；试批不可确认正式教师成绩')
+
+    @app.get('/api/practice')
+    def practice_list():
+        with db() as conn:
+            records=[dict(r) for r in conn.execute('''SELECT p.id,p.task_id,p.question_id,p.submission_id,p.created_at,p.revision,p.ocr_state,
+                CASE WHEN q.scoring_mode='translation' THEN 'translation' ELSE q.kind END AS kind,
+                substr(CASE WHEN q.source_text!='' THEN q.source_text ELSE q.context END,1,80) AS title
+                FROM practice_sessions p JOIN questions q ON q.id=p.question_id
+                WHERE p.owner_id=? ORDER BY p.id DESC LIMIT 100''',(g.teacher_id,))]
+        return jsonify(sessions=records)
+
+    def import_dto(record):
+        return dict(id=record['id'],state=record['state'],**json.loads(record['result']),
+                    image_url=f"/api/practice/import-images/{record['id']}",requires_confirmation=True)
+
+    @app.get('/api/practice/import-images/<int:iid>')
+    def practice_question_image(iid):
+        with db() as conn:
+            record=conn.execute('SELECT * FROM practice_question_imports WHERE id=? AND owner_id=?',(iid,g.teacher_id)).fetchone()
+            if record is None:abort(404)
+        return send_file(uploads/record['image'],mimetype='image/png',max_age=0)
+
+    @app.get('/api/practice/import-images')
+    def practice_question_imports():
+        with db() as conn:
+            records=conn.execute('SELECT * FROM practice_question_imports WHERE owner_id=? ORDER BY id DESC LIMIT 10',(g.teacher_id,)).fetchall()
+        return jsonify(imports=[import_dto(r) for r in records])
+
+    @app.post('/api/practice/import-image')
+    @serialized
+    def practice_import_image():
+        from hashlib import sha256
+        import settings
+        key=request.form.get('request_key','')
+        if not 1<=len(key)<=160:abort(400,description='请提供题图识别请求编号')
+        incoming=request.files.get('image')
+        if not incoming:abort(400,description='请选择题目的 JPG 或 PNG 图片')
+        raw=incoming.read(10*1024*1024+1)
+        image,_=decode_photo(raw,incoming.filename)
+        digest=sha256(raw).hexdigest()
+        with db() as conn:
+            existing=conn.execute('SELECT * FROM practice_question_imports WHERE owner_id=? AND request_key=?',(g.teacher_id,key)).fetchone()
+            if existing:
+                if existing['image_hash']!=digest:abort(409,description='同一请求编号不能识别不同题图')
+                return jsonify(import_dto(existing))
+            unknown=conn.execute('''SELECT i.id,i.image_hash FROM practice_question_imports i
+                WHERE i.owner_id=? AND i.state IN ('requesting','unknown') AND NOT EXISTS(
+                    SELECT 1 FROM practice_question_imports retry WHERE retry.owner_id=i.owner_id
+                    AND json_extract(retry.result,'$.retry_of')=i.id) ORDER BY i.id DESC LIMIT 1''',(g.teacher_id,)).fetchone()
+            if unknown and not (request.form.get('acknowledge_possible_recharge')=='true' and request.form.get('retry_of')==str(unknown['id']) and digest==unknown['image_hash']):
+                abort(409,description='上一题图请求结果未知，请保留原图、先核查后明确重试，避免重复计费')
+            name='practice-question-'+uuid4().hex+'.png'
+            image.save(uploads/name,format='PNG')
+            retry_of=unknown['id'] if unknown else None
+            iid=conn.execute("INSERT INTO practice_question_imports(owner_id,request_key,image_hash,image,state,result,created_at) VALUES(?,?,?,?,'requesting',?,?)",(g.teacher_id,key,digest,name,json.dumps(dict(retry_of=retry_of)),stamp())).lastrowid
+        try:
+            result=settings.recognize_selected(db,uploads/name,lambda *_:abort(409,description='题图导入请配置云端 OCR'))
+            text='\n'.join(b['text'] for b in result.get('blocks',[]))
+            if not text.strip() or len(text)>200000:raise ValueError('Unusable transcription')
+            state='succeeded';saved=dict(text=text,note='原始题图转录，尚未创建题目；请区分题干、参考答案与学生作答后核对。')
+        except Exception as error:
+            state='unknown' if isinstance(error,(TimeoutError,ConnectionError)) or any(t in str(error).lower() for t in ('超时','timeout','无法连接')) else 'failed'
+            saved=dict(error='题图识别未完成，原图保留；结果未知时请先核查，重新请求可能计费。')
+        with db() as conn:
+            saved['retry_of']=retry_of
+            conn.execute('UPDATE practice_question_imports SET state=?,result=? WHERE id=?',(state,json.dumps(saved),iid))
+            record=conn.execute('SELECT * FROM practice_question_imports WHERE id=?',(iid,)).fetchone()
+        return jsonify(import_dto(record))
+
+    @app.post('/api/practice')
+    @serialized
+    def practice_create():
+        value=payload(('request_key','kind','points','source_text','reference','requirements','source_passage','key_points','template'))
+        return create(value)
+
+    def create(value,reuse=None):
+        key=value.get('request_key');kind=value.get('kind')
+        if not isinstance(key,str) or not 1<=len(key)<=160 or kind not in standards.KINDS:abort(400,description='请选择题型并提供请求编号')
+        try:
+            total=points_to_cents(value.get('points'))
+            if total<=0 or total>100000:raise ValueError('满分须大于0且不超过1000分')
+            texts={k:value.get(k,'') for k in ('source_text','reference','requirements','source_passage','template')}
+            if any(not isinstance(v,str) or len(v)>4000 for v in texts.values()):raise ValueError('单项材料须在4000字以内')
+            points=value.get('key_points',[])
+            if not isinstance(points,list) or len(points)>40 or any(not isinstance(t,str) or not t.strip() or len(t)>500 for t in points):raise ValueError('内容要点无效')
+            if kind=='translation' and (not texts['source_text'].strip() or not texts['reference'].strip()):raise ValueError('翻译须有中文原题和参考译文')
+            if kind=='summary' and not texts['source_passage'].strip():raise ValueError('概要写作须有原文材料')
+            if kind in ('summary','essay') and not points:raise ValueError('请先填写本题内容要点')
+            if kind=='essay' and not texts['requirements'].strip():raise ValueError('应用文写作须有题目要求')
+            config=writing_grading.config(dict(profile='custom',source_passage=texts['source_passage'],requirements=texts['requirements'],key_points=[dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(points)]),kind) if kind!='translation' else {}
+        except (ValueError,TypeError) as e:abort(400,description=str(e))
+        digest=fingerprint(value)
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            existing=conn.execute('SELECT id,payload_hash FROM practice_sessions WHERE owner_id=? AND request_key=?',(g.teacher_id,key)).fetchone()
+            if existing:
+                if existing['payload_hash']!=digest:abort(409,description='同一请求编号不能创建不同内容')
+                pid=existing['id']
+            else:
+                now=stamp()
+                tid=conn.execute('INSERT INTO tasks(name,created_at,rules,owner_id) VALUES(?,?,?,?)',('独立试批 · '+kind,now,'{}',g.teacher_id)).lastrowid
+                qid=conn.execute('''INSERT INTO questions(task_id,number,kind,answer,variants,points,context,writing_config,scoring_mode,source_text,translation_requirements)
+                  VALUES(?,1,?,?,?,?,?,?,?,?,?)''',(tid,'sentence' if kind=='translation' else kind,texts['reference'],'[]',total/100,texts['template'] if kind=='summary_cloze' else texts['requirements'],json.dumps(config), 'translation' if kind=='translation' else 'strict',texts['source_text'],texts['requirements'])).lastrowid
+                if reuse:
+                    fields=('answer','variants','hint','context','writing_config','source_text','translation_requirements',
+                            'scoring_standard_id','scoring_standard_version','scoring_standard_revision')
+                    conn.execute('UPDATE questions SET '+','.join(name+'=?' for name in fields)+' WHERE id=?',tuple(reuse[name] for name in fields)+(qid,))
+                    if kind=='translation' and reuse['scoring_standard_id']:
+                        std=standards.load(conn,reuse['scoring_standard_id'],reuse['scoring_standard_version'],g.teacher_id)
+                        app.extensions['translation_publish_standard'](conn,dict(row(conn,'questions',qid)),std)
+                sid=conn.execute('INSERT INTO submissions(task_id,student_code,created_at,updated_at,owner_id) VALUES(?,?,?,?,?)',(tid,'practice',now,now,g.teacher_id)).lastrowid
+                conn.execute('INSERT INTO reviews(submission_id,question_id) VALUES(?,?)',(sid,qid))
+                pid=conn.execute('INSERT INTO practice_sessions(owner_id,task_id,submission_id,question_id,request_key,payload_hash,created_at) VALUES(?,?,?,?,?,?,?)',(g.teacher_id,tid,sid,qid,key,digest,now)).lastrowid
+                if reuse:
+                    source=owned(conn,value['reuse_from'])
+                    app.extensions['practice_prompt_reuse'](conn,source,owned(conn,pid))
+        return jsonify(dto(pid)),201
+
+    @app.post('/api/practice/<int:pid>/reuse')
+    @serialized
+    def practice_reuse(pid):
+        value=payload(('request_key','revision'))
+        with db() as conn:
+            p=owned(conn,pid);idle(conn,p)
+            if type(value.get('revision')) is not int or value['revision']!=p['revision']:abort(409,description='题目或标准已改变，请刷新后复用')
+            q=dict(row(conn,'questions',p['question_id']))
+        kind='translation' if q['scoring_mode']=='translation' else q['kind']
+        config=writing_grading.config(q['writing_config'],kind) if kind!='translation' else {}
+        material=dict(request_key=value.get('request_key'),kind=kind,points=q['points'],source_text=q['source_text'],
+            reference=q['answer'],requirements=q['translation_requirements'] if kind=='translation' else config['requirements'],
+            source_passage=config.get('source_passage',''),template=q['context'] if kind=='summary_cloze' else '',
+            key_points=[r['text'] for r in config.get('key_points',[])],reuse_from=pid,
+            standard_id=q['scoring_standard_id'],standard_version=q['scoring_standard_version'])
+        return create(material,q)
+
+    @app.get('/api/practice/<int:pid>')
+    def practice_get(pid):return jsonify(dto(pid))
+
+    @app.post('/api/practice/<int:pid>/text')
+    @serialized
+    def practice_text(pid):
+        value=payload(('transcript','verified','revision','slot_answers'))
+        if value.get('verified') is not True:abort(400,description='请先核对学生答案；图片中的题干、姓名等不能算入作答')
+        p=dto(pid)
+        with db() as conn:
+            current=owned(conn,pid);idle(conn,current)
+            if type(value.get('revision')) is not int or current['revision']!=value['revision']:abort(409,description='试批已改变，请刷新')
+        native=p['native'];qid=p['question_id'];sid=p['submission_id']
+        body=dict(action='transcript',expected_revision=native.get('revision'),transcript=value.get('transcript'),confirmed_blank=False)
+        if p['question']['scoring_mode']=='translation':
+            body.update(expected_revision=native['revision'],request_key='practice-text-'+uuid4().hex)
+            endpoint='translation-confirm'
+        else:
+            endpoint='writing-confirm'
+            if p['question']['kind']=='summary_cloze':
+                binding=call(f'/api/questions/{qid}/scoring-standard',method='GET')
+                if binding['standard']:body.update(slot_answers=value.get('slot_answers'),slots_verified=True,template_revision=binding.get('template_revision'))
+        call(f'/api/submissions/{sid}/reviews/{qid}/{endpoint}',body)
+        with db() as conn:conn.execute('UPDATE practice_sessions SET revision=revision+1 WHERE id=?',(pid,))
+        return jsonify(dto(pid))
+
+    @app.post('/api/practice/<int:pid>/standard')
+    @serialized
+    def practice_standard(pid):
+        value=payload(('definition','acknowledged','review_note','revision'))
+        if value.get('acknowledged') is not True:abort(400,description='请明确审核本次课堂自定义标准')
+        try:definition=standards.validate_for_publish(value.get('definition'))
+        except (ValueError,TypeError) as e:abort(400,description=str(e))
+        if definition['standard_type']!='teacher_custom':abort(400,description='试批编辑器仅发布教师自定义标准，不冒充地区考试标准')
+        note=value.get('review_note')
+        if not isinstance(note,str) or not note.strip() or len(note)>2000:abort(400,description='请填写2000字以内的审核记录')
+        with db() as conn:
+            p=owned(conn,pid);idle(conn,p)
+            if p['revision']!=value.get('revision'):abort(409,description='试批已改变，请刷新')
+            q=row(conn,'questions',p['question_id'])
+            kind='translation' if q['scoring_mode']=='translation' else q['kind']
+            if definition['question_type']!=kind or definition['total_score_cents']!=points_to_cents(q['points']):abort(400,description='标准题型和预算必须与本题一致')
+            if kind=='translation' and definition['policy']['source_text']!=q['source_text']:abort(400,description='标准中文原题必须与本题一致')
+            if kind=='summary_cloze' and definition['policy']['template']!=q['context']:abort(400,description='标准模板必须与本题一致')
+        standard=call('/api/scoring-standards',dict(definition=definition))['standard']
+        root=f"/api/scoring-standards/{standard['scoring_standard_id']}/{standard['version']}"
+        standard=call(root+'/review',dict(expected_revision=standard['revision']))['standard']
+        standard=call(root+'/publish',dict(expected_revision=standard['revision'],acknowledged=True,review_note=value.get('review_note','')))['standard']
+        binding=call(f"/api/questions/{p['question_id']}/scoring-standard",method='GET')
+        call(f"/api/questions/{p['question_id']}/scoring-standard",dict(scoring_standard_id=standard['scoring_standard_id'],version=standard['version'],expected_revision=binding['binding_revision']))
+        with db() as conn:conn.execute('UPDATE practice_sessions SET revision=revision+1 WHERE id=?',(pid,))
+        return jsonify(dto(pid))
+
+    @app.post('/api/practice/<int:pid>/grade')
+    @serialized
+    def practice_grade(pid):
+        value=payload(('request_key','mode','retry_of_attempt_id','expected_input_hash','acknowledge_possible_recharge'))
+        with db() as conn:
+            p=owned(conn,pid)
+            if p['ocr_state']=='requesting':abort(409,description='请等识别完成，核对学生作答后再评分')
+        return jsonify(call(f"/api/submissions/{p['submission_id']}/scoring-jobs",dict(value,question_ids=[p['question_id']]))),202
+
+    @app.post('/api/practice/<int:pid>/image')
+    @serialized
+    def practice_image(pid):
+        with db() as conn:p=owned(conn,pid);idle(conn,p)
+        file=request.files.get('image')
+        if not file:abort(400,description='请选择单题 JPG 或 PNG 图片')
+        result=call(f"/api/submissions/{p['submission_id']}/pages",data={'image':(io.BytesIO(file.read(10*1024*1024+1)),file.filename),'auto_grade':'false'})
+        with db() as conn:conn.execute("UPDATE practice_sessions SET image_id=?,ocr_state='not_requested',ocr_request_key=NULL,ocr_result='{}',revision=revision+1 WHERE id=?",(result['id'],pid))
+        with db() as conn:conn.execute('UPDATE reviews SET teacher_edited=0 WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id']))
+        result=dict(image_id=result['id'],url=result['url'])
+        return jsonify(result),201
+
+    @app.post('/api/practice/<int:pid>/ocr')
+    @serialized
+    def practice_ocr(pid):
+        value=payload(('request_key','image_id','acknowledge_possible_recharge'))
+        if not isinstance(value.get('request_key'),str) or not 1<=len(value['request_key'])<=160:abort(400,description='请提供识别请求编号')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE');p=owned(conn,pid)
+            if p['ocr_request_key']==value['request_key']:
+                if value.get('image_id')!=p['image_id']:abort(409,description='同一识别请求编号不能用于不同图片')
+                return jsonify(id=pid,ocr_state=p['ocr_state'],ocr_result=json.loads(p['ocr_result']))
+            prior=conn.execute("""SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=?
+                AND json_extract(snapshot,'$.action')='practice_ocr' AND json_extract(snapshot,'$.request_key')=?
+                ORDER BY id DESC LIMIT 1""",(p['submission_id'],p['question_id'],value['request_key'])).fetchone()
+            if prior:
+                saved=json.loads(prior['snapshot'])
+                if value.get('image_id')!=saved['image_id']:abort(409,description='同一识别请求编号不能用于不同图片')
+                return jsonify(id=pid,ocr_state=saved['state'],ocr_result=saved['result'])
+            idle(conn,p)
+            if not p['image_id'] or value.get('image_id')!=p['image_id']:abort(409,description='图片已改变，请刷新')
+            if p['ocr_state']=='unknown' and value.get('acknowledge_possible_recharge') is not True:abort(409,description='上次识别结果未知，请先核对，不自动重发')
+            page=row(conn,'pages',p['image_id'])
+            conn.execute("UPDATE practice_sessions SET ocr_state='requesting',ocr_request_key=? WHERE id=?",(value['request_key'],pid))
+        import settings
+        try:
+            result=settings.recognize_selected(db,uploads/page['image'],lambda *_:abort(409,description='试批图片请配置云端 OCR'))
+            blocks=result.get('blocks',[])
+            transcript='\n'.join(b['text'] for b in blocks)
+            saved=dict(text=transcript,blocks=blocks,note='这是整张图的原始识别；请只保留学生答案，核对后才能评分。')
+            state='succeeded'
+        except (TimeoutError,ConnectionError):state='unknown';saved=dict(error='请求结果未知，图片保留；请先核查，避免重复计费。')
+        except Exception as error:
+            state='unknown' if any(t in str(error).lower() for t in ('超时','timeout','无法连接')) else 'failed'
+            saved=dict(error='识别未完成，原图保留；请求未知时请先核查，重试可能重复计费。')
+        with db() as conn:
+            conn.execute('UPDATE practice_sessions SET ocr_state=?,ocr_result=?,revision=revision+1 WHERE id=?',(state,json.dumps(saved),pid))
+            conn.execute('UPDATE reviews SET teacher_edited=0 WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id']))
+            conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                (p['submission_id'],p['question_id'],stamp(),json.dumps(dict(action='practice_ocr',image_id=p['image_id'],request_key=value['request_key'],state=state,result=saved))))
+        return jsonify(id=pid,ocr_state=state,ocr_result=saved)
+
+    @app.post('/api/practice/<int:pid>/comparison')
+    @serialized
+    def practice_comparison(pid):
+        value=payload(('score','reason','revision'))
+        try:score=points_to_cents(value.get('score'))
+        except (ValueError,TypeError):abort(400,description='请填写有效分数')
+        reason=value.get('reason')
+        if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:abort(400,description='请填写2000字以内的比较说明')
+        projected=dto(pid)['projection'] or {}
+        with db() as conn:
+            p=owned(conn,pid);q=row(conn,'questions',p['question_id'])
+            if value.get('revision')!=p['revision']:abort(409,description='试批已改变，请刷新')
+            if not 0<=score<=points_to_cents(q['points']):abort(400,description='对照分不能超出本题满分')
+            conn.execute('UPDATE practice_sessions SET comparison=?,revision=revision+1 WHERE id=?',
+                (json.dumps(dict(score_cents=score,reason=reason,recorded_at=stamp(),input_hash=projected.get('input_hash'),attempt_id=projected.get('attempt_id'))),pid))
+        return jsonify(dto(pid))
+
+    import practice_prompt
+    practice_prompt.register(app,db,row,stamp,owned=owned,idle=idle,payload=payload,call=call,dto=dto,serialized=serialized)
+    app.extensions['practice_endpoints']=set(app.view_functions)-before

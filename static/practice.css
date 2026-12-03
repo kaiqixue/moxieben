@@ -1,0 +1,27 @@
+.practice-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:22px;align-items:start}
+.practice-question{padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle);line-height:1.6;overflow-wrap:anywhere}.practice-question p{margin:6px 0 0}
+.practice-template-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.practice-template-bar select{flex:1;min-width:120px;max-width:100%}
+#practice-prompt-form{gap:10px}#practice-prompt-form textarea,#practice-adjustment{min-height:74px}.practice-grade{min-height:48px;width:100%;font-weight:600}
+.practice-rules>summary,.practice-rules .practice-existing-standard>summary{padding:16px;cursor:pointer;font-weight:600}.practice-rules .practice-existing-standard{margin:0 12px 12px;border:1px solid var(--border)}
+.practice-guidance{padding:14px;border:1px solid var(--border);background:var(--surface-subtle);border-radius:10px;margin-bottom:16px}.practice-score{font-size:36px!important;margin:20px 0 8px}.practice-score small{font-size:18px;font-weight:400}
+#practice-result details{margin-top:16px}#practice-debug{border-top:1px solid var(--border);padding-top:14px}#practice-debug pre{max-height:360px;overflow:auto;font-size:12px}
+.practice-steps li:has(button){padding:0}.practice-steps button{width:100%;padding:12px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;min-height:44px;border-radius:8px}.practice-steps button[aria-current=step]{background:var(--surface-subtle);box-shadow:inset 0 -2px #7356a7}.practice-steps button.is-done{color:#426b54}.practice-steps button span{display:inline-grid;place-items:center;min-width:22px}
+.practice-grid :focus-visible,.practice-steps :focus-visible{outline:2px solid #7356a7;outline-offset:3px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(prefers-reduced-motion:reduce){.practice-grid *{scroll-behavior:auto!important;transition:none!important}}
+.practice-grid>*{min-width:0}.practice-grid textarea{min-height:100px}.practice-grid fieldset{min-width:0;border:1px solid var(--border);border-radius:8px;margin:10px 0;padding:14px}
+.practice-grid .practice-row{display:grid;grid-template-columns:1fr 100px;gap:10px;align-items:end}
+.practice-grid img{max-width:100%;max-height:360px;object-fit:contain;background:var(--surface-subtle)}
+.practice-grid mark{background:#f5edcf;color:inherit}.practice-history{max-height:320px;overflow:auto}
+.practice-result{white-space:pre-wrap;overflow-wrap:anywhere}.practice-dimensions{display:flex;flex-wrap:wrap;gap:12px}
+.practice-grid .table-wrap input{min-width:80px}.practice-standard{display:grid;gap:12px}.practice-standard table{min-width:540px}
+.practice-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0;list-style:none;margin:18px 0}.practice-steps li{padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:14px}
+.practice-import{display:grid;gap:14px;padding-block:8px}.practice-import [data-import-panel]:not([hidden]){display:grid;gap:12px}.practice-import .button-row .btn{white-space:normal;min-height:44px}.practice-import-candidate{padding:12px;margin:10px 0;border:1px solid var(--border);border-radius:8px;overflow-wrap:anywhere}.practice-import-candidate pre{max-height:200px;overflow:auto;font:inherit}
+#practice-question-fields>summary,.practice-existing-standard>summary{padding:14px;cursor:pointer;font-weight:600}#practice-question-fields>.form-grid{padding:12px 0}.practice-import [role=status]{overflow-wrap:anywhere}.practice-existing-standard{border-radius:8px}.practice-import textarea{width:100%}
+@media(max-width:1000px){.practice-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ .practice-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.practice-grid .practice-row{grid-template-columns:minmax(0,1fr) 88px}
+ .practice-standard table,.practice-standard tbody,.practice-standard tr,.practice-standard td{display:block;width:100%;min-width:0}
+ .practice-standard thead{display:none}.practice-standard tr{padding:12px 0;border-bottom:1px solid var(--border)}
+ .practice-standard td{border:0;padding:5px 0}.practice-standard td:first-child{font-weight:bold}
+ .practice-standard input,.practice-standard textarea{width:100%}
+}
