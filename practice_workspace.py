@@ -286,10 +286,13 @@ def register(app,db,row,stamp,uploads,decode_photo):
     @app.post('/api/practice/<int:pid>/grade')
     @serialized
     def practice_grade(pid):
-        value=payload(('request_key','mode','retry_of_attempt_id','expected_input_hash','acknowledge_possible_recharge'))
+        value=payload(('request_key','mode','retry_of_attempt_id','expected_input_hash','acknowledge_possible_recharge','standard_mode'))
+        standard_mode=value.pop('standard_mode','quick')
+        if standard_mode not in ('quick','generated'):abort(400,description='请选择有效的试批方式')
         with db() as conn:
             p=owned(conn,pid)
             if p['ocr_state']=='requesting':abort(409,description='请等识别完成，核对学生作答后再评分')
+        if standard_mode=='quick':app.extensions['practice_ensure_quick_standard'](pid)
         return jsonify(call(f"/api/submissions/{p['submission_id']}/scoring-jobs",dict(value,question_ids=[p['question_id']]))),202
 
     @app.post('/api/practice/<int:pid>/image')

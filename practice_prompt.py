@@ -14,6 +14,7 @@ DEFAULT_PROMPT=('请按平衡型高中英语课堂标准批改中译英。语义
     '中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。'
     '完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。')
 WRITING_VERSION='practice-writing-instructions-v1'
+QUICK_VERSION='practice-translation-quick-v1'
 WRITING_DEFAULT='按本题写作要求、原文和核心要点评价，接受合理概括与不同表达；内容、语言与组织分别判断，同一根因不重复处罚。概要须忠实原文，逐空题独立核对每个空。不能编造错误或证据，无法判断交教师复核。只给建议，不修改教师最终成绩。'
 
 def template_version(question):
@@ -85,6 +86,28 @@ def generated_definition(raw,question,teacher_prompt):
     definition['dimensions']={d:sum(c['max_points_cents'] for c in rubric['criteria'] if c['dimension']==d) for d in translation.DIMENSIONS}
     definition['score_bands']={d:[dict(id='generated_range',min_score_cents=0,max_score_cents=n,description='本题'+d+'预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。')] for d,n in definition['dimensions'].items()}
     return dict(state='succeeded',summary=value['summary'],conflicts=[],definition=standards.validate_for_publish(definition),source_anchor_corrections=corrections)
+
+
+def quick_definition(question,teacher_prompt):
+    """Reuse the existing whole-sentence budget and full/half/none trial convention."""
+    definition=standards.draft_for_question(question)
+    if question['scoring_mode']!='translation':raise ValueError('快捷规则仅用于翻译试批')
+    requirements='\n'.join(t for t in (question.get('translation_requirements',''),teacher_prompt) if t)
+    if re.search(r'(?:语义|内容|语法|语言|表达|完整性|扣|加|奖励|罚|每.{0,4}错).{0,10}\d+(?:\.\d+)?\s*分',requirements):
+        raise ValueError('补充要求涉及分项预算或具体扣分，请在高级细则中确认；快捷试批不会猜测分配')
+    for yes,no in (('接受合理改写','不接受合理改写'),('必须使用过去时','不得使用过去时')):
+        if no in requirements and (yes in requirements.replace(no,'')):
+            raise ValueError('批改要求相互冲突，请统一后评分')
+    total=definition['total_score_cents']
+    criterion=definition['policy']['criteria'][0]
+    criterion.update(description='整句综合粗评：准确完整且语言合理为full；部分正确为partial；关键意义错误或未作答为none；无法判断为unknown。合理改写不得扣分。',allowed_levels=dict(full=total,partial=total//2,none=0),dedup_notes='整句只计一次扣分；同一根因的语义和语言观察不得重复处罚。')
+    definition['standard_type']='teacher_custom'
+    definition['source_metadata']=dict(scope='通用课堂快捷粗评；未人工逐项审核，非官方考试档位',source_version=QUICK_VERSION,
+        notes='沿用已有整句总预算及满分/半分/零分约定；语言观察无独立分值，不宣称细分评分效度。')
+    definition['score_bands']={d:[dict(id='quick_range',min_score_cents=0,max_score_cents=n,
+        description='整句满分、半分、零分粗评，具体值由criteria.allowed_levels固定；无法判断不生成建议分。' if n else '本维无独立分值；相关问题仅作整句观察，不额外扣分。')] for d,n in definition['dimensions'].items()}
+    definition['policy']['requirements']=DEFAULT_PROMPT+'\n'+requirements+'\n这是未人工逐项审核的快捷课堂规则。要求冲突或不能可靠判断时用unknown并说明，不能自行改变档位或分配分值。'
+    return standards.validate_for_publish(definition)
 
 
 def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
@@ -255,4 +278,26 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
         saved=prompt_settings(conn,source)
         if saved['teacher_prompt']:event(conn,target,'practice_teacher_prompt',dict(teacher_prompt=saved['teacher_prompt'],template_version=saved['template_version'],actor_id=g.teacher_id))
 
-    app.extensions.update(practice_standard_job_step=step,practice_prompt_settings=prompt_settings,practice_standard_request=view,practice_prompt_reuse=reuse)
+    def ensure_quick_standard(pid):
+        with db() as conn:
+            p=owned(conn,pid);q=dict(row(conn,'questions',p['question_id']))
+            if q['scoring_mode']!='translation' or row_review(conn,p)['confirmed']:return
+            if q['scoring_standard_id']:
+                standard=standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],g.teacher_id)
+                if (standard['status']!='published' or not standard['reviewed_by'] or standard['question_type']!='translation'
+                    or standard['total_score_cents']!=translation.points_to_cents(q['points'])
+                    or standard['definition']['policy']['source_text']!=q['source_text']):
+                    abort(409,description='已有标准与本题不一致，请在高级细则中核对，不会静默替换')
+                return
+            idle(conn,p);review=row_review(conn,p)
+            if not review['teacher_edited'] or not review['transcript'].strip():abort(409,description='请先核对保存学生答案')
+            text=prompt_settings(conn,p)['teacher_prompt']
+            check_prompt(text,q);check_prompt(q['translation_requirements'],q)
+            try:definition=quick_definition(q,text)
+            except (ValueError,TypeError,KeyError) as error:abort(409,description=str(error))
+        result=call('/api/practice/'+str(pid)+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,
+            review_note='快捷试批程序规则 '+QUICK_VERSION+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。'))
+        with db() as conn:event(conn,p,'practice_quick_standard',dict(rule_version=QUICK_VERSION,
+            standard_id=result['binding']['standard']['scoring_standard_id'],actor_id=g.teacher_id))
+
+    app.extensions.update(practice_standard_job_step=step,practice_prompt_settings=prompt_settings,practice_standard_request=view,practice_prompt_reuse=reuse,practice_ensure_quick_standard=ensure_quick_standard)

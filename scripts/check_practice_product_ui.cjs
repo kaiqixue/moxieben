@@ -30,7 +30,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/product-ui');fs.mkdi
    records.push({kind,id:p.id,score:p.projection.suggested_score_cents});
    await page.reload();await page.locator('#practice-answer').waitFor();await idle();assert.equal((await record()).history.length,1);
   }
-  assert.deepEqual(counts,{rules:4,grade:4});
+  assert.deepEqual(counts,{rules:3,grade:4});
   await page.setViewportSize({width:1440,height:1050});await page.screenshot({path:path.join(out,'success-1440.png'),fullPage:true});
   await action('open').filter({hasText:'中译英 #'+records[0].id}).click();await idle();
   await action('same-kind').click();await idle();assert.equal(await page.locator('#practice-create [name=kind]').inputValue(),'translation');await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();assert((await page.locator('[name=teacher_prompt]').inputValue()).includes('接受合理改写'));
@@ -50,6 +50,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/product-ui');fs.mkdi
   await action('grade').click();await rechecked;await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor();assert.equal(counts.rules,cachedCounts.rules);assert.equal(counts.grade,cachedCounts.grade+1);
   // Hold only delivery of the persisted rules response, then reload mid-pipeline.
   await action('new').click();await idle();await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();
+  await page.locator('#practice-rules > summary').click();await page.locator('#practice-standard-mode').selectOption('generated');
   let release,received;const held=new Promise(r=>release=r),ready=new Promise(r=>received=r);
   await page.route('**/standard-requests',async route=>{try{const response=await route.fetch();received();await held;await route.fulfill({response});}catch{}});
   const checkpoint={...counts};await action('grade').click();await ready;await page.reload();release();await page.unroute('**/standard-requests');

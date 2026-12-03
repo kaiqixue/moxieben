@@ -24,20 +24,20 @@ const out=path.resolve('outputs/practice-workspace-20261203/prompt-ui');fs.mkdir
   assert((await page.locator('[name=teacher_prompt]').getAttribute('placeholder')).includes('合理改写'));
   await action('grade').click();await idle();
   await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});
-  let p=await record();assert.equal(p.projection.execution_state,'succeeded');assert.equal(p.projection.teacher_final_score_cents,null);assert.equal(calls.rules,1);assert.equal(calls.grade,1);assert(p.binding.standard.review_note.includes('未人工'));
-  await page.reload();await page.locator('#practice-prompt-form').waitFor();await idle();assert.equal(calls.rules,1);assert.equal(calls.grade,1);
+  let p=await record();assert.equal(p.projection.execution_state,'succeeded');assert.equal(p.projection.teacher_final_score_cents,null);assert.equal(calls.rules,0);assert.equal(calls.grade,1);assert(p.binding.standard.review_note.includes('未人工'));
+  await page.reload();await page.locator('#practice-prompt-form').waitFor();await idle();assert.equal(calls.rules,0);assert.equal(calls.grade,1);
   assert(await page.locator('#practice-verified').isChecked(),'saved verification survives reload');
   const original=p.id,custom='接受同义表达；原句未限定时间，不要求唯一过去时。<img src=x onerror=alert(1)>';
   await page.locator('[name=teacher_prompt]').fill(custom);await page.locator('#practice-prompt-form details > summary').click();await page.locator('#practice-prompt-form [type=submit]').click();await idle();
   p=await record();assert.equal(p.prompt_settings.teacher_prompt,custom);assert.equal(p.binding.standard,null);assert.equal(p.projection.applicability,'stale');assert.equal(p.history.length,1);
-  assert.equal(await page.locator('img[src=x]').count(),0);assert.equal(calls.grade,1);assert.equal(calls.rules,1);
+  assert.equal(await page.locator('img[src=x]').count(),0);assert.equal(calls.grade,1);assert.equal(calls.rules,0);
   await action('grade').click();await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});
-  p=await record();assert.equal(p.history.length,2);assert.equal(p.binding.standard.definition.policy.requirements,custom);assert.equal(calls.rules,2);assert.equal(calls.grade,2);
+  p=await record();assert.equal(p.history.length,2);assert(p.binding.standard.definition.policy.requirements.includes(custom));assert.equal(calls.rules,0);assert.equal(calls.grade,2);
   for(const width of [390,900,1440]){await page.setViewportSize({width,height:1050});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+width);await page.screenshot({path:path.join(out,'prompt-'+width+'.png'),fullPage:true});}
   await action('reuse').filter({hasText:'同题批改'}).click();await idle();
   p=await record();assert.notEqual(p.id,original);assert.equal(p.prompt_settings.teacher_prompt,custom);assert.equal(p.transcript,'');assert.equal(p.history.length,0);assert(p.binding.standard);
   await page.locator('#practice-answer').fill('Although it is very cold, he decides to walk to school.');
-  await action('grade').click();await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});assert.equal(calls.rules,2);assert.equal(calls.grade,3);
+  await action('grade').click();await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor({timeout:20000});assert.equal(calls.rules,0);assert.equal(calls.grade,3);
   await page.reload();await page.locator('#practice-prompt-form').waitFor();assert.equal(await page.locator('[name=teacher_prompt]').inputValue(),custom);assert.equal(calls.grade,3);
   assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({status:'passed',mode:'Mock',calls,errors,checks:['blank default prompt','collapsed advanced form','one-click automatic trial attribution','refresh no resend','prompt change stales history','custom prompt in bound rules','HTML escaping','same-question reuse','390/900/1440 layouts']},null,2));
   console.log('PASS: editable/default prompts, automatic trial attribution, existing queue scoring, stale history, reuse and responsive layouts.');
