@@ -83,6 +83,8 @@ class QuickTests(unittest.TestCase):
             self.assertEqual(self.post(root+'/prompt',dict(teacher_prompt='总分99分',revision=p['revision'])).status_code,400)
             p=self.post(root+'/prompt',dict(teacher_prompt='语义4分，语法2分。',revision=p['revision'])).json
             self.assertEqual(self.post(root+'/grade',dict(request_key='bad-budget')).status_code,409)
+            p=self.post(root+'/prompt',dict(teacher_prompt='Deduct 1 point for each grammar mistake.',revision=p['revision'])).json
+            self.assertEqual(self.post(root+'/grade',dict(request_key='bad-english-budget')).status_code,409)
             self.assertEqual(self.post(root+'/grade',dict(request_key='forged'),self.b).status_code,404)
             provider.assert_not_called()
 

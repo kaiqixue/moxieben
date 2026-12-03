@@ -93,7 +93,8 @@ def quick_definition(question,teacher_prompt):
     definition=standards.draft_for_question(question)
     if question['scoring_mode']!='translation':raise ValueError('快捷规则仅用于翻译试批')
     requirements='\n'.join(t for t in (question.get('translation_requirements',''),teacher_prompt) if t)
-    if re.search(r'(?:语义|内容|语法|语言|表达|完整性|扣|加|奖励|罚|每.{0,4}错).{0,10}\d+(?:\.\d+)?\s*分',requirements):
+    if (re.search(r'(?:语义|内容|语法|语言|表达|完整性|扣|加|奖励|罚|每.{0,4}错).{0,10}\d+(?:\.\d+)?\s*分',requirements)
+        or re.search(r'\d+(?:\.\d+)?\s*(?:points?|marks?)\b|\b(?:deduct|award|out of)\b.{0,20}\d',requirements,re.I)):
         raise ValueError('补充要求涉及分项预算或具体扣分，请在高级细则中确认；快捷试批不会猜测分配')
     for yes,no in (('接受合理改写','不接受合理改写'),('必须使用过去时','不得使用过去时')):
         if no in requirements and (yes in requirements.replace(no,'')):
