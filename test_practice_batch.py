@@ -56,9 +56,9 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual(d['job']['state'],'done');self.assertEqual(len(d['results']),5)
             self.assertTrue(all(x['projection']['suggested_score_cents']==500 for x in d['results']))
             self.assertTrue(all(x['projection']['teacher_final_score_cents'] is None for x in d['results']))
-            self.assertEqual(model.call_count,5)
+            self.assertEqual(model.call_count,10)
             self.assertEqual(self.post(url+'/grade',body).status_code,202)
-            self.a.get(url);self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,5)
+            self.a.get(url);self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,10)
     def test_pending_mapping_can_be_confirmed_permissions_revisions_and_images_checked(self):
         m=materials();m['answers']='1. One.\n3. Three.\nUnnumbered answer.'
         url,d=self.draft(m=m)
@@ -81,7 +81,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch('settings._open',side_effect=TimeoutError('synthetic')) as model:
             r=self.post(url+'/grade',dict(revision=d['revision'],request_key='timeout-run',row_ids=[d['rows'][0]['row_id']]))
             self.app.extensions['grading_jobs'].drain();p=self.a.get(url).json
-            self.assertEqual(p['job']['completed'],1);self.assertEqual(p['results'][0]['projection']['execution_state'],'unknown')
+            self.assertEqual(p['job']['completed'],1);failed=self.a.get('/api/practice/'+str(p['results'][0]['practice_id'])).json;self.assertEqual(failed['standard_request']['state'],'unknown');self.assertIsNone(failed['projection']['suggested_score_cents'])
             self.post('/api/grading-jobs/'+str(p['job']['id'])+'/resume',{});self.app.extensions['grading_jobs'].drain()
             self.assertEqual(model.call_count,1)
     def test_saved_material_change_invalidates_previous_pairing(self):
@@ -96,7 +96,7 @@ class BatchWorkflowTests(unittest.TestCase):
             options=json.loads(conn.execute('SELECT options FROM grading_jobs WHERE id=?',(r.json['job']['id'],)).fetchone()[0]);conn.execute("UPDATE grading_jobs SET state='interrupted' WHERE id=?",(options['waiting_job'],))
         self.app.extensions['practice_batch_wake']()
         with patch('settings._open',side_effect=prompt_mock_open) as provider:
-            runner.drain();self.assertEqual(provider.call_count,1)
+            runner.drain();self.assertEqual(provider.call_count,2)
         p=self.a.get(url).json;self.assertEqual(p['job']['completed'],1);self.assertEqual(p['results'][0]['projection']['suggested_score_cents'],500)
     def test_one_unknown_does_not_rebill_or_hide_other_successful_units(self):
         url,d=self.draft();n=0
@@ -108,7 +108,7 @@ class BatchWorkflowTests(unittest.TestCase):
         with patch('settings._open',side_effect=model):
             self.post(url+'/grade',dict(revision=d['revision'],request_key='mixed-result',row_ids=[r['row_id'] for r in d['rows']]))
             self.app.extensions['grading_jobs'].drain()
-        p=self.a.get(url).json;self.assertEqual(n,5);self.assertEqual(p['job']['completed'],5)
+        p=self.a.get(url).json;self.assertEqual(n,9);self.assertEqual(p['job']['completed'],5)
         self.assertEqual(sum(r['projection']['suggested_score_cents'] is not None for r in p['results']),4)
     def test_application_restart_restores_waiting_writing_pipeline_and_detail_reuses_same_unit(self):
         from app import create_app
@@ -126,7 +126,7 @@ class BatchWorkflowTests(unittest.TestCase):
         runner=self.app.extensions['grading_jobs'];runner.run_next()
         self.post('/api/grading-jobs/'+str(r.json['job']['id'])+'/resume',{});runner.run_next()
         p=self.a.get(url).json;self.assertEqual(p['job']['completed'],0);self.assertTrue(p['job']['waiting_for_child'])
-        with patch('settings._open',side_effect=prompt_mock_open) as model:runner.drain();self.assertEqual(model.call_count,1)
+        with patch('settings._open',side_effect=prompt_mock_open) as model:runner.drain();self.assertEqual(model.call_count,2)
         self.assertEqual(self.a.get(url).json['job']['completed'],1)
     def test_cloze_stable_slot_answers_and_summary_use_existing_engines(self):
         for kind,m in [('summary_cloze',dict(questions='The students {{s1}} together.\n阅读材料：Students worked together.\n参考答案：worked',answers='s1: worked',reference='',combined='')),

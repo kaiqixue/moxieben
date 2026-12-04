@@ -452,6 +452,42 @@ def _literal_student_anchor(quote,start,end,answer,identity,corrections):
     return anchor_quote(quote,answer,start,end)
 
 
+def _question_overlap_dedup(definition,criteria,normalized,errors):
+    """Generated classroom policy: nested evidence and shared literal correction.
+
+    Teacher standards and independent/major grammar judgments stay unchanged.
+    """
+    if definition.get('source_metadata',{}).get('source_version')!='practice-translation-question-rubric-v2':return errors,[],[]
+    rows={r['criterion_id']:r for r in normalized};adjusted=[];display=[];removed=set()
+    def corrections(text):
+        words=re.findall(r'[a-z]+',text.lower())
+        generic={'use','the','a','an','correct','form','instead','change','replace','to','be','should','it','he','she','they'}
+        return {' '.join(words[i:i+3]) for i in range(len(words)-2)
+            if len(' '.join(words[i:i+3]))>=10 and len(set(words[i:i+3])-generic)>=2}
+    for cid,c in criteria.items():
+        if c['dimension']!='grammar' or rows[cid]['level']!='partial':continue
+        candidates=[e for e in errors if e['affected_criterion']==cid];matches=[]
+        for g in candidates:
+            if (g['error_type']!='grammar' or g['severity']!='minor' or not g['student_segment']
+                    or rows[cid]['deduction_root_id']!=g['root_cause_id']):break
+            found=next((s for s in errors if criteria[s['affected_criterion']]['dimension'] in ('semantic','completeness')
+                and rows[s['affected_criterion']]['level'] not in ('full','unknown')
+                and rows[s['affected_criterion']]['deduction_root_id']==s['root_cause_id']
+                and s['error_type'] in ('semantic','mistranslation') and s['student_segment']
+                and g['start']<=s['start']<s['end']<=g['end']
+                and corrections(g['suggested_correction']) & corrections(s['suggested_correction'])),None)
+            if not found:break
+            matches.append((g,found))
+        else:
+            if not matches:continue
+            adjusted.append(dict(criterion_id=cid,original_level=rows[cid]['level'],level='full',
+                error_ids=[g['id'] for g,_ in matches],semantic_error_ids=[s['id'] for _,s in matches],
+                reason='同一学生片段且英文修改建议重合，按课堂保守去重规则保留语义扣分，语言观察不再叠扣。'))
+            rows[cid]['level']='full'
+            for g,_ in matches:removed.add(g['id']);display.append(dict(g,deduction=0))
+    return [e for e in errors if e['id'] not in removed],display,adjusted
+
+
 def score_v2_response(value,definition,answer,source):
     from scoring_contract import validate_evidence,anchor_quote
     from copy import deepcopy
@@ -543,9 +579,13 @@ def score_v2_response(value,definition,answer,source):
     uncertainty=_tags(value['uncertainty'])
     if type(value['needs_teacher_review']) is not bool:
         _fail('复核标记无效')
+    errors,display_observations,program_adjustments=_question_overlap_dedup(definition,criteria,normalized,errors)
     result=score_response(dict(criteria_results=normalized,errors=errors,
         feedback=_text(value['overall_feedback'],'总体反馈',4000),
         confidence_level='low' if uncertainty or value['needs_teacher_review'] else 'high'),rubric,answer,source)
+    result['errors'].extend(display_observations)
+    result['program_adjustments']=program_adjustments
+    result['program_scoring_version']='translation-question-overlap-v1'
     # Only the stock whole-sentence quick rule: no text/keyword-driven score changes.
     stock=(definition.get('source_metadata',{}).get('source_version')=='practice-translation-quick-v1'
         and len(criteria)==1 and next(iter(criteria))=='meaning'

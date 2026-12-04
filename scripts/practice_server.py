@@ -36,10 +36,12 @@ def prompt_mock_open(request,**kwargs):
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
     if '本次细则准备版本：'+VERSION not in prompt:return mock_open(request,**kwargs)
     data=json.loads(prompt.split('题目数据：',1)[1]);source=data['source_text'];points=round(data['points']*100)
-    value=dict(criteria=[dict(id='meaning',dimension='semantic',description='准确完整传达中文意义，接受合理同义表达；合成演示细则，未评估真实模型质量。',
-        max_points_cents=points,allowed_levels=dict(full=points,partial=points//2,none=0),
-        source_span=dict(start=0,end=len(source),text=source),equivalent_expressions=[],dedup_notes='同一根因不重复扣分')],
-        summary='合成 Mock：按中文意义核对，合理改写可接受；不代表真实评分效果。',conflicts=[])
+    meaning=points*4//5;language=points-meaning
+    value=dict(criteria=[dict(id=identity,dimension=dimension,description=description+'；合成演示，非真实评分质量证据。',
+        max_points_cents=budget,allowed_levels=dict(full=budget,partial=budget//2,none=0),
+        source_span=dict(start=0,end=len(source),text=source),equivalent_expressions=[],dedup_notes='同一根因不重复扣分')
+        for identity,dimension,budget,description in [('meaning','semantic',meaning,'本题主要意义'),('language_control','grammar',language,'独立语言形式')]],
+        summary='合成 Mock：分点规则流程演示，不代表模型已正确划分语义点。',conflicts=[])
     return io.BytesIO(json.dumps(dict(model='synthetic-preview',usage=dict(prompt_tokens=10,completion_tokens=20,total_tokens=30),
         choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode('utf-8'))
 

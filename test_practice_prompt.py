@@ -31,7 +31,8 @@ class PromptTests(unittest.TestCase):
     @staticmethod
     def rule_response(prompt):
         data=json.loads(prompt.split('题目数据：',1)[1]);source=data['source_text']
-        return json.dumps(dict(criteria=[dict(id='meaning',dimension='semantic',description='完整准确表达喜欢阅读；接受合理同义表达。',max_points_cents=int(data['points']*100),allowed_levels=dict(full=int(data['points']*100),partial=int(data['points']*50),none=0),source_span=dict(start=0,end=len(source),text=source),equivalent_expressions=['enjoys reading','likes reading'],dedup_notes='同一根因不重复扣分')],summary='语义准确优先，接受合理改写。',conflicts=[]),ensure_ascii=False)
+        total=int(data['points']*100);semantic=total*4//5
+        return json.dumps(dict(criteria=[dict(id=identity,dimension=dimension,description=description,max_points_cents=budget,allowed_levels=dict(full=budget,partial=budget//2,none=0),source_span=dict(start=0,end=len(source),text=source),equivalent_expressions=['enjoys reading','likes reading'] if dimension=='semantic' else [],dedup_notes='同一根因不重复扣分') for identity,dimension,budget,description in [('meaning','semantic',semantic,'完整准确表达喜欢阅读；接受合理同义表达。'),('language_control','grammar',total-semantic,'独立语言形式准确，语义问题不重复扣分。')]],summary='语义准确优先，接受合理改写。',conflicts=[]),ensure_ascii=False)
 
     def test_prompt_generation_confirmation_grading_and_reuse(self):
         p=self.translation();root='/api/practice/'+str(p['id'])

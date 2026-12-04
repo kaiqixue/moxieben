@@ -135,7 +135,7 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
         with db() as conn:d=document(conn,owned(conn,bid))
         for u in d['units']:
             if u.get('practice_id'):
-                p=dto(u['practice_id']);d['results'].append(dict(row_id=u['row_id'],number=u['number'],practice_id=p['id'],projection=p['projection'],native=p['native'],outcome=u.get('outcome'),validation_failure=p.get('validation_failure')))
+                p=dto(u['practice_id']);d['results'].append(dict(row_id=u['row_id'],number=u['number'],practice_id=p['id'],projection=p['projection'],native=p['native'],outcome=u.get('outcome'),message=u.get('message'),validation_failure=p.get('validation_failure')))
             elif u.get('outcome'):
                 d['results'].append(dict(row_id=u['row_id'],number=u['number'],practice_id=None,projection=dict(execution_state='not_requested',suggested_score_cents=None),native=dict(error=u.get('message','请核对本题材料')),outcome=u['outcome']))
         return d
@@ -284,7 +284,11 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
                 u['phase']='prepare';save()
             p=dto(u['practice_id']);root='/api/practice/'+str(p['id'])
             if u['phase'] in ('prepare','standard'):
-                if u['question']['kind']!='translation' and not p['binding']['standard']:
+                standard=p['binding']['standard']
+                legacy_quick=bool(standard and standard['definition'].get('source_metadata',{}).get('source_version')=='practice-translation-quick-v1')
+                if p['projection'].get('review_status')=='confirmed' or p['native'].get('status')=='confirmed':
+                    u.update(outcome='confirmed',message='教师成绩已确认，本轮不改写、不调用模型')
+                elif not standard or legacy_quick:
                     request=p['standard_request']
                     if not request:
                         wait(post(root+'/standard-requests',dict(request_key='batch-standard-'+str(p['id']),revision=p['revision']))['job'],'standard');return
@@ -293,14 +297,14 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
                     elif request['state'] in ('pending','requesting'):
                         child=request['job']
                         if child['state'] in ('queued','running'):wait(child,'standard');return
-                        u['outcome']='needs_review'
-                    else:u['outcome']='needs_review'
+                        u.update(outcome='needs_review',message='本题细则准备尚未完成，原任务保留；不会自动重发')
+                    else:u.update(outcome='needs_review',message='本题细则准备未取得有效结果，请核查已保存记录；不会自动重发')
                 if not u['outcome']:
                     if u['question']['kind']=='summary_cloze':
                         definition=p['binding']['standard']['definition']
                         if set(u.get('slot_answers',{}))!={s['slot_id'] for s in definition['policy']['slots']}:raise ValueError('生成细则的空位与已核对答案不一致，请详细复核')
                         p=post(root+'/text',dict(transcript=u['student_answer'],verified=True,revision=p['revision'],slot_answers=u['slot_answers']))
-                    wait(post(root+'/grade',dict(request_key='batch-grade-'+str(p['id']),mode='missing',standard_mode='quick' if u['question']['kind']=='translation' else 'generated'))['job'],'grading');return
+                    wait(post(root+'/grade',dict(request_key='batch-grade-'+str(p['id'])+'-'+fingerprint(p['binding']['standard'])[:12],mode='missing',standard_mode='generated'))['job'],'grading');return
             elif u['phase']=='grading':
                 projection=p['projection'];u['outcome']='succeeded' if projection['suggested_score_cents'] is not None else projection['execution_state'] if projection['execution_state'] in ('failed','unknown') else 'needs_review'
         except ValueError as e:u.update(outcome='needs_review',message=str(e))
