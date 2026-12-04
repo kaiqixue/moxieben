@@ -47,8 +47,13 @@ class LiveReceiptTests(unittest.TestCase):
                 source+=value['language_errors'][0]['source_quote'];standard['policy']['source_text']=source
                 standard['policy']['criteria'][0]['source_span']=dict(start=0,end=len(source),text=source)
                 value['language_errors'][0].update(source_start=None,source_end=None)
-            with self.subTest(kind=kind),self.assertRaises(ValueError):
-                translation_grading.score_v2_response(value,standard,c['student_answer'],source)
+            with self.subTest(kind=kind):
+                if kind=='student_offset':
+                    result=translation_grading.score_v2_response(value,standard,c['student_answer'],source)
+                    self.assertTrue(result['student_anchor_corrections'])
+                    self.assertEqual(result['suggested_score'],0)
+                else:
+                    with self.assertRaises(ValueError):translation_grading.score_v2_response(value,standard,c['student_answer'],source)
     def test_prompt_asks_for_insertion_position_instead_of_an_existing_context_range(self):
         c=CASES['live_omission_context_span']
         prompt=translation_grading.prompt_v2(c['question'],c['standard'],c['student_answer'])

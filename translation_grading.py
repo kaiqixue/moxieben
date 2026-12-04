@@ -440,6 +440,18 @@ def prompt_v2(question,definition,answer):
         '\n数据：'+json.dumps(data,ensure_ascii=False,allow_nan=False))
 
 
+def _literal_student_anchor(quote,start,end,answer,identity,corrections):
+    from scoring_contract import anchor_quote
+    if start is not None or end is not None:
+        if type(start) is not int or type(end) is not int or start<0 or end<start:
+            _fail('学生证据须为合法整数坐标或同时为null')
+        if quote and answer[start:end]!=quote:
+            a,b=anchor_quote(quote,answer,None,None)
+            corrections.append(dict(evidence_id=identity,quote=quote,original_start=start,original_end=end,start=a,end=b))
+            return a,b
+    return anchor_quote(quote,answer,start,end)
+
+
 def score_v2_response(value,definition,answer,source):
     from scoring_contract import validate_evidence,anchor_quote
     from copy import deepcopy
@@ -451,7 +463,7 @@ def score_v2_response(value,definition,answer,source):
         _fail('标准原文与题目不一致')
     criteria={c['id']:c for c in rubric['criteria']}
     units=_list(value['semantic_units'],100)
-    normalized=[];seen=set()
+    normalized=[];seen=set();student_corrections=[]
     for unit in units:
         fields={'unit_id','verdict','level','root_cause_id','evidence','explanation'}
         _fields(unit,fields,fields)
@@ -471,7 +483,7 @@ def score_v2_response(value,definition,answer,source):
         evidence=unit['evidence']
         if verdict!='unknown':
             _fields(evidence,{'quote','start','end'},{'quote','start','end'})
-            evidence['start'],evidence['end']=anchor_quote(evidence['quote'],answer,evidence['start'],evidence['end'])
+            evidence['start'],evidence['end']=_literal_student_anchor(evidence['quote'],evidence['start'],evidence['end'],answer,uid,student_corrections)
             item=dict(evidence_id=uid,source_type='student_answer',snapshot_ref='student_answer',**evidence)
             if verdict=='omission':
                 span=criteria[uid].get('source_span')
@@ -483,19 +495,24 @@ def score_v2_response(value,definition,answer,source):
         normalized.append(dict(criterion_id=uid,level=level,deduction_root_id=unit['root_cause_id']))
     if seen!=set(criteria):
         _fail('遗漏评分单元')
-    errors=[];source_corrections=[]
+    errors=[];source_corrections=[];pending=[];error_ids=set()
     for error in _list(value['language_errors'],200):
         fields={'error_id','root_cause_id','error_type','severity','student_quote','start','end',
                 'explanation','suggestion','related_semantic_unit','source_quote','source_start','source_end'}
         _fields(error,fields,fields-{'source_quote','source_start','source_end'})
         if error['related_semantic_unit'] not in criteria:
             _fail('错误引用了未知语义单元')
-        error['start'],error['end']=anchor_quote(error['student_quote'],answer,error['start'],error['end'])
+        eid=_id(error['error_id']);_id(error['root_cause_id'])
+        if eid in error_ids:_fail('错误 ID 重复')
+        error_ids.add(eid)
+        if error['error_type'] not in _ERROR_TYPES or error['severity'] not in ('minor','major','critical'):_fail('未知错误类别或严重度')
+        _text(error['explanation'],'错误说明',4000);_text(error['suggestion'],'修改建议',4000,empty=True)
+        error['start'],error['end']=_literal_student_anchor(error['student_quote'],error['start'],error['end'],answer,eid,student_corrections)
         if error.get('source_quote'):
             quote=error['source_quote'];a,b=error.get('source_start'),error.get('source_end')
             if any(n is not None and type(n) is not int for n in (a,b)):_fail('原文坐标须为整数或null')
             # Only canonicalize a literal unique quote in the trusted question source.
-            # Student evidence and omission insertion coordinates remain strict.
+            # Omission insertion coordinates are never inferred from nonempty text.
             pos=source.find(quote) if isinstance(quote,str) else -1
             if quote and pos>=0 and source.find(quote,pos+1)<0:
                 a,b=anchor_quote(quote,source,None,None)
@@ -503,12 +520,25 @@ def score_v2_response(value,definition,answer,source):
                     source_corrections.append(dict(error_id=error['error_id'],original_start=error.get('source_start'),
                         original_end=error.get('source_end'),start=a,end=b,quote=quote))
             error['source_start'],error['source_end']=anchor_quote(quote,source,a,b)
-        errors.append(dict(id=error['error_id'],root_cause_id=error['root_cause_id'],
+        item=dict(id=error['error_id'],root_cause_id=error['root_cause_id'],
             error_type=error['error_type'],severity=error['severity'],student_segment=error['student_quote'],
             start=error['start'],end=error['end'],original_segment=error.get('source_quote',''),
             source_start=error.get('source_start'),source_end=error.get('source_end'),
             explanation=error['explanation'],suggested_correction=error['suggestion'],
-            affected_criterion=error['related_semantic_unit'],knowledge_points=[]))
+            affected_criterion=error['related_semantic_unit'],knowledge_points=[])
+        if (error['error_type']=='omission' and error['severity']=='minor' and error['student_quote']==''
+                and type(error['start']) is int and error['start']==error['end'] and error['start']>len(answer)):
+            # An extra observation may be omitted only when this same deduction
+            # already has independently validated evidence below. Never guess an insertion.
+            validate_evidence(dict(evidence_id=eid,source_type='question_prompt',snapshot_ref='question_prompt',
+                quote=error.get('source_quote'),start=error.get('source_start'),end=error.get('source_end')),dict(question_prompt=source))
+            pending.append(item)
+        else:
+            _span(item,answer,source,error['error_type'] in {'semantic','mistranslation','omission','completeness','logic'})
+            errors.append(item)
+    valid_pairs={(e['root_cause_id'],e['affected_criterion']) for e in errors}
+    if any((e['root_cause_id'],e['affected_criterion']) not in valid_pairs for e in pending):
+        _fail('遗漏位置越界，且没有同根因的其他有效证据')
     variants=_tags(value['acceptable_variants'])
     uncertainty=_tags(value['uncertainty'])
     if type(value['needs_teacher_review']) is not bool:
@@ -532,7 +562,9 @@ def score_v2_response(value,definition,answer,source):
         for item in result['errors']:item['deduction']=None
     result.update(semantic_units=units,language_errors=result['errors'],acceptable_variants=variants,
         overall_feedback=result['feedback'],uncertainty=uncertainty,
-        source_anchor_corrections=source_corrections,
+        source_anchor_corrections=source_corrections,student_anchor_corrections=student_corrections,
+        discarded_annotations=[dict(error_id=e['id'],root_cause_id=e['root_cause_id'],reason_code='redundant_omission_anchor_out_of_range') for e in pending],
+        evidence_validation_version='translation-literal-unique-v1',
         needs_teacher_review=bool(uncertainty or value['needs_teacher_review'] or not result['can_adopt']),
         prompt_version=V2_PROMPT_VERSION)
     return result

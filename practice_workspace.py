@@ -296,6 +296,41 @@ def register(app,db,row,stamp,uploads,decode_photo):
         if standard_mode=='quick':app.extensions['practice_ensure_quick_standard'](pid)
         return jsonify(call(f"/api/submissions/{p['submission_id']}/scoring-jobs",dict(value,question_ids=[p['question_id']]))),202
 
+    @app.post('/api/practice/<int:pid>/recheck-translation-result')
+    @serialized
+    def recheck_translation_result(pid):
+        import translation_grading
+        value=payload(('attempt_id','expected_input_hash','revision'))
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE');p=owned(conn,pid);idle(conn,p)
+            q=dict(row(conn,'questions',p['question_id']))
+            if q['scoring_mode']!='translation':abort(409,description='本地翻译复核只适用于翻译题')
+            review=dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id'])).fetchone())
+            a=conn.execute('SELECT * FROM scoring_attempts WHERE owner_teacher_id=? AND submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',(g.teacher_id,p['submission_id'],p['question_id'])).fetchone()
+            if not a or a['id']!=value.get('attempt_id') or a['native_engine']!='translation' or a['state'] not in ('failed','succeeded'):abort(409,description='没有可复核的当前翻译回执；未知请求不会重发')
+            if a['state']=='failed' and a['error_code']!='invalid_model_response':abort(409,description='本次失败没有可复核的评分回复')
+            if review['confirmed'] or type(value.get('revision')) is not int or value['revision']!=p['revision']:abort(409,description='教师成绩或试批版本已改变，未作任何修改')
+            if value.get('expected_input_hash')!=a['input_hash'] or app.extensions['scoring_current_hash'](conn,q,review)!=a['input_hash']:abort(409,description='评分输入已变化，旧回复不能用于当前答案')
+            receipt=conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(a['id'],)).fetchone()
+            if not receipt or receipt['error_code'] or not receipt['raw_response']:abort(409,description='没有完整的已保存回复；不会重新请求')
+            old=conn.execute('SELECT * FROM translation_ai_runs WHERE id=?',(a['native_id'],)).fetchone()
+            if not old:abort(409,description='原翻译记录缺失')
+            prior=conn.execute("SELECT id FROM translation_ai_runs WHERE submission_id=? AND question_id=? AND json_extract(provider_metadata,'$.receipt_recheck.receipt_id')=?",(p['submission_id'],p['question_id'],receipt['id'])).fetchone()
+            if not prior:
+                context=json.loads(a['input_snapshot'])
+                if fingerprint(context)!=a['input_hash'] or context['question_type']!='translation':abort(409,description='历史评分快照无法核验')
+                try:result=translation_grading.score_v2_response(receipt['raw_response'],context['scoring_standard'],context['student_answer'],context['question']['source_text'])
+                except (ValueError,TypeError,KeyError):abort(409,description='原回复仍缺少有效证据，未出分、未重复调用模型')
+                audit=dict(method='translation-literal-unique-v1',attempt_id=a['id'],receipt_id=receipt['id'],original_native_id=old['id'],original_state=a['state'])
+                metadata=json.loads(old['provider_metadata']);metadata.update(receipt_recheck=audit,scoring_contract=dict(schema_version='score-v2-1',execution_state='succeeded'))
+                result.update(receipt_recheck=audit,question_id=q['id'],submission_id=p['submission_id'],input_hash=a['input_hash'],prompt_version=context['prompt_version'],model_name=context['model_identifier'],rubric_version=metadata['rubric_version'])
+                number=conn.execute('SELECT MAX(attempt_no)+1 FROM translation_ai_runs WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id'])).fetchone()[0]
+                conn.execute("""INSERT INTO translation_ai_runs(submission_id,question_id,rubric_id,attempt_no,request_key,input_hash,answer_snapshot,input_snapshot,state,result_json,provider_metadata,created_at,finished_at)
+                    VALUES(?,?,?,?,?,?,?,?,'succeeded',?,?,?,?)""",(p['submission_id'],p['question_id'],old['rubric_id'],number,'local-recheck:'+str(receipt['id']),a['input_hash'],old['answer_snapshot'],old['input_snapshot'],json.dumps(result,ensure_ascii=False),json.dumps(metadata,ensure_ascii=False),stamp(),stamp()))
+                conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',(p['submission_id'],p['question_id'],stamp(),json.dumps(dict(action='translation_receipt_recheck',receipt_recheck=audit),ensure_ascii=False)))
+                # Append a derived view only. The original attempt/receipt/final grade stay untouched.
+        return jsonify(dto(pid))
+
     @app.post('/api/practice/<int:pid>/recheck-writing-result')
     @serialized
     def recheck_writing_result(pid):
