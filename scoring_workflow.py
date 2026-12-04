@@ -18,6 +18,19 @@ class InputBlocked(ValueError):
     pass
 
 
+def validation_failure(error):
+    """Controlled explanations only; never echo arbitrary provider text or secrets."""
+    known={
+        '遗漏必须使用空片段及零宽插入位置':('omission_location_invalid','模型检测到可能漏译，但把现有文字范围当成了缺失内容的插入位置，证据未通过核验。已保存回复，未生成建议分；请核查或明确重试。'),
+        '原文片段与坐标不匹配':('source_quote_mismatch','模型引用的中文原文无法与题目精确对应，已保留回复，未生成建议分。'),
+        '学生片段与冻结答案坐标不匹配':('student_quote_mismatch','模型批注不能精确定位到本次学生答案，已保留回复，未生成建议分。'),
+        'evidence_quote_mismatch':('student_quote_mismatch','模型引文与本次答案不一致，已保留回复，未生成建议分。'),
+        'evidence_ambiguous':('evidence_ambiguous','模型引文重复且未给出可验证位置，已保留回复，未生成建议分。'),
+        'evidence_span_invalid':('evidence_span_invalid','模型证据位置不符合协议，已保留回复，未生成建议分。')}
+    code,message=known.get(str(error),('model_protocol_invalid','模型回复不符合评分协议，已保存原回复，未生成建议分。请查看已保存记录；再次请求可能计费。'))
+    return dict(code=code,message=message)
+
+
 def migrate(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_attempts(
       id TEXT PRIMARY KEY,owner_teacher_id INTEGER NOT NULL,submission_id INTEGER NOT NULL,
@@ -276,16 +289,20 @@ def register(app,db,row,stamp):
             attempt=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(attempt_id,)).fetchone())
         context=json.loads(attempt['input_snapshot'])
         state=('failed' if receipt['error_code']=='invalid_provider_response' else 'unknown') if receipt['error_code'] else 'succeeded'
-        code=receipt['error_code'];result=None
+        code=receipt['error_code'];result=None;failure=None
         if not code:
             try:result=parse_result(context,receipt['raw_response'])
-            except (ValueError,KeyError,TypeError):
+            except (ValueError,KeyError,TypeError) as error:
                 state,code='failed','invalid_model_response'
+                failure=validation_failure(error)
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             current=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(attempt_id,)).fetchone())
             if current['state'] in ('succeeded','failed','unknown'):
                 return current['state']
+            if failure:
+                conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                    (attempt['submission_id'],attempt['question_id'],stamp(),canonical(dict(action='scoring_validation_failure',attempt_id=attempt_id,validation_failure=failure))))
             _,q,review=unit(conn,attempt['submission_id'],attempt['question_id'])
             stale=current_hash(conn,q,review)!=attempt['input_hash']
             metadata=dict(scoring_context=context,score_attempt_id=attempt_id,model_name=context['model_identifier'],
@@ -414,6 +431,15 @@ def register(app,db,row,stamp):
                 attempt['receipts']=[dict(r) for r in conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id',(attempt['id'],))]
             events=[dict(r) for r in conn.execute('SELECT * FROM review_events WHERE submission_id=? ORDER BY id DESC LIMIT 100',(sid,))]
             for event in events:event['snapshot']=json.loads(event['snapshot'])
+            failures={e['snapshot']['attempt_id']:e['snapshot']['validation_failure'] for e in reversed(events) if e['snapshot'].get('action')=='scoring_validation_failure'}
+            for attempt in attempts:
+                if attempt['id'] in failures:attempt['validation_failure']=failures[attempt['id']]
+                elif attempt['state']=='failed' and attempt['error_code']=='invalid_model_response' and attempt['receipts']:
+                    receipt=attempt['receipts'][-1]
+                    if not receipt['error_code'] and receipt['raw_response']:
+                        try:parse_result(attempt['input_snapshot'],receipt['raw_response'])
+                        except (ValueError,KeyError,TypeError) as error:attempt['validation_failure']=validation_failure(error)
+                        else:attempt['validation_failure']=dict(code='historical_reply_recheckable',message='历史失败回复现已可解析；原失败和缓存保留，未自动重新评分或计费，请先人工核查。')
             return jsonify(attempts=attempts,events=events)
 
 

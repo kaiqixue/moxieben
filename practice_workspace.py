@@ -69,6 +69,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
         binding=call(f"/api/questions/{p['question_id']}/scoring-standard",method='GET')
         return {**p,'question':q,'transcript':review['transcript'],'transcript_verified':bool(review['teacher_edited']),'native':native,'projection':native.get('score_v2'),
                 'prompt_settings':prompt_settings,'standard_request':standard_request,
+                'validation_failure':history['attempts'][0].get('validation_failure') if history['attempts'] else None,
                 'binding':binding,
                 'ocr_result':json.loads(p['ocr_result']),'comparison':json.loads(p['comparison']),
                 'history':history['attempts'],'ocr_history':[e['snapshot'] for e in history['events'] if e['snapshot'].get('action')=='practice_ocr'],

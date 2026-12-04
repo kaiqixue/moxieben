@@ -368,7 +368,7 @@ severity仅minor/major/critical。所有偏移以 Unicode 码点计数、左闭�
 
 
 # V2 keeps the original deterministic rubric scorer; only the model protocol is richer.
-V2_PROMPT_VERSION='translation-semantic-v4-reliability'
+V2_PROMPT_VERSION='translation-semantic-v4-evidence-1'
 
 
 def response_schema_v2(definition):
@@ -426,6 +426,8 @@ def prompt_v2(question,definition,answer):
         '无法判断时unknown)、root_cause_id(无扣分null)、evidence(quote/start/end或null)、explanation。'
         'quote使用学生原文；唯一引文可将start/end同时置null，由程序定位，避免猜测坐标。重复引文必须明确Unicode码点左闭右开坐标，不改换行。omission须明确零宽坐标，且原细则须有source_span。'
         'language_errors每条只含error_id、root_cause_id、error_type、severity、student_quote、start、end、'
+        '当error_type=omission时，student_quote=""，start=end必须是学生文本中的明确整数插入位置；不能把现有短语或句子的非空范围当成遗漏位置。'
+        'semantic_units的partial可以引用整句，但language_errors里的遗漏仍须独立给零宽插入点；不能确认插入点则该单元verdict和level设unknown、evidence=null，在uncertainty说明，不返回无定位的language_errors项。'
         'explanation、suggestion、related_semantic_unit，可加source_quote/source_start/source_end；唯一的学生或原文引文可将相应坐标同时设null交程序定位。'
         'error_type为grammar/vocabulary/collocation/syntax/spelling/punctuation/semantic/mistranslation/'
         'omission/addition/logic/completeness/word_order/expression之一。'
@@ -480,7 +482,7 @@ def score_v2_response(value,definition,answer,source):
         normalized.append(dict(criterion_id=uid,level=level,deduction_root_id=unit['root_cause_id']))
     if seen!=set(criteria):
         _fail('遗漏评分单元')
-    errors=[]
+    errors=[];source_corrections=[]
     for error in _list(value['language_errors'],200):
         fields={'error_id','root_cause_id','error_type','severity','student_quote','start','end',
                 'explanation','suggestion','related_semantic_unit','source_quote','source_start','source_end'}
@@ -489,7 +491,17 @@ def score_v2_response(value,definition,answer,source):
             _fail('错误引用了未知语义单元')
         error['start'],error['end']=anchor_quote(error['student_quote'],answer,error['start'],error['end'])
         if error.get('source_quote'):
-            error['source_start'],error['source_end']=anchor_quote(error['source_quote'],source,error.get('source_start'),error.get('source_end'))
+            quote=error['source_quote'];a,b=error.get('source_start'),error.get('source_end')
+            if any(n is not None and type(n) is not int for n in (a,b)):_fail('原文坐标须为整数或null')
+            # Only canonicalize a literal unique quote in the trusted question source.
+            # Student evidence and omission insertion coordinates remain strict.
+            pos=source.find(quote) if isinstance(quote,str) else -1
+            if quote and pos>=0 and source.find(quote,pos+1)<0:
+                a,b=anchor_quote(quote,source,None,None)
+                if (a,b)!=(error.get('source_start'),error.get('source_end')):
+                    source_corrections.append(dict(error_id=error['error_id'],original_start=error.get('source_start'),
+                        original_end=error.get('source_end'),start=a,end=b,quote=quote))
+            error['source_start'],error['source_end']=anchor_quote(quote,source,a,b)
         errors.append(dict(id=error['error_id'],root_cause_id=error['root_cause_id'],
             error_type=error['error_type'],severity=error['severity'],student_segment=error['student_quote'],
             start=error['start'],end=error['end'],original_segment=error.get('source_quote',''),
@@ -505,6 +517,7 @@ def score_v2_response(value,definition,answer,source):
         confidence_level='low' if uncertainty or value['needs_teacher_review'] else 'high'),rubric,answer,source)
     result.update(semantic_units=units,language_errors=result['errors'],acceptable_variants=variants,
         overall_feedback=result['feedback'],uncertainty=uncertainty,
+        source_anchor_corrections=source_corrections,
         needs_teacher_review=bool(uncertainty or value['needs_teacher_review'] or not result['can_adopt']),
         prompt_version=V2_PROMPT_VERSION)
     return result

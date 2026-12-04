@@ -1,0 +1,321 @@
+{
+  "provenance": "Authorized synthetic QA cache only; no classroom or provider settings",
+  "synthetic": true,
+  "cases": [
+    {
+      "case_id": "live_paraphrase",
+      "kind": "translation",
+      "question": {
+        "answer": "Mary was called to see the producer on the Lunar New Year’s Day and signed the contract on the spot.",
+        "context": "",
+        "id": 1,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+        "task_id": 1,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "standard": {
+        "dimensions": {
+          "completeness": 0,
+          "expression": 0,
+          "grammar": 0,
+          "semantic": 500
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 500,
+                "none": 0,
+                "partial": 250
+              },
+              "dedup_notes": "整句只计一次扣分；同一根因的语义和语言观察不得重复处罚。",
+              "description": "整句综合粗评：准确完整且语言合理为full；部分正确为partial；关键意义错误或未作答为none；无法判断为unknown。合理改写不得扣分。",
+              "dimension": "semantic",
+              "id": "meaning",
+              "max_points_cents": 500,
+              "source_span": {
+                "end": 33,
+                "start": 0,
+                "text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。\n\n这是未人工逐项审核的快捷课堂规则。要求冲突或不能可靠判断时用unknown并说明，不能自行改变档位或分配分值。",
+          "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+          "special_cases": []
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "整句满分、半分、零分粗评，具体值由criteria.allowed_levels固定；无法判断不生成建议分。",
+              "id": "quick_range",
+              "max_score_cents": 500,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "沿用已有整句总预算及满分/半分/零分约定；语言观察无独立分值，不宣称细分评分效度。",
+          "scope": "通用课堂快捷粗评；未人工逐项审核，非官方考试档位",
+          "source_version": "practice-translation-quick-v1"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "student_answer": "On Lunar New Year’s Day, Mary was summoned to meet the producer and signed the contract on the spot.",
+      "original_prompt_version": "translation-semantic-v4-reliability",
+      "original_state": "succeeded",
+      "original_error": "",
+      "raw_response": "{\"semantic_units\":[{\"unit_id\":\"meaning\",\"verdict\":\"correct\",\"level\":\"full\",\"root_cause_id\":null,\"evidence\":{\"quote\":\"On Lunar New Year’s Day, Mary was summoned to meet the producer and signed the contract on the spot.\",\"start\":null,\"end\":null},\"explanation\":\"学生译文完整传达了“玛丽在农历新年那天被叫去见制片人，并当即签订合同”的信息：时间状语正确，被动“was summoned”对应“被叫去”，目的“to meet the producer”对应“去见那个制片人”，“signed the contract on the spot”对应“当即签订了合同”。使用“summoned”属合理同义表达，未改变语义，不因不同于参考译文扣分。\"}],\"language_errors\":[],\"acceptable_variants\":[\"Mary was called to see the producer on Lunar New Year's Day and signed the contract on the spot.\",\"Mary was asked to meet the producer on Lunar New Year's Day and signed the contract immediately.\",\"On Lunar New Year's Day, Mary was called to meet the producer and signed the contract right away.\"],\"overall_feedback\":\"译文准确完整，时间、被动、目的和“当即”均表达清楚，“summoned”与“on the spot”使用恰当，句式自然。没有发现需要扣分的语义或语言问题。\",\"uncertainty\":[],\"needs_teacher_review\":false}",
+      "raw_sha256": "339c95d95bd7fbcda3bd05eddec0927ed74326beb079ea24dfe2fae0034fb674"
+    },
+    {
+      "case_id": "live_omission_context_span",
+      "kind": "translation",
+      "question": {
+        "answer": "Mary was called to see the producer on the Lunar New Year’s Day and signed the contract on the spot.",
+        "context": "",
+        "id": 2,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+        "task_id": 2,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "standard": {
+        "dimensions": {
+          "completeness": 0,
+          "expression": 0,
+          "grammar": 0,
+          "semantic": 500
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 500,
+                "none": 0,
+                "partial": 250
+              },
+              "dedup_notes": "整句只计一次扣分；同一根因的语义和语言观察不得重复处罚。",
+              "description": "整句综合粗评：准确完整且语言合理为full；部分正确为partial；关键意义错误或未作答为none；无法判断为unknown。合理改写不得扣分。",
+              "dimension": "semantic",
+              "id": "meaning",
+              "max_points_cents": 500,
+              "source_span": {
+                "end": 33,
+                "start": 0,
+                "text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。\n\n这是未人工逐项审核的快捷课堂规则。要求冲突或不能可靠判断时用unknown并说明，不能自行改变档位或分配分值。",
+          "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+          "special_cases": []
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "整句满分、半分、零分粗评，具体值由criteria.allowed_levels固定；无法判断不生成建议分。",
+              "id": "quick_range",
+              "max_score_cents": 500,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "沿用已有整句总预算及满分/半分/零分约定；语言观察无独立分值，不宣称细分评分效度。",
+          "scope": "通用课堂快捷粗评；未人工逐项审核，非官方考试档位",
+          "source_version": "practice-translation-quick-v1"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "student_answer": "Mary was called to meet the producer on Lunar New Year’s Day and signed the contract.",
+      "original_prompt_version": "translation-semantic-v4-reliability",
+      "original_state": "failed",
+      "original_error": "invalid_model_response",
+      "raw_response": "{\"semantic_units\":[{\"unit_id\":\"meaning\",\"verdict\":\"partial\",\"level\":\"partial\",\"root_cause_id\":\"rc_spot_missing\",\"evidence\":{\"quote\":\"Mary was called to meet the producer on Lunar New Year’s Day and signed the contract.\",\"start\":null,\"end\":null},\"explanation\":\"学生译出“玛丽在农历新年那天被叫去见制片人并签订了合同”，主要信息基本准确；但“当即（on the spot）”这一关键方式状语未译出，属部分信息遗漏，不能给满分。\"}],\"language_errors\":[{\"error_id\":\"err_spot_omission\",\"root_cause_id\":\"rc_spot_missing\",\"error_type\":\"omission\",\"severity\":\"major\",\"student_quote\":\"signed the contract.\",\"start\":null,\"end\":null,\"explanation\":\"原文“当即签订了合同”中的“当即”表示“当场、立即”，学生译文只写signed the contract，遗漏该关键方式状语，影响语义完整度。\",\"suggestion\":\"可改为 signed the contract on the spot 或 signed it immediately/right away。\",\"related_semantic_unit\":\"meaning\",\"source_quote\":\"当即签订了合同\",\"source_start\":null,\"source_end\":null}],\"acceptable_variants\":[\"Mary was called to see the producer on Lunar New Year's Day and signed the contract on the spot.\",\"Mary was asked to meet the producer on the Lunar New Year's Day, and she signed the contract right away.\",\"Mary was called to see the producer on Lunar New Year's Day and signed the contract immediately.\"],\"overall_feedback\":\"译文基本传达了“玛丽在农历新年那天被叫去见制片人并签订合同”的信息，时态和被动结构合理。主要问题是遗漏了“当即”这一关键方式状语，导致“当场/立即签订合同”的语义不完整；补上 on the spot、immediately 或 right away 即可。\",\"uncertainty\":[],\"needs_teacher_review\":false}",
+      "raw_sha256": "d159dc0293ec7051da0662f00f305ae03dd0e2177724a61e0fa4dc3694289619"
+    },
+    {
+      "case_id": "live_reversal_source_offset",
+      "kind": "translation",
+      "question": {
+        "answer": "Mary was called to see the producer on the Lunar New Year’s Day and signed the contract on the spot.",
+        "context": "",
+        "id": 3,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+        "task_id": 3,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "standard": {
+        "dimensions": {
+          "completeness": 0,
+          "expression": 0,
+          "grammar": 0,
+          "semantic": 500
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 500,
+                "none": 0,
+                "partial": 250
+              },
+              "dedup_notes": "整句只计一次扣分；同一根因的语义和语言观察不得重复处罚。",
+              "description": "整句综合粗评：准确完整且语言合理为full；部分正确为partial；关键意义错误或未作答为none；无法判断为unknown。合理改写不得扣分。",
+              "dimension": "semantic",
+              "id": "meaning",
+              "max_points_cents": 500,
+              "source_span": {
+                "end": 33,
+                "start": 0,
+                "text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。\n\n这是未人工逐项审核的快捷课堂规则。要求冲突或不能可靠判断时用unknown并说明，不能自行改变档位或分配分值。",
+          "source_text": "玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）",
+          "special_cases": []
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本维无独立分值；相关问题仅作整句观察，不额外扣分。",
+              "id": "quick_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "整句满分、半分、零分粗评，具体值由criteria.allowed_levels固定；无法判断不生成建议分。",
+              "id": "quick_range",
+              "max_score_cents": 500,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "沿用已有整句总预算及满分/半分/零分约定；语言观察无独立分值，不宣称细分评分效度。",
+          "scope": "通用课堂快捷粗评；未人工逐项审核，非官方考试档位",
+          "source_version": "practice-translation-quick-v1"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "student_answer": "On Lunar New Year’s Day, Mary was summoned to meet the producer but did not sign the contract on the spot.",
+      "original_prompt_version": "translation-semantic-v4-reliability",
+      "original_state": "failed",
+      "original_error": "invalid_model_response",
+      "raw_response": "{\n  \"semantic_units\": [\n    {\n      \"unit_id\": \"meaning\",\n      \"verdict\": \"incorrect\",\n      \"level\": \"none\",\n      \"root_cause_id\": \"meaning_reversal_contract\",\n      \"evidence\": {\n        \"quote\": \"but did not sign the contract on the spot\",\n        \"start\": null,\n        \"end\": null\n      },\n      \"explanation\": \"原文明确表示玛丽当即签订了合同，学生译文用“but did not sign”将签订合同的动作否定，造成关键意义反转，属于严重语义错误，该单元判为incorrect。\"\n    }\n  ],\n  \"language_errors\": [\n    {\n      \"error_id\": \"err_semantic_reversal_1\",\n      \"root_cause_id\": \"meaning_reversal_contract\",\n      \"error_type\": \"semantic\",\n      \"severity\": \"critical\",\n      \"student_quote\": \"but did not sign the contract on the spot\",\n      \"start\": null,\n      \"end\": null,\n      \"explanation\": \"学生将“当即签订了合同”译成“但没有当场签合同”，否定签订合同的事实，与原文意义相反。\",\n      \"suggestion\": \"改为“and signed the contract on the spot”或“and immediately signed the contract”，保留肯定意义。\",\n      \"related_semantic_unit\": \"meaning\",\n      \"source_quote\": \"当即签订了合同\",\n      \"source_start\": 22,\n      \"source_end\": 29\n    }\n  ],\n  \"acceptable_variants\": [\n    \"On Lunar New Year's Day, Mary was called to meet the producer and signed the contract on the spot.\",\n    \"Mary was asked to see the producer on the Lunar New Year's Day and signed the contract right away.\"\n  ],\n  \"overall_feedback\": \"学生译文前半部分“On Lunar New Year’s Day, Mary was summoned to meet the producer”基本传达了“玛丽在农历新年那天被叫去见那个制片人”，但后半部分用“but did not sign the contract on the spot”将“当即签订了合同”错误地否定，造成关键语义反转。建议保留肯定结构，如“and signed the contract on the spot”。\",\n  \"uncertainty\": [],\n  \"needs_teacher_review\": false\n}",
+      "raw_sha256": "ecf5ba175fe63a65eafb3437d87fc4318348ddddedade5af72e0a584855d21ac"
+    },
+    {
+      "case_id": "live_essay_false_conflict",
+      "kind": "essay",
+      "question": {
+        "answer": "",
+        "context": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+        "id": 4,
+        "kind": "essay",
+        "number": 1,
+        "points": 25.0,
+        "scoring_mode": "strict",
+        "source_text": "",
+        "task_id": 4,
+        "translation_requirements": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+        "variants": "[]",
+        "writing_config": "{\"profile\": \"custom\", \"word_min\": null, \"word_max\": null, \"requirements\": \"Write an 80\\u2013100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.\", \"source_passage\": \"\", \"key_points\": [{\"requirement_id\": \"p1\", \"text\": \"\\u4ecb\\u7ecd\\u5b66\\u6821\\u6d3b\\u52a8\\u53ca\\u5177\\u4f53\\u884c\\u52a8\"}, {\"requirement_id\": \"p2\", \"text\": \"\\u89e3\\u91ca\\u4e3a\\u4ec0\\u4e48\\u559c\\u6b22\\u8fd9\\u6b21\\u6d3b\\u52a8\"}, {\"requirement_id\": \"p3\", \"text\": \"\\u9080\\u8bf7Sam\\u53c2\\u52a0\\u4e0b\\u4e00\\u6b21\\u6d3b\\u52a8\"}]}"
+      },
+      "teacher_prompt": "",
+      "student_answer": "Dear Sam,\n\nLast Friday, our class joined a gardening activity behind the school library. We was excited to plant flowers near the entrance. I dug small holes, and my partner watered each plant before we put away the tools. I enjoyed the afternoon because working together made a difficult job feel easy. It also showed me how much a few students can do to make our school greener. Our club will plant vegetables next month. Would you like to join me?\n\nBest,\nAlex",
+      "original_prompt_version": "practice-writing-instructions-v1",
+      "original_state": "needs_review",
+      "raw_response": "{\n  \"definition\": {\n    \"draft\": {\n      \"dimensions\": {\n        \"content\": 1000,\n        \"language\": 1000,\n        \"organization\": 500\n      },\n      \"policy\": {\n        \"requirements\": \"\",\n        \"special_cases\": []\n      },\n      \"question_type\": \"essay\",\n      \"score_bands\": {\n        \"content\": [\n          {\n            \"description\": \"课堂练习草稿，请教师填写并审核具体档位\",\n            \"id\": \"teacher_range\",\n            \"max_score_cents\": 1000,\n            \"min_score_cents\": 0\n          }\n        ],\n        \"language\": [\n          {\n            \"description\": \"课堂练习草稿，请教师填写并审核具体档位\",\n            \"id\": \"teacher_range\",\n            \"max_score_cents\": 1000,\n            \"min_score_cents\": 0\n          }\n        ],\n        \"organization\": [\n          {\n            \"description\": \"课堂练习草稿，请教师填写并审核具体档位\",\n            \"id\": \"teacher_range\",\n            \"max_score_cents\": 500,\n            \"min_score_cents\": 0\n          }\n        ]\n      },\n      \"source_metadata\": {},\n      \"standard_type\": \"classroom\",\n      \"total_score_cents\": 2500\n    },\n    \"question\": {\n      \"answer\": \"\",\n      \"context\": \"Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.\",\n      \"kind\": \"essay\",\n      \"points\": 25.0,\n      \"writing_config\": \"{\\\"profile\\\": \\\"custom\\\", \\\"word_min\\\": null, \\\"word_max\\\": null, \\\"requirements\\\": \\\"Write an 80\\\\u2013100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.\\\", \\\"source_passage\\\": \\\"\\\", \\\"key_points\\\": [{\\\"requirement_id\\\": \\\"p1\\\", \\\"text\\\": \\\"\\\\u4ecb\\\\u7ecd\\\\u5b66\\\\u6821\\\\u6d3b\\\\u52a8\\\\u53ca\\\\u5177\\\\u4f53\\\\u884c\\\\u52a8\\\"}, {\\\"requirement_id\\\": \\\"p2\\\", \\\"text\\\": \\\"\\\\u89e3\\\\u91ca\\\\u4e3a\\\\u4ec0\\\\u4e48\\\\u559c\\\\u6b22\\\\u8fd9\\\\u6b21\\\\u6d3b\\\\u52a8\\\"}, {\\\"requirement_id\\\": \\\"p3\\\", \\\"text\\\": \\\"\\\\u9080\\\\u8bf7Sam\\\\u53c2\\\\u52a0\\\\u4e0b\\\\u4e00\\\\u6b21\\\\u6d3b\\\\u52a8\\\"}]}\"\n    },\n    \"teacher_prompt\": \"按本题写作要求、原文和核心要点评价，接受合理概括与不同表达；内容、语言与组织分别判断，同一根因不重复处罚。概要须忠实原文，逐空题独立核对每个空。不能编造错误或证据，无法判断交教师复核。只给建议，不修改教师最终成绩。\",\n    \"dimensions\": {\n      \"content\": {\n        \"score_bands\": [\n          {\n            \"id\": \"content_band_0_0\",\n            \"min_score_cents\": 0,\n            \"max_score_cents\": 0,\n            \"description\": \"内容完全偏离题目要求，或未作答，或无法理解。\"\n          },\n          {\n            \"id\": \"content_band_1_250\",\n            \"min_score_cents\": 1,\n            \"max_score_cents\": 250,\n            \"description\": \"内容严重偏离题目要求，仅提及个别要点，且缺乏具体描述或解释。\"\n          },\n          {\n            \"id\": \"content_band_251_500\",\n            \"min_score_cents\": 251,\n            \"max_score_cents\": 500,\n            \"description\": \"内容部分符合题目要求，提及部分要点但描述不具体、解释不充分，或邀请不明确。\"\n          },\n          {\n            \"id\": \"content_band_501_750\",\n            \"min_score_cents\": 501,\n            \"max_score_cents\": 750,\n            \"description\": \"内容基本符合题目要求，涵盖三个要点，但描述、解释或邀请中至少有一项不够具体或充分。\"\n          },\n          {\n            \"id\": \"content_band_751_1000\",\n            \"min_score_cents\": 751,\n            \"max_score_cents\": 1000,\n            \"description\": \"内容完全符合题目要求，清晰描述活动及具体行动，充分解释喜欢的原因，并明确邀请Sam参加下次活动。\"\n          }\n        ]\n      },\n      \"language\": {\n        \"score_bands\": [\n          {\n            \"id\": \"language_band_0_0\",\n            \"min_score_cents\": 0,\n            \"max_score_cents\": 0,\n            \"description\": \"语言无法理解，或未作答。\"\n          },\n          {\n            \"id\": \"language_band_1_250\",\n            \"min_score_cents\": 1,\n            \"max_score_cents\": 250,\n            \"description\": \"语言错误频繁，严重影响理解；词汇和句式单一。\"\n          },\n          {\n            \"id\": \"language_band_251_500\",\n            \"min_score_cents\": 251,\n            \"max_score_cents\": 500,\n            \"description\": \"语言错误较多，部分影响理解；词汇和句式有一定变化但不够丰富。\"\n          },\n          {\n            \"id\": \"language_band_501_750\",\n            \"min_score_cents\": 501,\n            \"max_score_cents\": 750,\n            \"description\": \"语言基本准确，个别错误不影响理解；词汇和句式能满足表达需求。\"\n          },\n          {\n            \"id\": \"language_band_751_1000\",\n            \"min_score_cents\": 751,\n            \"max_score_cents\": 1000,\n            \"description\": \"语言准确、流畅，错误极少；词汇丰富，句式多样，符合邮件文体。\"\n          }\n        ]\n      },\n      \"organization\": {\n        \"score_bands\": [\n          {\n            \"id\": \"organization_band_0_0\",\n            \"min_score_cents\": 0,\n            \"max_score_cents\": 0,\n            \"description\": \"结构混乱，无组织，或未作答。\"\n          },\n          {\n            \"id\": \"organization_band_1_125\",\n            \"min_score_cents\": 1,\n            \"max_score_cents\": 125,\n            \"description\": \"结构松散，缺乏连贯性，邮件格式不完整。\"\n          },\n          {\n            \"id\": \"organization_band_126_250\",\n            \"min_score_cents\": 126,\n            \"max_score_cents\": 250,\n            \"description\": \"结构基本清晰，有一定连贯性，但邮件格式或段落安排有欠缺。\"\n          },\n          {\n            \"id\": \"organization_band_251_375\",\n            \"min_score_cents\": 251,\n            \"max_score_cents\": 375,\n            \"description\": \"结构清晰，连贯性好，邮件格式正确，段落安排合理。\"\n          },\n          {\n            \"id\": \"organization_band_376_500\",\n            \"min_score_cents\": 376,\n            \"max_score_cents\": 500,\n            \"description\": \"结构严谨，连贯性佳，邮件格式规范，段落安排巧妙，过渡自然。\"\n          }\n        ]\n      }\n    },\n    \"summary\": \"本评分标准适用于高中英语课堂练习，题型为应用文写作（邮件），总分25分（2500分）。评分维度分为内容（1000分）、语言（1000分）和组织（500分）。内容维度考查是否涵盖三个要点：介绍学校活动及具体行动、解释为什么喜欢这次活动、邀请Sam参加下一次活动；语言维度考查准确性、流畅性、词汇和句式丰富度及邮件文体；组织维度考查结构清晰度、连贯性、邮件格式和段落安排。各维度均设有五个档位，覆盖0到满分，无重叠无空缺。评分时按要点和维度分别判断，同一根因不重复处罚。教师需根据学生实际表现，参照档位描述给出整数分数。本标准为建议性评分参考，教师保留最终成绩决定权。对于无法判断的情况，应交教师复核，不编造错误或证据。\",\n    \"conflicts\": [\n      \"draft中每个维度的score_bands仅有一个占位档位'teacher_range'，描述为'课堂练习草稿，请教师填写并审核具体档位'，未提供具体档位划分，与'按本题补全具体档位（每维无重叠无空缺覆盖0到满分，百分之一分整数）'的要求冲突。\",\n      \"draft中question_type为'essay'，且question.kind为'essay'，未涉及概要填空题型，但任务要求中提及'概要填空必须逐空'等概要评分规范，该要求不适用于本题。\",\n      \"题目数据中answer字段为空，无法提供概要填空的参考答案；且本题不是概要填空，无需逐空评分。\"\n    ]\n  },\n  \"summary\": \"本评分标准适用于高中英语课堂练习，题型为应用文写作（邮件），总分25分（2500分）。评分维度分为内容（1000分）、语言（1000分）和组织（500分）。内容维度考查是否涵盖三个要点：介绍学校活动及具体行动、解释为什么喜欢这次活动、邀请Sam参加下一次活动；语言维度考查准确性、流畅性、词汇和句式丰富度及邮件文体；组织维度考查结构清晰度、连贯性、邮件格式和段落安排。各维度均设有五个档位，覆盖0到满分，无重叠无空缺。评分时按要点和维度分别判断，同一根因不重复处罚。教师需根据学生实际表现，参照档位描述给出整数分数。本标准为建议性评分参考，教师保留最终成绩决定权。对于无法判断的情况，应交教师复核，不编造错误或证据。\",\n  \"conflicts\": [\n    \"draft中每个维度的score_bands仅有一个占位档位'teacher_range'，描述为'课堂练习草稿，请教师填写并审核具体档位'，未提供具体档位划分，与'按本题补全具体档位（每维无重叠无空缺覆盖0到满分，百分之一分整数）'的要求冲突。\",\n    \"draft中question_type为'essay'，且question.kind为'essay'，未涉及概要填空题型，但任务要求中提及'概要填空必须逐空'等概要评分规范，该要求不适用于本题。\",\n    \"题目数据中answer字段为空，无法提供概要填空的参考答案；且本题不是概要填空，无需逐空评分。\"\n  ]\n}",
+      "raw_sha256": "32d8711f00a5e2b7996b869c137b9fced6c358cad20a9ac2f17b133d6d01cb84"
+    }
+  ]
+}

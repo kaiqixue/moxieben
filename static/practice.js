@@ -98,7 +98,7 @@ const Practice=(()=>{
   function preparedRules(){const host=$('#practice-prepared-rules');if(!host)return;const r=current.standard_request;
     if(current.binding.standard){const s=current.binding.standard;host.innerHTML=`<p>${s.definition.source_metadata.source_version==='practice-translation-quick-v1'?'已使用版本化课堂快捷粗评规则，未人工逐项审核。':s.review_note?.includes('未人工')?'已使用自动生成的试批细则，尚未人工逐项审核。':'已使用本题教师配置标准。'}同题换答案继续沿用。</p><div class="practice-dimensions">${Object.entries(s.definition.dimensions).map(([d,n])=>`<span>${dims[d]||escapeHTML(d)} ${money(n)} 分</span>`).join('')}</div>`;return;}
     if(!r){host.innerHTML=taskKind()==='translation'?'<p>默认直接按课堂快捷规则试批，不先调用 AI 生成细则；高级方式可生成本题细则。</p>':'<p>点击开始评分后自动生成并使用本题试批细则，无需填写详细评分表。</p>';return;}
-    const states={pending:'细则等待处理',requesting:'细则生成中',unknown:'细则请求结果未知，请先核查；不会自动重发',failed:'细则生成或校验失败，未发布',needs_review:'教师要求存在冲突，需调整提示词或人工编辑'};
+    const states={pending:'细则等待处理',requesting:'细则生成中',unknown:'细则请求结果未知，请先核查；不会自动重发',failed:'细则生成或校验失败，未发布',needs_review:'模型返回的候选细则需要核查，请查看具体原因'};
     if(r.stale){host.innerHTML='<p>提示词或题目已变化，上次细则不可使用；请重新生成。</p>';return;}
     if(r.state==='succeeded'){const def=r.definition;host.innerHTML=`<p>${escapeHTML(r.summary)}</p><p>${Object.entries(def.dimensions).map(([d,n])=>`${dims[d]||escapeHTML(d)} ${money(n)} 分`).join(' · ')}；满分 ${money(def.total_score_cents)} 分</p><ul>${(def.policy.criteria||[]).map(c=>`<li>${escapeHTML(c.description)}（${money(c.max_points_cents)} 分）</li>`).join('')}</ul><p>细则已生成，点击开始评分后自动使用，仅生成建议。</p>`;return;}
     host.innerHTML=`<p>${escapeHTML(states[r.state]||r.state)}${r.job?' · '+r.job.completed+'/'+r.job.total:''}</p>${(r.conflicts||[]).map(c=>'<p>'+escapeHTML(c)+'</p>').join('')}${r.job&&['interrupted','failed'].includes(r.job.state)?'<button class="btn" data-practice="resume-rules">继续读取 / 恢复原细则任务</button>':''}`;
@@ -115,19 +115,20 @@ const Practice=(()=>{
   async function grade(){if(pipeline)return;if(dirty.has('practice-standard-form'))throw Error('精确评分表有未保存修改，请先保存或刷新恢复。');pipeline=true;clearTimeout(poll);const id=current.id,route=state.routeVersion,standardMode=$('#practice-standard-mode')?.value||'quick';let failure='';
     try{phase('正在确认作答…');await saveAnswer();await savePrompt();try{storePrompts({...savedPrompts(),previous:current.prompt_settings.teacher_prompt});}catch{}
       if(!current.binding.standard){let r=current.standard_request;
+        if(r?.state==='needs_review'&&!r.stale){focusArea('#practice-adjustment');throw Error('上次模型返回的候选细则需要核查，尚未评分。请先查看并调整要求，不会重复发送同一准备请求。');}
         if(r?.state==='failed'&&r.error_code==='invalid_generated_rules'&&!r.stale){phase('正在本地检查已保存回复，不重复调用模型…');current=await api('/api/practice/'+id+'/recheck-standard',{method:'POST',body:{request_id:r.id,revision:current.revision}});r=current.standard_request;}
         if(taskKind()!=='translation'||standardMode==='generated'||r&&!r.stale){
         phase('正在生成本题细则…');
         if(r&&['pending','requesting'].includes(r.state)&&['interrupted','failed'].includes(r.job?.state))await api('/api/grading-jobs/'+r.job.id+'/resume',{method:'POST',body:{}});
-        if(!r||r.stale||!['pending','requesting','succeeded'].includes(r.state)){const body={request_key:standardKey,revision:current.revision};if(r&&['unknown','failed'].includes(r.state)){if(!confirm('上次细则请求失败或结果未知，请先核查。明确重试可能重复计费，继续吗？'))return;Object.assign(body,{retry_of:r.id,acknowledge_possible_recharge:true});}await api('/api/practice/'+id+'/standard-requests',{method:'POST',body});standardKey=key();}
-        r=await waitRules(id,route);if(r.stale||r.state!=='succeeded'){focusArea('#practice-adjustment');throw Error(r.state==='needs_review'?'补充要求有冲突，请在评分细则中查看并调整。':r.state==='unknown'?'细则请求结果未知，未自动重发；请核查后再点评分。':'细则未通过校验，请调整要求或检查服务后重试。');}
+        if(!r||r.stale||!['pending','requesting','succeeded'].includes(r.state)){const body={request_key:standardKey,revision:current.revision};if(r?.state==='needs_review'&&r.stale&&!confirm('本题规则准备协议或要求已更新，将重新准备细则，可能计费；旧回复保留。继续吗？'))return;if(r&&['unknown','failed'].includes(r.state)){if(!confirm('上次细则请求失败或结果未知，请先核查。明确重试可能重复计费，继续吗？'))return;Object.assign(body,{retry_of:r.id,acknowledge_possible_recharge:true});}await api('/api/practice/'+id+'/standard-requests',{method:'POST',body});standardKey=key();}
+        r=await waitRules(id,route);if(r.stale||r.state!=='succeeded'){focusArea('#practice-adjustment');throw Error(r.state==='needs_review'?'模型返回的候选规则需要核查，请展开细则查看具体原因；不代表教师一定填错了要求。':r.state==='unknown'?'细则请求结果未知，未自动重发；请核查后再点评分。':'细则未通过校验，回复已保留；请核查后再决定是否重新请求。');}
         phase('正在应用本题细则…');current=await api('/api/practice/'+id+'/accept-standard',{method:'POST',body:{request_id:r.id,revision:current.revision,acknowledged:true,authorization_mode:'automatic_trial'}});
         const slots=Object.fromEntries($$('[data-slot-answer]').map(el=>[el.dataset.slotAnswer,el.value]));await standard();for(const el of $$('[data-slot-answer]'))el.value=slots[el.dataset.slotAnswer]||'';if(taskKind()==='summary_cloze')await saveAnswer();
         }
       }
       if(route!==state.routeVersion)return;phase('正在批改学生作答…');const p=current.projection||{},body={request_key:gradeKey,mode:'regrade_unconfirmed',standard_mode:standardMode};
       if(p.execution_state==='requesting'){await load(id);return;}
-      if(p.execution_state==='unknown'){if(!confirm('上次评分结果未知，请核查后重试，可能重复计费。继续吗？'))return;Object.assign(body,{mode:'retry_unknown',retry_of_attempt_id:p.attempt_id,expected_input_hash:current.native.current_input_hash||p.input_hash,acknowledge_possible_recharge:true});}else if(p.execution_state==='failed')body.mode='retry_failed';
+      if(p.execution_state==='unknown'){if(!confirm('上次评分结果未知，请核查后重试，可能重复计费。继续吗？'))return;Object.assign(body,{mode:'retry_unknown',retry_of_attempt_id:p.attempt_id,expected_input_hash:current.native.current_input_hash||p.input_hash,acknowledge_possible_recharge:true});}else if(p.execution_state==='failed'){if(!confirm((current.validation_failure?.message||'上次评分未取得有效结果，回复已保留。')+' 重新请求可能计费，确认重试吗？'))return;body.mode='retry_failed';}
       const started=await api('/api/practice/'+id+'/grade',{method:'POST',body});jobId=started.job.id;gradeKey=key();await load(id);
     }catch(e){failure=e.message;throw e;}finally{pipeline=false;phase(failure||(waiting?'正在批改中，请稍候…':''));result();}
   }
@@ -137,6 +138,8 @@ const Practice=(()=>{
     if(!p.transcript.trim()){text='请输入或上传学生作答内容，再点击开始评分。';}
     else if($('#practice-input').dataset.ocrReview==='true'&&!$('#practice-verified').checked){text='请核对识别出的学生答案，确认无误后开始评分。';action='focus-verify';button='核对识别文字';}
     else if(p.projection?.execution_state==='unknown'||p.standard_request?.state==='unknown'){text='上次请求结果尚未确认，请先核查服务记录；系统不会自动重发。';action='focus-debug';button='查看排查信息';}
+    else if(p.projection?.execution_state==='failed'){text=p.validation_failure?.message||'本次评分没有有效结果，答案和已有回复保留；不会按零分处理。请先核查，明确重试可能计费。';action='focus-debug';button='查看已保存记录';}
+    else if(p.standard_request?.state==='needs_review'&&!p.standard_request.stale){text='模型返回的候选规则需要核查，尚未开始评分。请先查看具体原因，避免重复请求计费。';action='focus-rules';button='查看候选细则';}
     else if(!p.binding.standard&&p.standard_request?.state==='failed'){text=p.standard_request.error_code==='invalid_generated_rules'?'模型已返回，但本题细则未通过格式核验，答案已保存。再次点击将先本地检查已有回复，不重复生成细则。':'本题细则准备未完成，答案已保存。请查看排查信息后明确重试。';action=p.standard_request.error_code==='invalid_generated_rules'?'grade':'focus-debug';button=action==='grade'?'检查并继续评分':'查看排查信息';}
     else if(p.history.length&&codes.includes('legacy_model_missing')){text='历史记录缺少模型信息。请检查当前 AI 服务配置后重新评分。';action='focus-service';button='AI 服务设置';}
     else if(p.projection?.applicability==='stale'){text='作答或要求已更新，旧建议保留在历史中。点击重新评分获取新建议。';action='grade';button='重新评分';}
@@ -165,7 +168,7 @@ const Practice=(()=>{
     html+=`<details><summary>教师对照（独立记录，不是正式成绩）</summary><form id="practice-comparison" class="form-grid"><label class="field">教师对照分<input name="score" type="number" min="0" max="${Number(p.question.points)}" step="0.01" value="${c.score_cents==null?'':c.score_cents/100}" required></label><label class="field">差异与理由<textarea name="reason" maxlength="2000" required>${escapeHTML(c.reason||'')}</textarea></label><button type="submit" class="btn">保存对照</button>${c.input_hash?`<p class="tiny">${c.input_hash===p.native.current_input_hash?'对照当前评分输入':'输入已变更，此对照属于历史输入'}</p>`:''}</form></details>`;
     html+=`<details id="practice-debug"><summary>技术排查信息（仅调试用）</summary><pre class="practice-result">${escapeHTML(JSON.stringify({execution_state:proj.execution_state,applicability:proj.applicability,reason_codes:proj.reason_codes,standard_request:p.standard_request&&{state:p.standard_request.state,input_hash:p.standard_request.input_hash,error_code:p.standard_request.error_code,job:p.standard_request.job},attempts:p.history},null,2))}</pre></details>`;
     $('#practice-result').innerHTML=html;steps();
-    $('#practice-result').setAttribute('aria-busy',String(pipeline||waiting));const primary=$('.practice-grade');if(primary&&!pipeline){primary.disabled=waiting;primary.textContent=waiting?'正在批改中…':p.history.length?'重新评分':'开始评分';}
+    $('#practice-result').setAttribute('aria-busy',String(pipeline||waiting));const primary=$('.practice-grade');if(primary&&!pipeline){primary.disabled=waiting;primary.textContent=waiting?'正在批改中…':proj.execution_state==='failed'?'明确重试评分（可能计费）':p.standard_request?.state==='needs_review'&&!p.standard_request.stale?'核查细则后再评分':p.history.length?'重新评分':'开始评分';}
     if(!waiting&&!pipeline&&$('#practice-message')?.textContent==='正在批改中，请稍候…刷新不会重复请求。')message(proj.execution_state==='succeeded'?'本次批改建议已保存，可查看原文依据。':'处理已结束，请查看当前结果。');
     if(waiting&&!pipeline){message('正在批改中，请稍候…刷新不会重复请求。');clearTimeout(poll);poll=setTimeout(()=>{if(version===state.routeVersion&&current?.id===p.id)load(p.id).catch(e=>{waiting=false;message(e.message+'；请刷新读取已保存状态。');});},1000);}
   }
@@ -195,6 +198,7 @@ const Practice=(()=>{
     if(action==='focus-verify'){focusArea('#practice-verified');return;}
     if(action==='focus-service'){location.href='/ai-settings';return;}
     if(action==='focus-debug'){$('#practice-debug').open=true;focusArea('#practice-debug');return;}
+    if(action==='focus-rules'){focusArea('#practice-adjustment');return;}
     if(action==='previous-prompt'){const value=savedPrompts().previous;if(!value){message('本机还没有该题型的上次要求。');return;}$('#practice-prompt-form').elements.teacher_prompt.value=value;dirty.add('practice-prompt-form');return;}
     if(action==='save-template'){const text=$('#practice-prompt-form').elements.teacher_prompt.value.trim();if(!text){message('请先填写要保存的补充要求。');return;}const name=prompt('为常用模板命名（最多40字）');if(!name?.trim())return;const saved=savedPrompts();saved.templates=saved.templates.filter(t=>t.name!==name.trim()).concat({name:name.trim().slice(0,40),text}).slice(-30);try{storePrompts(saved);$('#practice-template').innerHTML=templateOptions();message('模板已保存到当前浏览器，按教师及题型区分。');}catch(e){message(e.message);}return;}
     if(action==='same-kind'){if(!current)return;if(dirty.size&&!confirm('有未保存内容，确定开始同类新题吗？'))return;const inherited={kind:taskKind(),text:$('#practice-prompt-form').elements.teacher_prompt.value,owner:current.owner_id};dirty.clear();Nav.patchURL(new URLSearchParams());await render();nextPrompt=inherited;$('#practice-create').elements.kind.value=inherited.kind;kindFields();message('同类新题将沿用补充要求，请导入新题目。');return;}
