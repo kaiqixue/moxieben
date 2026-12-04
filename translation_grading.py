@@ -524,7 +524,7 @@ def score_v2_response(value,definition,answer,source):
             and e['root_cause_id']==u['root_cause_id'] and e['error_type'] in ('semantic','mistranslation','logic')
             and e['severity'] in ('major','critical') and e.get('original_segment') and e.get('student_segment')
             for e in result['errors']) for u in units):
-        result.update(suggested_score=None,suggested_score_cents=None,can_adopt=False,confidence_level='low',
+        result.update(suggested_score=None,suggested_score_cents=None,can_adopt=False,confidence_level='low',grading_status='ai_anomaly',
             risk_flags=list(result['risk_flags'])+['quick_semantic_conflict'],
             review_reason='模型同时给出较严重错译/逻辑问题与整句半分判断，快捷规则无法可靠确认其严重程度。暂不建议分数，请教师复核；不是按零分处理。')
         for d in DIMENSIONS:result[d+'_score']=None

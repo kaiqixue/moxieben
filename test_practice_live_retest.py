@@ -50,6 +50,7 @@ class RetestReceiptTests(unittest.TestCase):
             else:
                 self.assertIsNone(result['suggested_score'])
                 self.assertFalse(result['can_adopt'])
+                self.assertEqual(result['grading_status'],'ai_anomaly')
                 self.assertIn('quick_semantic_conflict',result['risk_flags'])
                 self.assertTrue(result['review_reason'])
     def test_guard_uses_typed_evidence_not_chinese_feedback_or_advanced_scores(self):
