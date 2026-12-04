@@ -39,6 +39,7 @@ class EssayContractTests(unittest.TestCase):
     def test_teacher_budget_and_conflict_and_translation_controls(self):
         q=question();self.assertEqual(essay.definition(q,'内容12分，语言8分，组织5分')['dimensions'],dict(content=1200,language=800,organization=500))
         with self.assertRaises(ValueError):essay.definition(q,'内容12分')
+        with self.assertRaisesRegex(ValueError,'冲突'):essay.definition(q,'内容10分，语言10分，组织5分；内容12分，语言8分，组织5分')
         import translation_grading as tr
         for text,total in ((ALTHOUGH,500),(BECAUSE,300),(DESPITE,500)):
             got=tr.score_v2_response(translation_receipt(text),ANCHOR['standard']['definition'],text,ANCHOR['standard']['question']['source_text'])

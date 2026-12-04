@@ -23,8 +23,9 @@ def definition(q,instructions=''):
     from scoring_standards import draft_for_question,validate_for_publish
     d=draft_for_question(q);total=d['total_score_cents'];budgets={}
     for key,pattern in [('content','内容|content'),('language','语言|language'),('organization','组织(?:结构)?|organization')]:
-        m=re.search('(?:'+pattern+r')\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分|points?)',instructions,re.I)
-        if m:budgets[key]=points_to_cents(m[1])
+        values={points_to_cents(n) for n in re.findall('(?:'+pattern+r')\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分|points?)',instructions,re.I)}
+        if len(values)>1:raise ValueError('同一维度出现冲突分值，请统一要求后再评分')
+        if values:budgets[key]=values.pop()
     if budgets and (set(budgets)!=set(DIMENSIONS) or sum(budgets.values())!=total):raise ValueError('请明确全部三个维度，且合计等于题目满分')
     if budgets:d['dimensions']=budgets
     d['standard_type']='teacher_custom';d['source_metadata']=dict(source_version=VERSION,scope='固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核')
