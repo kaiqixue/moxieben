@@ -1,0 +1,156 @@
+{
+  "synthetic": true,
+  "question": {
+    "answer": "",
+    "context": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+    "id": 3,
+    "kind": "essay",
+    "number": 1,
+    "points": 25.0,
+    "scoring_mode": "strict",
+    "source_text": "",
+    "task_id": 3,
+    "translation_requirements": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+    "variants": [],
+    "writing_config": {
+      "key_points": [
+        {
+          "requirement_id": "p1",
+          "text": "介绍学校活动及具体行动"
+        },
+        {
+          "requirement_id": "p2",
+          "text": "解释为什么喜欢这次活动"
+        },
+        {
+          "requirement_id": "p3",
+          "text": "邀请Sam参加下一次活动"
+        }
+      ],
+      "profile": "custom",
+      "requirements": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+      "source_passage": "",
+      "word_max": null,
+      "word_min": null
+    }
+  },
+  "standard": {
+    "dimensions": {
+      "content": 1000,
+      "language": 1000,
+      "organization": 500
+    },
+    "policy": {
+      "requirements": "本题为应用文写作，要求写一封80–100词的邮件给朋友Sam，介绍学校活动、描述具体行动、解释喜欢的原因并邀请参加下一次活动。评价应围绕任务完成、内容发展、语言运用、组织连贯、读者意识及邮件文体要求。接受合理不同表达，同一根因不重复扣分。只给建议，不修改教师最终成绩。",
+      "special_cases": []
+    },
+    "question_type": "essay",
+    "score_bands": {
+      "content": [
+        {
+          "description": "未完成任务：未提及学校活动，或未描述具体行动，或未解释喜欢原因，或未邀请Sam参加下一次活动；内容与任务无关或无法理解。",
+          "id": "b_a21acba017333433",
+          "max_score_cents": 249,
+          "min_score_cents": 0
+        },
+        {
+          "description": "部分完成任务：提及学校活动但描述具体行动不清晰；或解释了喜欢原因但较笼统；或发出邀请但缺少细节；三个要点中仅完成一个或两个，且内容较空洞。",
+          "id": "b_f35a4e5998c1d365",
+          "max_score_cents": 499,
+          "min_score_cents": 250
+        },
+        {
+          "description": "基本完成任务：三个要点均有涉及，但具体行动描述较简略，喜欢原因较表面，邀请较直接；内容基本相关但缺乏细节支撑，读者能理解主要信息。",
+          "id": "b_de3fa1814fec78da",
+          "max_score_cents": 749,
+          "min_score_cents": 500
+        },
+        {
+          "description": "较好完成任务：三个要点清晰完整，具体行动描述具体，喜欢原因有合理解释，邀请得体；内容较充实，细节与活动相关，能有效传达信息。",
+          "id": "b_511b0e12c1e8cf42",
+          "max_score_cents": 899,
+          "min_score_cents": 750
+        },
+        {
+          "description": "完全完成任务：三个要点全面且具体，行动描述生动，喜欢原因充分且有个人感受，邀请热情自然；内容充实，细节丰富，完全符合邮件交际目的，读者能获得清晰完整的信息。",
+          "id": "b_141767dd32f661c5",
+          "max_score_cents": 1000,
+          "min_score_cents": 900
+        }
+      ],
+      "language": [
+        {
+          "description": "语言错误严重，词汇贫乏，语法结构混乱，严重影响理解；无法有效传达邮件内容。",
+          "id": "b_89efc3463e29c7f0",
+          "max_score_cents": 249,
+          "min_score_cents": 0
+        },
+        {
+          "description": "语言错误较多，词汇有限，语法结构单一，部分内容难以理解；邮件文体用语不恰当。",
+          "id": "b_67907829a6575998",
+          "max_score_cents": 499,
+          "min_score_cents": 250
+        },
+        {
+          "description": "语言基本正确，词汇和语法结构能满足基本表达，但存在一些错误；邮件文体用语基本得体，不影响整体理解。",
+          "id": "b_3a5d821d07dc2dc2",
+          "max_score_cents": 749,
+          "min_score_cents": 500
+        },
+        {
+          "description": "语言较准确，词汇较丰富，语法结构多样，少量错误不影响理解；邮件文体用语恰当，语气友好。",
+          "id": "b_d9970c54c837ecdf",
+          "max_score_cents": 899,
+          "min_score_cents": 750
+        },
+        {
+          "description": "语言准确流畅，词汇丰富，语法结构多样且运用自如，几乎无错误；邮件文体用语得体自然，语气亲切，符合朋友间交流。",
+          "id": "b_c3782a16c963e36f",
+          "max_score_cents": 1000,
+          "min_score_cents": 900
+        }
+      ],
+      "organization": [
+        {
+          "description": "组织混乱，缺乏邮件格式（如称呼、结束语），内容无逻辑顺序，连贯性差。",
+          "id": "b_19f5f21ba5ec372e",
+          "max_score_cents": 124,
+          "min_score_cents": 0
+        },
+        {
+          "description": "组织较差，邮件格式不完整，内容顺序不合理，连贯性不足，指代不清。",
+          "id": "b_57717a144c4736b9",
+          "max_score_cents": 249,
+          "min_score_cents": 125
+        },
+        {
+          "description": "组织基本合理，有邮件称呼和结束语，内容按一定顺序排列，使用简单连接词，连贯性一般。",
+          "id": "b_3bee0bb36d7e1a89",
+          "max_score_cents": 374,
+          "min_score_cents": 250
+        },
+        {
+          "description": "组织较好，邮件格式完整，内容顺序合理，使用连接词使行文较连贯，段落划分基本合理。",
+          "id": "b_e60924d68fa1152b",
+          "max_score_cents": 449,
+          "min_score_cents": 375
+        },
+        {
+          "description": "组织优秀，邮件格式规范，内容层次清晰，衔接自然，段落划分合理，行文流畅连贯，读者易于理解。",
+          "id": "b_ebae291b46331337",
+          "max_score_cents": 500,
+          "min_score_cents": 450
+        }
+      ]
+    },
+    "source_metadata": {
+      "scope": "系统生成的课堂试批标准，未人工逐项审核，非官方考试标准",
+      "source_version": "practice-writing-instructions-v2-task-specific"
+    },
+    "standard_type": "teacher_custom",
+    "total_score_cents": 2500
+  },
+  "student_answer": "Dear Sam,\n\nLast Friday, our class joined a gardening activity behind the school library. We was excited to plant flowers near the entrance. I dug small holes, and my partner watered each plant before we put away the tools. I enjoyed the afternoon because working together made a difficult job feel easy. It also showed me how much a few students can do to make our school greener. Our club will plant vegetables next month. Would you like to join me?\n\nBest,\nAlex",
+  "raw_response": "{\"components\":{\"content\":{\"score_cents\":820,\"band_id\":\"b_511b0e12c1e8cf42\",\"evidence\":[{\"quote\":\"Last Friday, our class joined a gardening activity behind the school library.\",\"start\":12,\"end\":88},{\"quote\":\"I dug small holes, and my partner watered each plant before we put away the tools.\",\"start\":126,\"end\":202},{\"quote\":\"I enjoyed the afternoon because working together made a difficult job feel easy. It also showed me how much a few students can do to make our school greener.\",\"start\":204,\"end\":354},{\"quote\":\"Our club will plant vegetables next month. Would you like to join me?\",\"start\":355,\"end\":419}],\"reason\":\"三个要点均有清晰呈现：活动与具体行动（挖坑、浇水、收工具）具体；喜欢原因有合作体验和个人感受；邀请明确。内容较充实、细节相关，能有效传达信息，达到较好完成档。\"},\"language\":{\"score_cents\":720,\"band_id\":\"b_3a5d821d07dc2dc2\",\"evidence\":[{\"quote\":\"We was excited to plant flowers near the entrance.\",\"start\":89,\"end\":143},{\"quote\":\"I dug small holes, and my partner watered each plant before we put away the tools.\",\"start\":126,\"end\":202},{\"quote\":\"It also showed me how much a few students can do to make our school greener.\",\"start\":276,\"end\":354}],\"reason\":\"整体表达清楚，词汇与句式能满足邮件交际需要，有分词结构和复合句；但存在主谓一致错误（We was），且句式丰富度中等，按基本正确、少量错误不影响理解给分。\"},\"organization\":{\"score_cents\":410,\"band_id\":\"b_e60924d68fa1152b\",\"evidence\":[{\"quote\":\"Dear Sam,\",\"start\":0,\"end\":9},{\"quote\":\"Last Friday, our class joined a gardening activity behind the school library.\",\"start\":12,\"end\":88},{\"quote\":\"I enjoyed the afternoon because working together made a difficult job feel easy.\",\"start\":204,\"end\":281},{\"quote\":\"Our club will plant vegetables next month. Would you like to join me?\",\"start\":355,\"end\":419},{\"quote\":\"Best,\\nAlex\",\"start\":421,\"end\":430}],\"reason\":\"邮件格式完整（称呼、结束语、署名），内容按活动—行动—感受—邀请的顺序展开，句间有因果和递进衔接，整体连贯；但全部内容未分段，层次呈现略平。\"}},\"coverage\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"evidence\":\"Last Friday, our class joined a gardening activity behind the school library.\"},{\"requirement_id\":\"p2\",\"verdict\":\"met\",\"evidence\":\"I enjoyed the afternoon because working together made a difficult job feel easy.\"},{\"requirement_id\":\"p3\",\"verdict\":\"met\",\"evidence\":\"Our club will plant vegetables next month. Would you like to join me?\"}],\"errors\":[{\"error_id\":\"e1\",\"root_cause_id\":\"rc_subject_verb_agreement\",\"quote\":\"We was excited to plant flowers near the entrance.\",\"start\":89,\"end\":143,\"type\":\"语法错误：主谓一致\",\"explanation\":\"主语 We 为复数，be 动词应使用 were，而非 was。\",\"suggestion\":\"改为 We were excited to plant flowers near the entrance.\"}],\"feedback\":\"本篇邮件任务完成较好：能清楚介绍园艺活动及具体行动（挖坑、浇水、收拾工具），说明喜欢的原因（合作让难事变轻松、让校园更绿），并向Sam发出参加下次活动的邀请，内容相关且充实。语言整体清楚，邮件格式完整。主要问题是一处主谓一致错误（We was），以及全文未分段，信息层次稍平。建议在修改时注意be动词与主语一致，并按“活动介绍—感受—邀请”适当分段，使邮件更易读。\",\"strengths\":[\"三个内容要点齐全，行动描述具体，读者能获得清晰信息。\",\"喜欢原因结合合作体验与校园绿化，有个人感受，避免空泛。\",\"邮件格式完整，称呼、结束语和署名齐全，语气友好。\"],\"next_steps\":[\"检查主谓一致，特别是复数主语后的be动词（We were）。\",\"按内容层次分段：活动与行动、感受、邀请，各成一段。\",\"可适当增加一两个活动细节或感受词，使语言更生动。\"],\"observations\":[{\"kind\":\"内容完整性\",\"student_evidence\":{\"quote\":\"I dug small holes, and my partner watered each plant before we put away the tools.\",\"start\":126,\"end\":202},\"source_evidence\":null,\"explanation\":\"具体行动描述清楚，能支撑活动介绍要点。\"},{\"kind\":\"读者意识\",\"student_evidence\":{\"quote\":\"Would you like to join me?\",\"start\":380,\"end\":405},\"source_evidence\":null,\"explanation\":\"直接向朋友发出邀请，符合邮件交际目的，语气自然。\"},{\"kind\":\"格式\",\"student_evidence\":{\"quote\":\"Dear Sam,\",\"start\":0,\"end\":9},\"source_evidence\":null,\"explanation\":\"邮件称呼规范，与署名、结束语共同构成完整邮件格式。\"}],\"uncertainty\":[\"本题为标准试批，档位判定基于课堂标准，最终成绩由教师决定。\",\"字数未精确统计，仅按内容完整度评估，若严格按80–100词限制可能存在细微差异。\"],\"needs_teacher_review\":false,\"sample_expressions\":[\"We were excited to plant flowers near the entrance.\",\"Working together made the difficult job feel easy.\",\"Our club will plant vegetables next month. Would you like to join me?\"]}",
+  "raw_sha256": "f60009b77c59f5ef953e8334587f992fad566a28c76c3db1b42c3319da030a2c"
+}

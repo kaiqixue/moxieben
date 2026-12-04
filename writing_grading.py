@@ -269,11 +269,21 @@ def prompt_v2(question,definition,transcript,slot_answers=None):
         '输出结构：'+json.dumps(shape,ensure_ascii=False)+'\n数据：'+json.dumps(payload,ensure_ascii=False,allow_nan=False))
 
 
-def _evidence_v2(evidence,text,identity,source_type='student_answer',snapshot_ref='student_answer'):
+def _evidence_v2(evidence,text,identity,source_type='student_answer',snapshot_ref='student_answer',*,corrections=None):
     from scoring_contract import validate_evidence,anchor_quote
     if not isinstance(evidence,dict) or set(evidence)!={'quote','start','end'}:
         raise ValueError('原文证据格式无效')
     item=dict(evidence_id=identity,source_type=source_type,snapshot_ref=snapshot_ref,**evidence)
+    if corrections is not None:
+        a,b,quote=item['start'],item['end'],item['quote']
+        if not isinstance(quote,str) or not quote or type(a) is not int or type(b) is not int or a<0 or b<a:
+            raise ValueError('本地复核须有非空逐字引文及合法整数坐标')
+        if text[a:b]!=quote:
+            start=text.find(quote)
+            if start<0 or text.find(quote,start+1)>=0:raise ValueError('本地复核引文不存在或不唯一')
+            item.update(start=start,end=start+len(quote))
+            corrections.append(dict(evidence_id=identity,source_type=source_type,snapshot_ref=snapshot_ref,
+                original=dict(evidence),resolved=dict(quote=quote,start=item['start'],end=item['end'])))
     item['start'],item['end']=anchor_quote(item['quote'],text,item['start'],item['end'])
     validate_evidence(item,{snapshot_ref:text})
     return item
@@ -338,13 +348,14 @@ def _cloze_v2(value,question,slot_answers):
         prompt_version=V2_PROMPT_VERSION)
 
 
-def score_v2_response(value,question,transcript,slot_answers=None):
+def score_v2_response(value,question,transcript,slot_answers=None,*,reanchor_unique=False):
     from scoring_standards import integer
     from scoring_contract import points_to_cents
     from copy import deepcopy
     value=deepcopy(parse_json(value))
     if question['kind']=='summary_cloze':
         return _cloze_v2(value,question,slot_answers)
+    corrections=[] if reanchor_unique else None
     definition=question['scoring_standard']['definition']
     maximum=definition['dimensions']
     if definition['total_score_cents']!=points_to_cents(question['points']):
@@ -374,7 +385,7 @@ def score_v2_response(value,question,transcript,slot_answers=None):
             raise ValueError('分数不在教师发布档位内')
         if not isinstance(item['evidence'],list) or (score and not item['evidence']):
             raise ValueError('正分缺少学生原文依据')
-        component_evidence[dimension]=[_evidence_v2(e,transcript,dimension+':'+str(i)) for i,e in enumerate(item['evidence'])]
+        component_evidence[dimension]=[_evidence_v2(e,transcript,dimension+':'+str(i),corrections=corrections) for i,e in enumerate(item['evidence'])]
         item['evidence']=[{k:e[k] for k in ('quote','start','end')} for e in component_evidence[dimension]]
         if not isinstance(item['reason'],str) or not item['reason'].strip():
             raise ValueError('维度缺少评价理由')
@@ -393,7 +404,7 @@ def score_v2_response(value,question,transcript,slot_answers=None):
         if not isinstance(error['root_cause_id'],str) or not error['root_cause_id']:
             raise ValueError('错误须保留根因ID')
         ids.add(error['error_id']);duplicate=duplicate or error['root_cause_id'] in roots;roots.add(error['root_cause_id'])
-        located=_evidence_v2({k:error[k] for k in ('quote','start','end')},transcript,error['error_id'])
+        located=_evidence_v2({k:error[k] for k in ('quote','start','end')},transcript,error['error_id'],corrections=corrections)
         error.update(start=located['start'],end=located['end'])
         if any(not isinstance(error[k],str) for k in ('type','explanation','suggestion')):
             raise ValueError('错误说明无效')
@@ -408,10 +419,10 @@ def score_v2_response(value,question,transcript,slot_answers=None):
         if not isinstance(item['kind'],str) or not isinstance(item['explanation'],str) or not item['explanation'].strip():
             raise ValueError('观察类别和理由无效')
         if item['student_evidence'] is not None:
-            located=_evidence_v2(item['student_evidence'],transcript,'observation:'+str(i))
+            located=_evidence_v2(item['student_evidence'],transcript,'observation:'+str(i),corrections=corrections)
             item['student_evidence'].update(start=located['start'],end=located['end'])
         if item['source_evidence'] is not None:
-            located=_evidence_v2(item['source_evidence'],source,'source:'+str(i),'reading_material','reading_material')
+            located=_evidence_v2(item['source_evidence'],source,'source:'+str(i),'reading_material','reading_material',corrections=corrections)
             item['source_evidence'].update(start=located['start'],end=located['end'])
     risks=[]
     if result['coverage'] and all(p['verdict']=='missing' for p in result['coverage']) and (value['components'].get('content',{}).get('score_cents') or 0)>0:
@@ -458,4 +469,5 @@ def score_v2_response(value,question,transcript,slot_answers=None):
         component_max_scores={k:v/100 for k,v in maximum.items()},applied_rules=applied,copying_ratio=copied_ratio,
         risk_flags=risks,can_adopt=result['score'] is not None,needs_teacher_review=result['score'] is None,
         prompt_version=V2_PROMPT_VERSION)
+    if corrections is not None:result['evidence_anchor_corrections']=corrections
     return result

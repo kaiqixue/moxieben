@@ -296,6 +296,38 @@ def register(app,db,row,stamp,uploads,decode_photo):
         if standard_mode=='quick':app.extensions['practice_ensure_quick_standard'](pid)
         return jsonify(call(f"/api/submissions/{p['submission_id']}/scoring-jobs",dict(value,question_ids=[p['question_id']]))),202
 
+    @app.post('/api/practice/<int:pid>/recheck-writing-result')
+    @serialized
+    def recheck_writing_result(pid):
+        value=payload(('attempt_id','expected_input_hash','revision'))
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE');p=owned(conn,pid);idle(conn,p)
+            q=dict(row(conn,'questions',p['question_id']))
+            if q['scoring_mode']=='translation' or q['kind'] not in ('essay','summary'):abort(409,description='本地作文复核不适用于本题型')
+            review=dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id'])).fetchone())
+            a=conn.execute('SELECT * FROM scoring_attempts WHERE owner_teacher_id=? AND submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',(g.teacher_id,p['submission_id'],p['question_id'])).fetchone()
+            if not a or a['id']!=value.get('attempt_id') or a['native_engine']!='writing' or a['state']!='failed' or a['error_code']!='invalid_model_response':abort(409,description='没有可本地复核的当前作文回执')
+            if review['confirmed'] or type(value.get('revision')) is not int or value['revision']!=p['revision']:abort(409,description='教师成绩或试批版本已改变，未作任何修改')
+            if value.get('expected_input_hash')!=a['input_hash'] or app.extensions['scoring_current_hash'](conn,q,review)!=a['input_hash']:abort(409,description='评分输入已变化，不能把旧回复用于当前答案')
+            receipt=conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(a['id'],)).fetchone()
+            if not receipt or receipt['error_code'] or not receipt['raw_response']:abort(409,description='没有完整的已保存模型回复；不会重新请求')
+            prior=conn.execute("SELECT id FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.receipt_recheck.receipt_id')=?",(p['submission_id'],p['question_id'],receipt['id'])).fetchone()
+            if not prior:
+                context=json.loads(a['input_snapshot'])
+                if fingerprint(context)!=a['input_hash'] or context['question_type']!=q['kind']:abort(409,description='历史输入快照无法核验')
+                frozen=dict(context['question'],writing_config=context['writing_config'],scoring_standard=dict(definition=context['scoring_standard']))
+                try:result=writing_grading.score_v2_response(receipt['raw_response'],frozen,context['student_answer'],reanchor_unique=True)
+                except (ValueError,TypeError,KeyError):abort(409,description='原回复仍未通过完整证据及评分校验，未出分、未重复调用模型')
+                audit=dict(method='literal-unique-offset-v1',attempt_id=a['id'],receipt_id=receipt['id'],original_native_event_id=a['native_id'],original_state=a['state'])
+                result['receipt_recheck']=audit
+                if result.get('score') is None:result['review_reason']='已从原回复恢复分项评价和原文批注；模型仍明确标注不确定，暂不生成可采纳总分，请教师复核。'
+                event=dict(action='writing_ai_result',request_id=a['id'],input_hash=a['input_hash'],model=context['model_identifier'],
+                    prompt_version=context['prompt_version'],result=result,error=None,scoring_context=context,score_attempt_id=a['id'],
+                    scoring_contract=dict(schema_version='score-v2-1',execution_state='succeeded'),usage=json.loads(receipt['usage_json']),receipt_recheck=audit)
+                conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',(p['submission_id'],p['question_id'],stamp(),json.dumps(event,ensure_ascii=False,allow_nan=False)))
+                # The failed paid attempt and receipt are immutable; append only a derived local result.
+        return jsonify(dto(pid))
+
     @app.post('/api/practice/<int:pid>/image')
     @serialized
     def practice_image(pid):

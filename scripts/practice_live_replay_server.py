@@ -5,9 +5,12 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from scripts import practice_server as preview
 from scripts.check_score_master import mock_body
 
-SECOND='--second-round' in sys.argv
-if SECOND:sys.argv.remove('--second-round')
+WRITING='--writing-recheck' in sys.argv
+if WRITING:sys.argv.remove('--writing-recheck')
+SECOND=WRITING or '--second-round' in sys.argv
+if '--second-round' in sys.argv:sys.argv.remove('--second-round')
 CASES=json.loads((ROOT/('tests/fixtures/practice_live_retest_20261204.json' if SECOND else 'tests/fixtures/practice_live_regressions_20261204.json')).read_text(encoding='utf-8'))['cases']
+WRITING_CASE=json.loads((ROOT/'tests/fixtures/practice_writing_live_receipt_20261204.json').read_text(encoding='utf-8')) if WRITING else None
 original=preview.prompt_mock_open
 def replay(request,**kwargs):
     from practice_prompt import WRITING_VERSION
@@ -20,6 +23,8 @@ def replay(request,**kwargs):
         return original(request,**kwargs)
     if '数据：' in text:
         data=json.loads(text.split('数据：',1)[1])
+        if WRITING and data.get('student_answer')==WRITING_CASE['student_answer']:
+            return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=WRITING_CASE['raw_response']))])).encode())
         for c in CASES:
             if data.get('student_answer')!=c['student_answer']:continue
             if c['kind']=='translation':
@@ -36,6 +41,6 @@ def replay(request,**kwargs):
 if __name__=='__main__':
     if '--live' in sys.argv:raise SystemExit('Live model calls are forbidden in this rehearsal')
     if '--port' not in sys.argv:sys.argv+=['--port','5050']
-    preview.BASE=(ROOT/('outputs/practice-workspace-20261203/live-fix-replay2' if SECOND else 'outputs/practice-workspace-20261203/live-fix-replay')).resolve()
+    preview.BASE=(ROOT/('outputs/practice-workspace-20261203/writing-recheck-replay' if WRITING else 'outputs/practice-workspace-20261203/live-fix-replay2' if SECOND else 'outputs/practice-workspace-20261203/live-fix-replay')).resolve()
     preview.prompt_mock_open=replay
     preview.main()
