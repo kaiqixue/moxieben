@@ -49,6 +49,10 @@ def answer_records(text,kind):
 
 def row_issues(row):
     q=row['question'];kind=q['kind'];issues=[]
+    if kind=='essay' and not q['source_passage'].strip() and not q['key_points'] and q['requirements'].strip():
+        from essay_trial import task_points
+        try:q['key_points']=task_points(q['requirements'])
+        except ValueError as error:issues.append(str(error))
     try:
         if not 0<points_to_cents(q['points'])<=100000:raise ValueError()
     except (ValueError,TypeError):issues.append('满分须为最多两位小数的有效分值')
@@ -288,7 +292,7 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
                 legacy_quick=bool(standard and standard['definition'].get('source_metadata',{}).get('source_version')=='practice-translation-quick-v1')
                 if p['projection'].get('review_status')=='confirmed' or p['native'].get('status')=='confirmed':
                     u.update(outcome='confirmed',message='教师成绩已确认，本轮不改写、不调用模型')
-                elif not standard or legacy_quick:
+                elif (not standard or legacy_quick) and not (u['question']['kind']=='essay' and not u['question'].get('source_passage')):
                     request=p['standard_request']
                     if not request:
                         wait(post(root+'/standard-requests',dict(request_key='batch-standard-'+str(p['id']),revision=p['revision']))['job'],'standard');return

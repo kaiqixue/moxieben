@@ -1,0 +1,60 @@
+"""Loopback-only acceptance preview: synthetic accounts, controlled receipts, zero provider network."""
+import argparse,io,json,os,re,sys,threading
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
+from test_mox_accept_wt import receipt,translation_receipt
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);a=p.parse_args()
+    if a.port in (5000,5045,5088) or not 1024<a.port<65536:raise ValueError('Use an independent preview port')
+    data=Path(a.data).resolve();data.mkdir(parents=True,exist_ok=True)
+    marker=data/'synthetic-only.json'
+    if any(data.iterdir()) and not marker.exists():raise ValueError('Refusing unmarked directory')
+    marker.write_text('{"purpose":"Mox-Accept-WT-01 synthetic only"}',encoding='utf-8')
+    os.environ['MOXIEBEN_TENANT_DIR']=str(data)
+    def guard(event,args):
+        if event=='sqlite3.connect' and str(args[0])!=':memory:':
+            value=str(args[0]);target=Path(url2pathname(urlsplit(value).path)) if value.startswith('file:') else Path(value)
+            if not target.resolve().is_relative_to(data):raise PermissionError('Synthetic database only')
+        if event=='socket.connect' and args[1][0] not in ('127.0.0.1','::1'):raise PermissionError('External network disabled')
+    sys.addaudithook(guard)
+    from app import create_app
+    from flask import jsonify,request
+    import settings
+    app=create_app(dict(TESTING=True,DATA_DIR=str(data),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='mox_accept_wt',GRADING_JOBS_AUTOSTART=True))
+    stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto');lock=threading.Lock()
+    @app.get('/_qa/stats')
+    def status():return jsonify(stats)
+    @app.post('/_qa/mode')
+    def mode():stats['mode']=request.json['mode'];return jsonify(stats)
+    app.extensions['practice_endpoints']=set(app.extensions['practice_endpoints'])|{'status','mode'}
+    def provider(req,**kwargs):
+        prompt=json.loads(req.data)['messages'][0]['content'][0]['text']
+        with lock:
+            stats['model_requests']+=1;mode=stats['mode']
+        if prompt.startswith('按固定课堂档位评价应用文。'):
+            stats['writing']+=1;d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer']
+            raw=receipt(text,'I liked it because' not in text,'We was happy.' in text,mode=='duplicate')
+            if mode=='bad_comment':raw['comments']=[dict(quote='invented correction location',explanation='bad location',suggestion='hidden')]
+            if mode=='invalid_score':raw['components']['language']['band_id']=100000
+            if mode=='unknown':raw.update(components=None,review_reason='合成：真正无法判断')
+            if mode=='timeout':raise TimeoutError('synthetic timeout')
+            for key,item in raw['components'].items() if raw['components'] else []:
+                item['reason']={'content':'遗漏喜欢原因，按本题部分任务档给6分。' if 'I liked it because' not in text else '任务完整，活动和喜欢原因均有支持。','language':'We was happy. 主谓不一致，独立语言问题给8分。' if 'We was happy.' in text else '语言清楚准确，不因缺少内容再次扣分。','organization':'邮件组织连贯，文体得当。'}[key]
+            if 'We was happy.' in text:raw['comments']=[dict(quote='We was happy.',explanation='We后的过去时be动词应为were。',suggestion='We were happy.')]
+        elif prompt.startswith('你是高中英语教师的评分助手。'):
+            stats['translation']+=1
+            data=json.loads(prompt.split('\n数据：',1)[1])
+            raw=translation_receipt(data['student_answer'])
+        else:
+            stats['rules']+=1;raise AssertionError('Unexpected rule preparation/provider request')
+        return io.BytesIO(json.dumps(dict(model='controlled-mock',choices=[dict(message=dict(content=json.dumps(raw,ensure_ascii=False)),finish_reason='stop')],usage=dict(prompt_tokens=0,completion_tokens=0,total_tokens=0))).encode())
+    with app.test_client() as c:
+        html=c.get('/teacher/register').text;csrf=re.search('name="csrf_token" value="([^"]+)"',html)[1]
+        c.post('/teacher/register',data=dict(csrf_token=csrf,name='Synthetic teacher',email='accept@example.test',password='Synthetic123',confirm_password='Synthetic123'))
+    with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,base_url='https://mock.invalid/v1',model='controlled-mock',api_key='mock-only')),patch('settings._open',side_effect=provider):
+        app.run(host='127.0.0.1',port=a.port,debug=False,use_reloader=False,threaded=True)
+if __name__=='__main__':main()

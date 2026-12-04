@@ -364,23 +364,29 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
     def ensure_quick_standard(pid):
         with db() as conn:
             p=owned(conn,pid);q=dict(row(conn,'questions',p['question_id']))
-            if q['scoring_mode']!='translation' or row_review(conn,p)['confirmed']:return
+            ordinary=q['kind']=='essay' and not __import__('writing_grading').config(q['writing_config'],'essay')['source_passage']
+            if q['scoring_mode']!='translation' and not ordinary or row_review(conn,p)['confirmed']:return
             if q['scoring_standard_id']:
                 standard=standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],g.teacher_id)
-                if (standard['status']!='published' or not standard['reviewed_by'] or standard['question_type']!='translation'
+                if (standard['status']!='published' or not standard['reviewed_by'] or standard['question_type']!=('essay' if ordinary else 'translation')
                     or standard['total_score_cents']!=translation.points_to_cents(q['points'])
-                    or standard['definition']['policy']['source_text']!=q['source_text']):
+                    or not ordinary and standard['definition']['policy']['source_text']!=q['source_text']):
                     abort(409,description='已有标准与本题不一致，请在高级细则中核对，不会静默替换')
                 return
             idle(conn,p);review=row_review(conn,p)
             if not review['teacher_edited'] or not review['transcript'].strip():abort(409,description='请先核对保存学生答案')
             text=prompt_settings(conn,p)['teacher_prompt']
             check_prompt(text,q);check_prompt(q['translation_requirements'],q)
-            try:definition=quick_definition(q,text)
+            try:
+                if ordinary:
+                    import essay_trial
+                    definition=essay_trial.definition(q,text)
+                else:definition=quick_definition(q,text)
             except (ValueError,TypeError,KeyError) as error:abort(409,description=str(error))
-        result=call('/api/practice/'+str(pid)+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,
-            review_note='快捷试批程序规则 '+QUICK_VERSION+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。'))
-        with db() as conn:event(conn,p,'practice_quick_standard',dict(rule_version=QUICK_VERSION,
+        version=essay_trial.VERSION if ordinary else QUICK_VERSION
+        note=('固定档位应用文课堂规则 '+version+'；教师点击评分授权自动使用，未人工逐项审核，仅生成建议，非官方标准。' if ordinary else '快捷试批程序规则 '+version+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。')
+        result=call('/api/practice/'+str(pid)+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,review_note=note))
+        with db() as conn:event(conn,p,'practice_quick_standard',dict(rule_version=version,
             standard_id=result['binding']['standard']['scoring_standard_id'],actor_id=g.teacher_id))
 
     app.extensions.update(practice_standard_job_step=step,practice_prompt_settings=prompt_settings,practice_standard_request=view,practice_prompt_reuse=reuse,practice_ensure_quick_standard=ensure_quick_standard)

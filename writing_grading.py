@@ -231,6 +231,8 @@ def response_schema_v2(question,definition):
 
 
 def prompt_v2(question,definition,transcript,slot_answers=None):
+    import essay_trial
+    if essay_trial.matches(definition):return essay_trial.prompt(question,definition,transcript)
     payload=dict(question_type=question['kind'],question=question.get('context',''),
         configuration=config(question.get('writing_config'),question['kind']),
         reading_material=config(question.get('writing_config'),question['kind'])['source_passage'],
@@ -352,6 +354,8 @@ def score_v2_response(value,question,transcript,slot_answers=None,*,reanchor_uni
     from scoring_standards import integer
     from scoring_contract import points_to_cents
     from copy import deepcopy
+    import essay_trial
+    if essay_trial.matches(question['scoring_standard']['definition']):return essay_trial.score(value,question,transcript)
     value=deepcopy(parse_json(value))
     if question['kind']=='summary_cloze':
         return _cloze_v2(value,question,slot_answers)

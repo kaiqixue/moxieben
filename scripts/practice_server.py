@@ -22,6 +22,12 @@ def prompt_mock_open(request,**kwargs):
     from practice_prompt import VERSION,WRITING_VERSION
     from scripts.check_score_master import mock_open
     prompt=json.loads(request.data)['messages'][0]['content'][0]['text']
+    if prompt.startswith('按固定课堂档位评价应用文。'):
+        data=json.loads(prompt.split('数据：',1)[1]);text=data['student_answer']
+        value=dict(components={k:dict(band_id='complete',reason='合成流程控制：该项完整，不代表模型质量。',evidence=[text],deductions=[]) for k in ('content','language','organization')},
+            coverage=[dict(requirement_id=p['requirement_id'],verdict='met',evidence=text) for p in data['key_points']],
+            feedback='合成课堂档位流程控制。',priority_action='保留活动细节并核对交际目的。',comments=[],review_reason='')
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
     if prompt.startswith('为高中英语课堂试批准备评分标准，版本：'+WRITING_VERSION):
         import re
         data=json.loads(prompt.split('题目数据：',1)[1]);definition=data['draft'];q=data['question']

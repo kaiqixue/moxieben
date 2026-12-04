@@ -183,6 +183,9 @@ def register(app,db,row,stamp,uploads,decode_photo):
             if not isinstance(points,list) or len(points)>40 or any(not isinstance(t,str) or not t.strip() or len(t)>500 for t in points):raise ValueError('内容要点无效')
             if kind=='translation' and (not texts['source_text'].strip() or not texts['reference'].strip()):raise ValueError('翻译须有中文原题和参考译文')
             if kind=='summary' and not texts['source_passage'].strip():raise ValueError('概要写作须有原文材料')
+            if kind=='essay' and not texts['source_passage'].strip() and not points:
+                from essay_trial import task_points
+                points=task_points(texts['requirements'])
             if kind in ('summary','essay') and not points:raise ValueError('请先填写本题内容要点')
             if kind=='essay' and not texts['requirements'].strip():raise ValueError('应用文写作须有题目要求')
             config=writing_grading.config(dict(profile='custom',source_passage=texts['source_passage'],requirements=texts['requirements'],key_points=[dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(points)]),kind) if kind!='translation' else {}
@@ -293,7 +296,8 @@ def register(app,db,row,stamp,uploads,decode_photo):
         with db() as conn:
             p=owned(conn,pid)
             if p['ocr_state']=='requesting':abort(409,description='请等识别完成，核对学生作答后再评分')
-        if standard_mode=='quick':app.extensions['practice_ensure_quick_standard'](pid)
+        with db() as conn:q=dict(row(conn,'questions',p['question_id']));cfg=writing_grading.config(q['writing_config'],q['kind']) if q['kind']=='essay' else {}
+        if standard_mode=='quick' or q['kind']=='essay' and not cfg.get('source_passage'):app.extensions['practice_ensure_quick_standard'](pid)
         return jsonify(call(f"/api/submissions/{p['submission_id']}/scoring-jobs",dict(value,question_ids=[p['question_id']]))),202
 
     @app.post('/api/practice/<int:pid>/recheck-translation-result')

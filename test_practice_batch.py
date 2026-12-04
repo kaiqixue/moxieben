@@ -75,7 +75,7 @@ class BatchWorkflowTests(unittest.TestCase):
             r=self.post(url+'/grade',dict(revision=d['revision'],request_key='writing-run',row_ids=[d['rows'][0]['row_id']]))
             self.assertEqual(r.status_code,202,r.json);self.app.extensions['grading_jobs'].drain()
             d=self.a.get(url).json;self.assertEqual(d['job']['state'],'done')
-            self.assertIsNotNone(d['results'][0]['projection']['suggested_score_cents']);self.assertEqual(model.call_count,2)
+            self.assertIsNotNone(d['results'][0]['projection']['suggested_score_cents']);self.assertEqual(model.call_count,1)
     def test_failed_and_unknown_units_are_not_resent_on_resume(self):
         url,d=self.draft()
         with patch('settings._open',side_effect=TimeoutError('synthetic')) as model:
@@ -119,7 +119,7 @@ class BatchWorkflowTests(unittest.TestCase):
         self.post(url+'/grade',dict(revision=d['revision'],request_key='restart-writing',row_ids=[d['rows'][0]['row_id']]))
         self.app.extensions['grading_jobs'].run_next()
         restored=create_app(dict(TESTING=True,DATA_DIR=self.tmp.name,TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,GRADING_JOBS_AUTOSTART=False))
-        with patch('settings._open',side_effect=prompt_mock_open) as model:restored.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,2)
+        with patch('settings._open',side_effect=prompt_mock_open) as model:restored.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,1)
         p=self.a.get(url).json;self.assertEqual(p['results'][0]['practice_id'],detail.json['practice_id']);self.assertEqual(p['job']['state'],'done')
     def test_resuming_waiting_parent_does_not_skip_unfinished_child(self):
         url,d=self.draft();r=self.post(url+'/grade',dict(revision=d['revision'],request_key='early-resume',row_ids=[d['rows'][0]['row_id']]))
