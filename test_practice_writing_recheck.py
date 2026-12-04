@@ -11,6 +11,13 @@ CASE=json.loads((Path(__file__).parent/'tests/fixtures/practice_writing_live_rec
 def question():return dict(CASE['question'],scoring_standard=dict(definition=CASE['standard']))
 
 class WritingQuoteRecheckTests(unittest.TestCase):
+    def test_single_live_acceptance_receipt_with_numeric_and_null_coordinates(self):
+        c=json.loads((Path(__file__).parent/'tests/fixtures/practice_writing_live_acceptance_20261204.json').read_text(encoding='utf-8'))
+        q=dict(c['question'],scoring_standard=dict(definition=c['standard']))
+        got=grading.score_v2_response(c['raw_response'],q,c['student_answer'],reanchor_unique=True)
+        self.assertEqual(got['score'],18.6);self.assertTrue(got['can_adopt'])
+        self.assertEqual(len(got['evidence_anchor_corrections']),6)
+        self.assertEqual(hashlib.sha256(c['raw_response'].encode()).hexdigest(),c['raw_sha256'])
     def test_actual_receipt_stays_strict_by_default_and_rechecks_14_offsets(self):
         with self.assertRaises(ValueError):grading.score_v2_response(CASE['raw_response'],question(),CASE['student_answer'])
         r=grading.score_v2_response(CASE['raw_response'],question(),CASE['student_answer'],reanchor_unique=True)
@@ -35,6 +42,12 @@ class WritingQuoteRecheckTests(unittest.TestCase):
         e=grading._evidence_v2(dict(quote='😀 café',start=0,end=6),'A 😀 café B','unicode',corrections=changes)
         self.assertEqual((e['start'],e['end']),(2,8));self.assertEqual(len(changes),1)
         with self.assertRaises(ValueError):grading._evidence_v2(dict(quote='cafe',start=0,end=4),'café','no-fuzzy',corrections=[])
+    def test_protocol_null_coordinates_keep_existing_unique_quote_validation(self):
+        changes=[]
+        got=grading._evidence_v2(dict(quote='We was',start=None,end=None),'A We was B','valid-null',corrections=changes)
+        self.assertEqual((got['start'],got['end']),(2,8));self.assertEqual(changes,[])
+        for evidence,text in ((dict(quote='the',start=None,end=None),'the and the'),(dict(quote='missing',start=None,end=None),'actual'),(dict(quote='actual',start=None,end=6),'actual')):
+            with self.assertRaises(ValueError):grading._evidence_v2(evidence,text,'invalid-null',corrections=[])
     def test_errors_and_both_observation_paths_remain_strict_and_clean_mock_can_score(self):
         raw=json.loads(CASE['raw_response']);raw.update(uncertainty=[],needs_teacher_review=False)
         self.assertEqual(grading.score_v2_response(raw,question(),CASE['student_answer'],reanchor_unique=True)['score'],19.5)

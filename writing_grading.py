@@ -274,7 +274,7 @@ def _evidence_v2(evidence,text,identity,source_type='student_answer',snapshot_re
     if not isinstance(evidence,dict) or set(evidence)!={'quote','start','end'}:
         raise ValueError('原文证据格式无效')
     item=dict(evidence_id=identity,source_type=source_type,snapshot_ref=snapshot_ref,**evidence)
-    if corrections is not None:
+    if corrections is not None and (item['start'] is not None or item['end'] is not None):
         a,b,quote=item['start'],item['end'],item['quote']
         if not isinstance(quote,str) or not quote or type(a) is not int or type(b) is not int or a<0 or b<a:
             raise ValueError('本地复核须有非空逐字引文及合法整数坐标')
