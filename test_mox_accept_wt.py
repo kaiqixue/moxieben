@@ -31,11 +31,38 @@ def receipt(text,missing=False,grammar=False,duplicate=False):
     result=dict(components={},coverage=[dict(requirement_id='p1',verdict='met',evidence='I joined our school fair.'),dict(requirement_id='p2',verdict='missing' if missing else 'met',evidence='' if missing else 'I liked it because we helped others.')],feedback='活动可辨，请结合任务补足表达。',priority_action='补充喜欢活动的具体原因。' if missing else '保留明确的原因与活动细节。',comments=[],review_reason='')
     for d in essay.DIMENSIONS:result['components'][d]=dict(band_id='complete',reason='任务完成／语言与文体独立评价。',evidence=[text],deductions=[])
     if missing:result['components']['content'].update(band_id='partial',deductions=[dict(root_cause_id='missing_reason',kind='task_omission',requirement_id='p2',quote='')])
-    if grammar:result['components']['language'].update(band_id='strong',deductions=[dict(root_cause_id='agreement',kind='grammar',requirement_id=None,quote='We was happy.')])
+    if grammar:result['components']['language'].update(band_id='strong',deductions=[dict(root_cause_id='agreement',kind='grammar',requirement_id=None,quote='We was happy.',error_category='subject_verb_agreement',correction='We were happy.')])
     if duplicate:result['components']['language'].update(band_id='strong',deductions=[dict(root_cause_id='different_id_same_omission',kind='task_omission',requirement_id='p2',quote='')])
     return result
 
 class EssayContractTests(unittest.TestCase):
+    def test_optional_comment_container_is_non_scoring(self):
+        for value in ({},None,'absent'):
+            raw=receipt(FULL)
+            if value=='absent':raw.pop('comments')
+            else:raw['comments']=value
+            with self.subTest(value=value):
+                got=essay.score(raw,question(),FULL)
+                self.assertEqual(got['score'],25);self.assertEqual(got['errors'],[]);self.assertTrue(got['annotation_warnings'])
+                self.assertEqual(raw.get('comments'),None if value=='absent' else value)
+        for required in ('components','coverage','feedback','priority_action','review_reason'):
+            raw=receipt(FULL);raw.pop(required)
+            with self.assertRaises(ValueError):essay.score(raw,question(),FULL)
+    def test_omission_disguised_as_grammar_requires_real_local_correction(self):
+        raw=receipt(MISSING,missing=True)
+        lang=raw['components']['language'];lang.update(band_id='strong',reason='没写喜欢活动的原因，不应扣语法分。',deductions=[dict(root_cause_id='different_missing_reason',kind='grammar',requirement_id=None,quote='I joined our school fair.')])
+        with self.assertRaisesRegex(ValueError,'语言扣分'):essay.score(raw,question(),MISSING)
+        # New-shape controls cannot pass merely by adding the new fields.
+        claim=lang['deductions'][0];claim.update(error_category='subject_verb_agreement',correction='I joined our school fair.')
+        with self.assertRaisesRegex(ValueError,'局部更正'):essay.score(raw,question(),MISSING)
+        claim['correction']='I joined our school fair because I liked helping others.'
+        with self.assertRaisesRegex(ValueError,'局部更正'):essay.score(raw,question(),MISSING)
+        valid=essay.score(receipt(BAD,missing=True,grammar=True),question(),BAD)
+        self.assertEqual(valid['score'],19)
+        edit=valid['component_reviews']['language']['local_corrections'][0]
+        self.assertEqual(BAD[edit['start']:edit['end']],'was');self.assertEqual(edit['replacement'],'were')
+        raw=receipt(FULL);raw['components']['content']['evidence']=['invented']
+        with self.assertRaises(ValueError):essay.score(raw,question(),FULL)
     def test_teacher_budget_and_conflict_and_translation_controls(self):
         q=question();self.assertEqual(essay.definition(q,'内容12分，语言8分，组织5分')['dimensions'],dict(content=1200,language=800,organization=500))
         with self.assertRaises(ValueError):essay.definition(q,'内容12分')

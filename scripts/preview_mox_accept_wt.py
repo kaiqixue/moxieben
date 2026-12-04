@@ -39,11 +39,19 @@ def main():
             stats['writing']+=1;d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer']
             raw=receipt(text,'I liked it because' not in text,'We was happy.' in text,mode=='duplicate')
             if mode=='bad_comment':raw['comments']=[dict(quote='invented correction location',explanation='bad location',suggestion='hidden')]
+            if mode=='comments_object':raw['comments']={}
+            if mode=='comments_null':raw['comments']=None
+            if mode=='comments_absent':raw.pop('comments')
+            if mode.startswith('fake_grammar'):
+                claim=dict(root_cause_id='different_missing_reason',kind='grammar',requirement_id=None,quote='I joined our school fair.')
+                if mode!='fake_grammar':claim.update(error_category='subject_verb_agreement',correction=claim['quote'] if mode=='fake_grammar_unchanged' else 'I joined our school fair because I liked helping others.')
+                raw['components']['language'].update(band_id='strong',deductions=[claim])
             if mode=='invalid_score':raw['components']['language']['band_id']=100000
             if mode=='unknown':raw.update(components=None,review_reason='合成：真正无法判断')
             if mode=='timeout':raise TimeoutError('synthetic timeout')
             for key,item in raw['components'].items() if raw['components'] else []:
                 item['reason']={'content':'遗漏喜欢原因，按本题部分任务档给6分。' if 'I liked it because' not in text else '任务完整，活动和喜欢原因均有支持。','language':'We was happy. 主谓不一致，独立语言问题给8分。' if 'We was happy.' in text else '语言清楚准确，不因缺少内容再次扣分。','organization':'邮件组织连贯，文体得当。'}[key]
+            if mode.startswith('fake_grammar'):raw['components']['language']['reason']='没写喜欢活动的原因，不应扣语法分。'
             if 'We was happy.' in text:raw['comments']=[dict(quote='We was happy.',explanation='We后的过去时be动词应为were。',suggestion='We were happy.')]
         elif prompt.startswith('你是高中英语教师的评分助手。'):
             stats['translation']+=1

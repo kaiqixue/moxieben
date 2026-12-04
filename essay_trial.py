@@ -1,8 +1,13 @@
 """Fixed classroom essay anchors; one existing model call, no provider or DB code."""
 import json,re
 from copy import deepcopy
+from difflib import SequenceMatcher
 from scoring_contract import points_to_cents,anchor_quote
 VERSION='practice-essay-anchored-v3'
+PROTOCOL_VERSION='essay-language-evidence-1'
+LANGUAGE_CATEGORIES={'grammar':('subject_verb_agreement','verb_form','tense','article','number','pronoun','preposition','sentence_structure'),
+ 'wording':('spelling','word_choice','collocation')}
+FUNCTION_WORDS=frozenset('a an the am is are was were be been being do does did has have had to of in on at for with by'.split())
 DIMENSIONS=('content','language','organization')
 DESCRIPTIONS={
  'content':['没有可评价的任务内容','内容明显不足或主要任务未完成','主要内容可识别，但有必要任务遗漏或发展不足','任务基本完成，细节或发展略有不足','任务完整、相关，内容具体并支持交际目的'],
@@ -28,7 +33,7 @@ def definition(q,instructions=''):
         if values:budgets[key]=values.pop()
     if budgets and (set(budgets)!=set(DIMENSIONS) or sum(budgets.values())!=total):raise ValueError('请明确全部三个维度，且合计等于题目满分')
     if budgets:d['dimensions']=budgets
-    d['standard_type']='teacher_custom';d['source_metadata']=dict(source_version=VERSION,scope='固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核')
+    d['standard_type']='teacher_custom';d['source_metadata']=dict(source_version=VERSION,scope='固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核；证据协议：'+PROTOCOL_VERSION)
     d['policy']['requirements']=q.get('context','')+'\n'+instructions
     d['policy']['special_cases']=['遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。']
     d['score_bands']={}
@@ -45,9 +50,12 @@ def prompt(q,d,text):
       'components按content/language/organization逐项返回{band_id,reason,evidence:[逐字且唯一的学生引文],deductions:[]}。'
       'band_id只能选提供的档位ID，程序取该档位固定分值，不在区间随意打分。低于complete必须有扣分依据。'
       'deductions每项为{root_cause_id,kind,requirement_id,quote}。内容遗漏kind=task_omission，requirement_id为题目要点ID，quote可空；'
-      '语言只接受grammar或wording，组织只接受structure或register，二者requirement_id必须null且quote须为真实、唯一学生原句；遗漏不能伪装成语言错误。'
+      '语言只接受grammar或wording，还必须在该扣分项增加error_category及correction（局部更正后的引文）。'
+      '语言类别：'+json.dumps(LANGUAGE_CATEGORIES)+'。局部更正须确实改变原文，只有一处连续修改、两侧各最多2个词或标点；不能补写缺失的任务内容。'
+      '纯插入或删除只接受这些局部虚词：'+', '.join(sorted(FUNCTION_WORDS))+'。不可新增原因等实质信息；多处错误分成不同根因；无法提供局部依据时保留review_reason而非凭感觉扣分。'
+      '组织只接受structure或register。语言与组织requirement_id必须null且quote须为真实、唯一学生原句；遗漏不能伪装成语言错误。协议版本：'+PROTOCOL_VERSION+'。'
       '同一根因跨维度禁止重复扣分。coverage逐项返回{requirement_id,verdict:met/partial/missing/unknown,evidence:学生引文或空串}。'
-      '其余字段feedback中文总评、priority_action一条具体优先修改建议、comments:[{quote,explanation,suggestion}]（可空），review_reason字符串。'
+      '其余字段feedback中文总评、priority_action一条具体优先修改建议、comments:[{quote,explanation,suggestion}]（可空或省略的展示批注），review_reason字符串。'
       '真正无法判断时components=null、说明review_reason，不能用0代替。普通错误仍正常选择档位。'
       '完整任务且表达准确允许题目满分和comments=[]，不编造错误。未要求参考范文，不按模板逐字匹配。'
       '数据：'+json.dumps(dict(question=q.get('context',''),requirements=d['policy']['requirements'],key_points=points,standard=d,student_answer=text),ensure_ascii=False))
@@ -56,8 +64,8 @@ def score(value,q,text):
     import writing_grading
     if not text.strip() or not q.get('context','').strip():raise ValueError('缺少题目或作答')
     v=deepcopy(writing_grading.parse_json(value));d=q['scoring_standard']['definition']
-    fields={'components','coverage','feedback','priority_action','comments','review_reason'}
-    if set(v)!=fields:raise ValueError('作文档位回复字段不完整')
+    fields={'components','coverage','feedback','priority_action','review_reason'}
+    if not isinstance(v,dict) or set(v)-{'comments'}!=fields:raise ValueError('作文档位回复字段不完整')
     if any(not isinstance(v[k],str) for k in ('feedback','priority_action','review_reason')) or not v['feedback'].strip() or not v['priority_action'].strip():raise ValueError('须有总评和具体优先建议')
     points=writing_grading.config(q.get('writing_config'),'essay')['key_points'];ids={p['requirement_id'] for p in points};coverage={}
     if not isinstance(v['coverage'],list):raise ValueError('要点判断无效')
@@ -73,6 +81,7 @@ def score(value,q,text):
     if v['components'] is not None:
         if not isinstance(v['components'],dict) or set(v['components'])!=set(DIMENSIONS):raise ValueError('维度缺失')
         for dim,item in v['components'].items():
+            local_corrections=[]
             if not isinstance(item,dict) or set(item)!={'band_id','reason','evidence','deductions'} or not isinstance(item['reason'],str) or not item['reason'].strip() or not isinstance(item['band_id'],str):raise ValueError('分项须有档位与理由')
             bands={b['id']:b for b in d['score_bands'][dim]}
             if item['band_id'] not in bands:raise ValueError('非法档位／分数')
@@ -81,7 +90,10 @@ def score(value,q,text):
             evidence[dim]=[locate(s,dim+':'+str(i)) for i,s in enumerate(item['evidence'])]
             if not isinstance(item['deductions'],list) or item['band_id']!='complete' and not item['deductions']:raise ValueError('扣分缺少独立依据')
             for claim in item['deductions']:
-                if not isinstance(claim,dict) or set(claim)!={'root_cause_id','kind','requirement_id','quote'}:raise ValueError('扣分依据字段无效')
+                if not isinstance(claim,dict):raise ValueError('扣分依据字段无效')
+                expected={'root_cause_id','kind','requirement_id','quote'}
+                if dim=='language' and claim.get('kind') in ('grammar','wording'):expected|={'error_category','correction'}
+                if set(claim)!=expected:raise ValueError('语言扣分缺少具体错误类别或局部更正' if dim=='language' else '扣分依据字段无效')
                 root=claim['root_cause_id'];kind=claim['kind'];rid=claim['requirement_id']
                 if not isinstance(root,str) or not root or root in roots:raise ValueError('同根因重复扣分')
                 roots.add(root)
@@ -90,15 +102,35 @@ def score(value,q,text):
                 else:
                     allowed={'content':('accuracy','development'),'language':('grammar','wording'),'organization':('structure','register')}
                     if kind not in allowed[dim] or rid is not None:raise ValueError('扣分维度或独立依据不一致')
-                    locate(claim['quote'],root)
+                    location=locate(claim['quote'],root)
+                    if dim=='language':
+                        correction=claim['correction'];category=claim['error_category']
+                        if not isinstance(category,str) or category not in LANGUAGE_CATEGORIES[kind]:raise ValueError('语言扣分错误类别无效')
+                        if not isinstance(correction,str) or not correction.strip() or correction==claim['quote']:raise ValueError('语言扣分须有确实改变原句的局部更正')
+                        # ponytail: one small token edit, not a grammar oracle; broader rewrites need review.
+                        tokens=lambda s:list(re.finditer(r"\w+(?:['’]\w+)?|[^\w\s]",s))
+                        before,after=tokens(claim['quote']),tokens(correction)
+                        edits=[op for op in SequenceMatcher(None,[t[0] for t in before],[t[0] for t in after],autojunk=False).get_opcodes() if op[0]!='equal']
+                        if len(edits)!=1:raise ValueError('语言扣分局部更正须只有一处连续修改')
+                        tag,a,b,c,e=edits[0]
+                        if max(b-a,e-c)>2:raise ValueError('语言扣分局部更正不能新增任务内容或重写整句')
+                        changed=[t[0].lower() for t in (after[c:e] if tag=='insert' else before[a:b])]
+                        if tag in ('insert','delete') and any(t not in FUNCTION_WORDS for t in changed):raise ValueError('语言扣分局部更正不可补写或删除实质内容')
+                        evidence[dim].append(location)
+                        start=location['start']+(before[a].start() if a<len(before) else len(claim['quote']))
+                        end=location['start']+before[b-1].end() if b>a else start
+                        replacement=correction[after[c].start():after[e-1].end()] if e>c else ''
+                        local_corrections.append(dict(root_cause_id=root,error_category=category,start=start,end=end,quote=text[start:end],replacement=replacement))
             if dim=='content' and item['band_id']=='complete' and any(p['verdict']!='met' for p in coverage.values()):raise ValueError('内容遗漏与满分冲突')
             if item['band_id']=='complete' and item['deductions']:raise ValueError('满分不能同时声称扣分')
-            reviews[dim]=dict(reason=item['reason'],score_cents=award,band_id=item['band_id'])
+            reviews[dim]=dict(reason=item['reason'],score_cents=award,band_id=item['band_id'],deductions=deepcopy(item['deductions']))
+            if local_corrections:reviews[dim]['local_corrections']=local_corrections
     elif not v['review_reason'].strip():raise ValueError('无法评分须说明原因')
-    errors=[];hidden=[]
-    if not isinstance(v['comments'],list):raise ValueError('批注列表无效')
+    errors=[];hidden=[];warnings=[];comments=v.get('comments')
+    if not isinstance(comments,list):
+        warnings.append('comments_missing' if 'comments' not in v else 'comments_invalid_container');comments=[]
     # Reused 5088 policy: optional comments cannot invalidate independently scored components.
-    for i,c in enumerate(v['comments'][:5]):
+    for i,c in enumerate(comments[:5]):
         try:
             if set(c)!={'quote','explanation','suggestion'} or any(not isinstance(t,str) or not t.strip() for t in c.values()):raise ValueError('批注格式')
             e=locate(c['quote'],'comment:'+str(i));errors.append(dict(c,id=e['evidence_id'],start=e['start'],end=e['end'],type='writing'))
@@ -106,5 +138,5 @@ def score(value,q,text):
     review=bool(v['review_reason'].strip() or any(p['verdict']=='unknown' for p in coverage.values()))
     return dict(score=None if review or not components else sum(r['score_cents'] for r in reviews.values())/100,components=components or None,
         component_reviews=reviews,component_evidence=evidence,coverage=list(coverage.values()),errors=errors,feedback=v['feedback'],next_steps=[v['priority_action']],strengths=[],
-        discarded_annotations=hidden,component_max_scores={k:n/100 for k,n in d['dimensions'].items()},can_adopt=not review and bool(components),needs_teacher_review=review or not components,
+        discarded_annotations=hidden,annotation_warnings=warnings,protocol_version=PROTOCOL_VERSION,component_max_scores={k:n/100 for k,n in d['dimensions'].items()},can_adopt=not review and bool(components),needs_teacher_review=review or not components,
         risk_flags=['model_uncertain'] if review else [],review_reason=v['review_reason'] or None,prompt_version=VERSION)
