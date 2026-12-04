@@ -51,7 +51,7 @@ class PracticeServerTests(unittest.TestCase):
                     self.assertFalse(conn.execute('SELECT 1 FROM settings WHERE value=?', ('other-account-secret',)).fetchone())
                     conn.execute('UPDATE settings SET value=? WHERE key=?', ('edited-synthetic-ocr', f'teacher:{owner}:paddle_token'))
                 cookie = client.get_cookie('moxieben_practice_live')
-                restarted = practice_server.prepare_live_app(source, target, testing=True).test_client()
+                restarted = practice_server.open_existing_live_app(target, testing=True).test_client()
                 restarted.set_cookie(cookie.key, cookie.value)
                 self.assertEqual(restarted.get('/api/practice').status_code, 200)
                 with closing(sqlite3.connect(database)) as conn:
@@ -60,6 +60,19 @@ class PracticeServerTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), before)
             with self.assertRaises(ValueError):
                 practice_server.prepare_live_app(source, root, testing=True)
+
+    def test_live_restart_uses_only_existing_isolated_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);target=root/'outputs/practice-workspace-20261203/live'
+            target.mkdir(parents=True)
+            (target/'local-test-account.json').write_text(json.dumps(dict(purpose='practice-local-test-account',email='test@example.test')))
+            from unittest.mock import Mock
+            app=Mock()
+            with patch.object(practice_server,'ROOT',root),patch.object(practice_server,'open_existing_live_app',return_value=app) as existing,patch.object(practice_server,'prepare_live_app',side_effect=AssertionError('Do not read daily data')),patch('sys.argv',['practice_server.py','--live','--port','5045']):
+                practice_server.main()
+                existing.assert_called_once_with(target)
+                app.run.assert_called_once()
+            with self.assertRaises(ValueError):practice_server.open_existing_live_app(root,testing=True)
 
 
 if __name__ == '__main__':

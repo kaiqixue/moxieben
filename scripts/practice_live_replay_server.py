@@ -5,14 +5,16 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from scripts import practice_server as preview
 from scripts.check_score_master import mock_body
 
-CASES=json.loads((ROOT/'tests/fixtures/practice_live_regressions_20261204.json').read_text(encoding='utf-8'))['cases']
+SECOND='--second-round' in sys.argv
+if SECOND:sys.argv.remove('--second-round')
+CASES=json.loads((ROOT/('tests/fixtures/practice_live_retest_20261204.json' if SECOND else 'tests/fixtures/practice_live_regressions_20261204.json')).read_text(encoding='utf-8'))['cases']
 original=preview.prompt_mock_open
 def replay(request,**kwargs):
     from practice_prompt import WRITING_VERSION
     text=json.loads(request.data)['messages'][0]['content'][0]['text']
     if text.startswith('为高中英语课堂试批准备评分标准，版本：'+WRITING_VERSION):
         data=json.loads(text.split('题目数据：',1)[1])
-        if data['teacher_prompt']=='合成：模拟规则准备冲突':
+        if SECOND or data['teacher_prompt']=='合成：模拟规则准备冲突':
             raw=next(c['raw_response'] for c in CASES if c['kind']=='essay')
             return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=raw))])).encode())
         return original(request,**kwargs)
@@ -34,6 +36,6 @@ def replay(request,**kwargs):
 if __name__=='__main__':
     if '--live' in sys.argv:raise SystemExit('Live model calls are forbidden in this rehearsal')
     if '--port' not in sys.argv:sys.argv+=['--port','5050']
-    preview.BASE=(ROOT/'outputs/practice-workspace-20261203/live-fix-replay').resolve()
+    preview.BASE=(ROOT/('outputs/practice-workspace-20261203/live-fix-replay2' if SECOND else 'outputs/practice-workspace-20261203/live-fix-replay')).resolve()
     preview.prompt_mock_open=replay
     preview.main()

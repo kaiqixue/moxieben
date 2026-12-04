@@ -83,6 +83,23 @@ def prepare_live_app(source, target, *, testing=False):
                          [(f'teacher:{owner[0]}:{name}', value) for name, value in saved])
     return app
 
+def open_existing_live_app(target, *, testing=False):
+    """Restart an already isolated trial without reopening the daily database."""
+    from app import create_app
+    target=Path(target).resolve();marker=target/'local-test-account.json'
+    purpose=dict(purpose='practice-local-test-account',email='test@example.test')
+    database=target/'dictation.sqlite3'
+    if not marker.is_file() or json.loads(marker.read_text(encoding='utf-8'))!=purpose or not database.is_file():
+        raise ValueError('Existing isolated test account and database are required')
+    with closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True)) as conn:
+        if not conn.execute('SELECT 1 FROM users WHERE email=? AND role=? AND disabled_at IS NULL',(purpose['email'],'teacher')).fetchone():
+            raise ValueError('The isolated test account is missing or disabled')
+    return create_app(dict(TESTING=testing,DATA_DIR=str(target),TEACHER_TENANT_MODE=True,
+        SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=False,
+        SESSION_COOKIE_NAME='moxieben_practice_live',TEACHER_REGISTRATION_OPEN=False,
+        GRADING_JOBS_AUTOSTART=not testing))
+
+
 def guard(event,args):
     if event=='sqlite3.connect' and str(args[0])!=':memory:':
         value=str(args[0]);target=Path(url2pathname(urlsplit(value).path)) if value.startswith('file:') else Path(value)
@@ -96,9 +113,13 @@ def main():
     args=parser.parse_args()
     if not 1024<=args.port<=65535 or args.port==5000:parser.error('Use a separate local test port')
     if args.live:
-        daily = Path((ROOT/'local-data-dir.txt').read_text(encoding='utf-8-sig').strip())
-        if not daily.is_absolute():raise ValueError('Expected an absolute daily data directory')
-        app = prepare_live_app(daily/'dictation.sqlite3', ROOT/'outputs/practice-workspace-20261203/live')
+        target=ROOT/'outputs/practice-workspace-20261203/live'
+        if (target/'local-test-account.json').exists():
+            app=open_existing_live_app(target)
+        else:
+            daily = Path((ROOT/'local-data-dir.txt').read_text(encoding='utf-8-sig').strip())
+            if not daily.is_absolute():raise ValueError('Expected an absolute daily data directory')
+            app = prepare_live_app(daily/'dictation.sqlite3', target)
         app.run(host='127.0.0.1',port=args.port,debug=False,use_reloader=False,threaded=True)
         return
     marker=BASE/'synthetic-only.json'
