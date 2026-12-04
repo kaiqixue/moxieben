@@ -13,9 +13,9 @@ const out=path.resolve('outputs/practice-workspace-20261203/question-import-ui')
  await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
  const action=(a)=>page.locator(`[data-practice="${a}"]`),idle=()=>page.waitForFunction(()=>!state.busy);
  try{
-  await page.goto(base+'/teacher/login?next=/practice');
+  await page.goto(base+'/teacher/login?next=/practice%3Fsingle%3D1');
   await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');
-  await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');
+  await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice?single=1');
   await page.locator('#practice-create').waitFor();assert(await page.locator('meta[name=practice-mock]').count());
   assert(await page.locator('#practice-input').textContent().then(s=>s.includes('支持粘贴文字或上传答案图片')));
   for(const width of [390,900,1440]){await page.setViewportSize({width,height:1050});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:path.join(out,'import-start-'+width+'.png'),fullPage:true});}

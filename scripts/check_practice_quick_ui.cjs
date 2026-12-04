@@ -14,7 +14,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/quick-ui');fs.mkdirS
  const record=()=>page.evaluate(()=>api('/api/practice/'+new URLSearchParams(location.search).get('id')));
  const scored=async()=>{await idle();await page.locator('#practice-result > p > strong').filter({hasText:'建议已保存'}).waitFor();await page.waitForFunction(()=>document.querySelector('#practice-result').getAttribute('aria-busy')==='false');};
  try{
-  await page.goto(base+'/teacher/login?next=/practice');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');await page.locator('#practice-create').waitFor();
+  await page.goto(base+'/teacher/login?next=/practice%3Fsingle%3D1');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice?single=1');await page.locator('#practice-create').waitFor();
   assert(await page.locator('meta[name=practice-mock]').count());
   await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();
   await page.locator('[name=teacher_prompt]').fill('接受合理改写，核对主体和否定。');

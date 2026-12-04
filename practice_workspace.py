@@ -399,4 +399,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
 
     import practice_prompt
     practice_prompt.register(app,db,row,stamp,owned=owned,idle=idle,payload=payload,call=call,dto=dto,serialized=serialized)
+    import practice_batch
+    practice_batch.register(app,db,row,stamp,call=call,dto=dto,payload=payload,serialized=serialized)
     app.extensions['practice_endpoints']=set(app.view_functions)-before
+    app.extensions['grading_jobs'].kick()

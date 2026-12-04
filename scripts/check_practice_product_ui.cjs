@@ -14,7 +14,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/product-ui');fs.mkdi
  const action=a=>page.locator(`[data-practice="${a}"]`),idle=()=>page.waitForFunction(()=>!state.busy);
  const record=()=>page.evaluate(()=>api('/api/practice/'+new URLSearchParams(location.search).get('id')));
  try{
-  await page.goto(base+'/teacher/login?next=/practice');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');
+  await page.goto(base+'/teacher/login?next=/practice%3Fsingle%3D1');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice?single=1');
   assert(await page.locator('meta[name=practice-mock]').count());
   for(const kind of ['translation','summary','essay','summary_cloze']){
    if(records.length){await action('new').click();await idle();}
@@ -70,7 +70,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/product-ui');fs.mkdi
   // Same browser storage, different authenticated teacher: templates stay isolated.
   await page.evaluate(async()=>{await fetch('/teacher/logout',{method:'POST',body:new URLSearchParams({csrf_token:document.querySelector('meta[name=csrf-token]').content})});});
   await page.goto(base+'/teacher/register');await page.locator('[name=name]').fill('模板隔离合成教师');await page.locator('[name=email]').fill('template-'+Date.now()+'@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('[name=confirm_password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/');
-  await page.goto(base+'/practice');await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();assert.equal(await page.locator('#practice-template option').count(),1);await action('previous-prompt').click();assert((await page.locator('#practice-message').innerText()).includes('还没有'));
+  await page.goto(base+'/practice?single=1');await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();assert.equal(await page.locator('#practice-template option').count(),1);await action('previous-prompt').click();assert((await page.locator('#practice-message').innerText()).includes('还没有'));
   assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({status:'passed',mode:'Mock',records,counts,errors,checks:['four types one click','automatic trial attribution','manual text auto snapshot','OCR explicit review','template and previous prompt','same kind prompt inheritance','natural language regenerate','no visible codes JSON','history retained','reload no resend','reload during rules and resume without new generation','responsive and reduced motion']},null,2));console.log('PASS: product workbench one-click four types, templates, adjustment, guided states and layouts.');
  }catch(e){await page.screenshot({path:path.join(out,'failure.png'),fullPage:true}).catch(()=>{});fs.writeFileSync(path.join(out,'failure.json'),JSON.stringify({error:e.message,errors,counts,url:page.url()},null,2));throw e;}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

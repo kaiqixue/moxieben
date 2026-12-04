@@ -271,6 +271,9 @@ class GradingJobs:
     def dto(job):
         value = dict(job)
         options=json.loads(value.get('options') or '{}')
+        if value['stage']=='practice_batch':
+            value['total']=len(options['batch_units'])
+            value['completed']=min(max(value['grade_cursor'],0),value['total'])
         if value['stage'] in ('translation','scoring') and ('units' in options or 'scoring_units' in options):
             value['total']=len(options.get('scoring_units',options.get('units',[])))
             value['completed']=min(max(value['grade_cursor'],0),value['total'])
@@ -361,7 +364,9 @@ class GradingJobs:
                         for sid in json.loads(job['grade_ids']):
                             self.row(conn, 'submissions', sid)
                 self.save(job, state='running')
-                if job['stage'] == 'practice_standard':
+                if job['stage'] == 'practice_batch':
+                    self.app.extensions['practice_batch_step'](self,job)
+                elif job['stage'] == 'practice_standard':
                     self.app.extensions['practice_standard_job_step'](self,job)
                 elif job['stage'] == 'scoring':
                     self.app.extensions['scoring_job_step'](self,job)
@@ -385,7 +390,10 @@ class GradingJobs:
                 self.save(job, state='failed', message='后台任务失败，请检查后继续。', errors=job['errors'])
             return True
         finally:
-            self.lock.release()
+            try:
+                if self.app.extensions.get('practice_batch_wake'):
+                    self.app.extensions['practice_batch_wake']()
+            finally:self.lock.release()
 
     def identify(self, job):
         ids = json.loads(job['photo_ids'])

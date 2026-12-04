@@ -25,7 +25,7 @@ const out=path.resolve('outputs/practice-workspace-20261203/live-fix-ui'+(second
  }
  async function ended(){await idle();await page.waitForFunction(()=>document.querySelector('#practice-result').getAttribute('aria-busy')==='false');}
  try{
-  await page.goto(base+'/teacher/login?next=/practice');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');await page.locator('#practice-create').waitFor();assert(await page.locator('meta[name=practice-mock]').count());
+  await page.goto(base+'/teacher/login?next=/practice%3Fsingle%3D1');await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice?single=1');await page.locator('#practice-create').waitFor();assert(await page.locator('meta[name=practice-mock]').count());
   for(const c of cases){
    await create(c);await action('grade').click();await ended();const p=await record();
    records.push({case_id:c.case_id,id:p.id,state:p.projection.execution_state,score:p.projection.suggested_score_cents});

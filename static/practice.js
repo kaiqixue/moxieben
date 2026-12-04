@@ -44,9 +44,11 @@ const Practice=(()=>{
   async function importHistory(){const r=await api('/api/practice/import-images');if(version!==state.routeVersion)return;$('#practice-import-history').innerHTML=r.imports.map(i=>`<p><button class="btn" type="button" data-practice="open-import" data-id="${i.id}">题图 #${i.id} · ${escapeHTML(({succeeded:'已识别',failed:'失败',unknown:'未知',requesting:'处理中'})[i.state]||i.state)}</button></p>`).join('')||'暂无题图记录。';return r.imports;}
   function kindFields(){const form=$('#practice-create');if(!form)return;const kind=form.elements.kind.value;for(const name of ['source_text','source_passage','template','key_points'])form.elements[name].closest('label').hidden=!({source_text:['translation'],source_passage:['summary','summary_cloze'],template:['summary_cloze'],key_points:['summary','essay']}[name].includes(kind));}
   async function render(){
+    if($('meta[name=practice-enabled]')&&!new URLSearchParams(location.search).has('id')&&!new URLSearchParams(location.search).has('single')&&typeof PracticeBatch!=='undefined'){clearTimeout(poll);dirty.clear();current=null;return PracticeBatch.render();}
     clearTimeout(poll);version=state.routeVersion;current=null;createKey=key();reuseKey=key();questionImageKey=key();questionImport=null;importQuestions=[];pendingAnswer='';waiting=false;jobId=null;dirty.clear();
     $('#breadcrumb').textContent='工作台 / 试批工作台';
     $('#main').innerHTML=heading('试批工作台','输入文字或上传图片，一键获得批改建议。试批不计入班级成绩。','<a class="btn" href="/" data-nav>返回工作台</a>');
+    const batchId=Number(new URLSearchParams(location.search).get('batch'));if(batchId)$('#main').insertAdjacentHTML('beforeend',`<p><a class="btn" href="/practice?batch=${batchId}" data-nav>返回整组材料与结果</a></p>`);
     if(!$('meta[name=practice-enabled]')){$('#main').insertAdjacentHTML('beforeend','<p class="notice">当前数据环境尚未启用试批。请使用已验证的隔离试用地址；此页不会自动迁移日常库。</p>');return;}
     if($('meta[name=practice-mock]'))$('#main').insertAdjacentHTML('beforeend','<p class="notice" role="status"><strong>隔离演示 · Mock</strong>：OCR 与模型响应为模拟数据，不产生 API 费用，不代表真实评分效果。</p>');
     else {
@@ -65,7 +67,7 @@ const Practice=(()=>{
     if(rebuild){dirty.clear();reuseKey=key();$('#practice-create').hidden=true;$('#practice-reuse-current').hidden=false;historyReplace(id);input();productInput();await standard();if(pendingAnswer){$('#practice-answer').value=pendingAnswer;pendingAnswer='';dirty.add('practice-input');}}
     if($('#practice-standard-status'))$('#practice-standard-status').textContent=r.binding.standard?'当前 v'+r.binding.standard.version+' · '+r.binding.standard.status:'尚未审核绑定';preparedRules();result();return r;
   }
-  function historyReplace(id){Nav.patchURL(new URLSearchParams({id:String(id)}));}
+  function historyReplace(id){const params=new URLSearchParams({id:String(id)}),batch=new URLSearchParams(location.search).get('batch');if(batch&&/^\d+$/.test(batch))params.set('batch',batch);Nav.patchURL(params);}
   function productInput(){const host=$('#practice-input'),grade=$('[data-practice=grade]',host),save=$('[data-practice=save-text]',host),verify=$('#practice-verified').closest('label');
     host.dataset.ocrReview=String(Boolean(current.image_id&&!current.transcript_verified));verify.id='practice-verify-row';verify.hidden=host.dataset.ocrReview!=='true';
     const supplement=document.createElement('div');supplement.id='practice-supplement';grade.before(supplement);grade.classList.add('practice-grade');grade.textContent='开始评分';
@@ -204,10 +206,10 @@ const Practice=(()=>{
     if(action==='recheck-writing'){if(dirty.size){message('有未保存修改，请先保存；旧回复只能复核原输入。');return;}await busyAction(b,async()=>{const a=current.history[0];current=await api('/api/practice/'+current.id+'/recheck-writing-result',{method:'POST',body:{attempt_id:a.id,expected_input_hash:a.input_hash,revision:current.revision}});result();message('已在本地复核保存；未调用模型，原失败记录保留。');});return;}
     if(action==='previous-prompt'){const value=savedPrompts().previous;if(!value){message('本机还没有该题型的上次要求。');return;}$('#practice-prompt-form').elements.teacher_prompt.value=value;dirty.add('practice-prompt-form');return;}
     if(action==='save-template'){const text=$('#practice-prompt-form').elements.teacher_prompt.value.trim();if(!text){message('请先填写要保存的补充要求。');return;}const name=prompt('为常用模板命名（最多40字）');if(!name?.trim())return;const saved=savedPrompts();saved.templates=saved.templates.filter(t=>t.name!==name.trim()).concat({name:name.trim().slice(0,40),text}).slice(-30);try{storePrompts(saved);$('#practice-template').innerHTML=templateOptions();message('模板已保存到当前浏览器，按教师及题型区分。');}catch(e){message(e.message);}return;}
-    if(action==='same-kind'){if(!current)return;if(dirty.size&&!confirm('有未保存内容，确定开始同类新题吗？'))return;const inherited={kind:taskKind(),text:$('#practice-prompt-form').elements.teacher_prompt.value,owner:current.owner_id};dirty.clear();Nav.patchURL(new URLSearchParams());await render();nextPrompt=inherited;$('#practice-create').elements.kind.value=inherited.kind;kindFields();message('同类新题将沿用补充要求，请导入新题目。');return;}
+    if(action==='same-kind'){if(!current)return;if(dirty.size&&!confirm('有未保存内容，确定开始同类新题吗？'))return;const inherited={kind:taskKind(),text:$('#practice-prompt-form').elements.teacher_prompt.value,owner:current.owner_id};dirty.clear();Nav.patchURL(new URLSearchParams({single:'1'}));await render();nextPrompt=inherited;$('#practice-create').elements.kind.value=inherited.kind;kindFields();message('同类新题将沿用补充要求，请导入新题目。');return;}
     if(action==='adjust-rules'){const text=$('#practice-adjustment').value.trim();if(!text){message('请先输入一句调整要求。');return;}const field=$('#practice-prompt-form').elements.teacher_prompt;field.value=[field.value,text].filter(Boolean).join(String.fromCharCode(10));dirty.add('practice-prompt-form');if($('#practice-standard-mode'))$('#practice-standard-mode').value='generated';await busyAction(b,grade);return;}
     if(action==='criterion'){criterion();dirty.add('practice-standard-form');return;}if(action==='remove-criterion'){b.closest('[data-criterion]').remove();dirty.add('practice-standard-form');return;}
-    if(action==='new'){if(dirty.size&&!confirm('当前表单有未保存内容，确定离开吗？'))return;dirty.clear();Nav.patchURL(new URLSearchParams());await render();return;}
+    if(action==='new'){if(dirty.size&&!confirm('当前表单有未保存内容，确定离开吗？'))return;dirty.clear();Nav.patchURL(new URLSearchParams({single:'1'}));await render();return;}
     if(action==='open'){if(dirty.size&&!confirm('当前表单有未保存内容，确定切换吗？'))return;waiting=false;clearTimeout(poll);await busyAction(b,()=>load(Number(b.dataset.id),true));return;}
     if(action==='text-mode'||action==='image-mode'){$('#practice-image-controls').hidden=action==='text-mode';return;}
     if(action==='default-prompt'){$('#practice-prompt-form').elements.teacher_prompt.value=current.prompt_settings.default_prompt;dirty.add('practice-prompt-form');return;}
@@ -219,5 +221,5 @@ const Practice=(()=>{
       if(action==='resume-rules'){const j=await api('/api/grading-jobs/'+current.standard_request.job.id+'/resume',{method:'POST',body:{}});jobId=j.job.id;await load(current.id);}
     });
   });
-  return{render,hasDirty:()=>location.pathname==='/practice'&&dirty.size>0};
+  return{render,hasDirty:()=>location.pathname==='/practice'&&(dirty.size>0||typeof PracticeBatch!=='undefined'&&PracticeBatch.hasDirty())};
 })();

@@ -13,9 +13,9 @@ const out=path.resolve('outputs/practice-workspace-20261203/prompt-ui');fs.mkdir
  const action=a=>page.locator(`[data-practice="${a}"]`),idle=()=>page.waitForFunction(()=>!state.busy);
  const record=()=>page.evaluate(()=>api('/api/practice/'+new URLSearchParams(location.search).get('id')));
  try{
-  await page.goto(base+'/teacher/login?next=/practice');
+  await page.goto(base+'/teacher/login?next=/practice%3Fsingle%3D1');
   await page.locator('[name=email]').fill('test-practice@example.test');await page.locator('[name=password]').fill('SyntheticPractice123');
-  await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice');await page.locator('#practice-create').waitFor();
+  await page.locator('button[type=submit]').click();await page.waitForURL(base+'/practice?single=1');await page.locator('#practice-create').waitFor();
   assert(await page.locator('meta[name=practice-mock]').count());
   await action('example').click();await page.locator('#practice-create [type=submit]').click();await idle();
   await page.locator('#practice-prompt-form').waitFor();
