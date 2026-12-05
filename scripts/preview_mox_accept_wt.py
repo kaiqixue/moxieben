@@ -89,6 +89,15 @@ def main():
                     raw=json.loads(CASES[1]['raw_response']);raw['scores']['grammar']=-1
                 elif mode=='public_tail_good':raw=CASES[1]['raw_response']+',"comments":[{"quote":"bad optional quote","explanation":"discard","suggestion":"discard"}]}'
                 else:raw=next(c['raw_response'] for c in CASES if c['case_id']==int(mode.split('_')[1]))
+            if mode.startswith('atomic_'):
+                from test_essay_atomic import response
+                raw=response(dict(policy=dict(subcriteria=d['content_requirements'])),missing=mode=='atomic_missing',grammar=mode=='atomic_grammar')
+                if mode in ('atomic_fragments','atomic_bad_fragment'):
+                    item=next(p for p in raw['content_assessment'] if next(r for r in d['content_requirements'] if r['requirement_id']==p['requirement_id'])['text'].lower().startswith('decline'))
+                    item.update(verdict='partial',kind='omission',deduction=1,evidence=["I can't join the climb.","I'd rather stay on level ground." if mode=='atomic_fragments' else 'invented fragment'],reason='构造：拒绝可辨认，未解释原因。')
+                if mode=='atomic_context':raw['content_assessment'][0].update(verdict='missing',kind='omission',deduction=1,reason='构造：没有复述情境，不应扣分。')
+                if mode=='atomic_no_context':raw['content_assessment']=[p for p in raw['content_assessment'] if next(r for r in d['content_requirements'] if r['requirement_id']==p['requirement_id'])['scoring_dimension']!='context']
+                if mode=='atomic_illegal':raw['scores']['language']=-1
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')

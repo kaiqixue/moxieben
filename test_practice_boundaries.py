@@ -24,7 +24,7 @@ class BoundaryTests(unittest.TestCase):
                 context='Write an email and explain why you liked an activity.',answer='',writing_config={})
             d=direct.definition(q,'教师要求：内容发展可以简单，原因可理解即可；不要求高级词汇。')
             prompt=direct.prompt(q,d,'Student text')
-            self.assertIn(direct.PROMPT_REVISION,prompt)
+            self.assertIn(direct.ESSAY_PROMPT_REVISION if kind=='essay' else direct.PROMPT_REVISION,prompt)
             self.assertIn('不增加输出字段',prompt)
             if kind=='translation':
                 self.assertIn('词形错误只扣grammar',prompt)
