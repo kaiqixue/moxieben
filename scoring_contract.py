@@ -562,13 +562,15 @@ def _project(engine, question, review, *, run=None, event=None, request_event=No
     native_version = result.get('rubric_version', metadata.get('rubric_version'))
     if not complete and type(native_version) is int and native_version > 0:
         projected['scoring_standard_version'] = native_version
-    score, components = _scores(result, kind, question.get('points'), reasons, budgets)
-    _evidence(projected, result, snapshots, kind)
-    if complete:
-        _complete_evidence(projected, result, snapshots, context)
-        for code in result.get('risk_flags', []):
-            if code in REASON_CODES:
-                _add(reasons, code)
+    score, components = None, None
+    if state == 'succeeded' or result:
+        score, components = _scores(result, kind, question.get('points'), reasons, budgets)
+        _evidence(projected, result, snapshots, kind)
+        if complete:
+            _complete_evidence(projected, result, snapshots, context)
+            for code in result.get('risk_flags', []):
+                if code in REASON_CODES:
+                    _add(reasons, code)
     if view.get('stale') or (view.get('latest_attempt') or {}).get('stale') or view.get('ai_state') == 'stale':
         projected['applicability'] = 'stale'
         _add(reasons, 'result_stale')

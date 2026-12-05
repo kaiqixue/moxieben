@@ -356,7 +356,9 @@ def register(app,db,row,stamp,uploads,decode_photo):
                 if fingerprint(context)!=a['input_hash'] or context['question_type']!=q['kind']:abort(409,description='历史输入快照无法核验')
                 frozen=dict(context['question'],writing_config=context['writing_config'],scoring_standard=dict(definition=context['scoring_standard']))
                 try:result=writing_grading.score_v2_response(receipt['raw_response'],frozen,context['student_answer'],reanchor_unique=True)
-                except (ValueError,TypeError,KeyError):abort(409,description='原回复仍未通过完整证据及评分校验，未出分、未重复调用模型')
+                except (ValueError,TypeError,KeyError) as error:
+                    from scoring_workflow import validation_failure
+                    abort(409,description=validation_failure(error)['message'])
                 audit=dict(method='literal-unique-offset-v1',attempt_id=a['id'],receipt_id=receipt['id'],original_native_event_id=a['native_id'],original_state=a['state'])
                 result['receipt_recheck']=audit
                 if result.get('score') is None:result['review_reason']='已从原回复恢复分项评价和原文批注；模型仍明确标注不确定，暂不生成可采纳总分，请教师复核。'

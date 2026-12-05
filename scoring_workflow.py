@@ -24,10 +24,15 @@ def validation_failure(error):
         '遗漏必须使用空片段及零宽插入位置':('omission_location_invalid','模型检测到可能漏译，但把现有文字范围当成了缺失内容的插入位置，证据未通过核验。已保存回复，未生成建议分；请核查或明确重试。'),
         '原文片段与坐标不匹配':('source_quote_mismatch','模型引用的中文原文无法与题目精确对应，已保留回复，未生成建议分。'),
         '学生片段与冻结答案坐标不匹配':('student_quote_mismatch','模型批注不能精确定位到本次学生答案，已保留回复，未生成建议分。'),
-        'evidence_quote_mismatch':('student_quote_mismatch','模型引文与本次答案不一致，已保留回复，未生成建议分。'),
+        'evidence_quote_mismatch':('student_quote_mismatch','模型的必要引文不是可验证的连续原文片段；拼接、省略或改写不能作为得分依据。回复已保存，本次未出分，不会自动重调。'),
         'evidence_ambiguous':('evidence_ambiguous','模型引文重复且未给出可验证位置，已保留回复，未生成建议分。'),
         'evidence_span_invalid':('evidence_span_invalid','模型证据位置不符合协议，已保留回复，未生成建议分。')}
-    code,message=known.get(str(error),('model_protocol_invalid','模型回复不符合评分协议，已保存原回复，未生成建议分。请查看已保存记录；再次请求可能计费。'))
+    known.update({'spelling_variant_not_error':('spelling_variant_not_error','模型把可接受的英美拼写变体当作语言错误，未采纳该低档建议。原回复已保存，请复核，不会自动重调。')})
+    message=str(error)
+    if message.startswith('missing_deduction_evidence:') and message.split(':',1)[1] in ('content','language','organization'):
+        dim={'content':'内容','language':'语言','organization':'组织'}[message.split(':',1)[1]]
+        return dict(code='missing_deduction_evidence_'+message.split(':',1)[1],message='模型为'+dim+'选择了较低档位，但没有提交独立、可核验的扣分依据；本次未出分，回执已保留，不会自动重调。')
+    code,message=known.get(message,('model_protocol_invalid','模型回复不符合评分协议，已保存原回复，未生成建议分。请查看已保存记录；再次请求可能计费。'))
     return dict(code=code,message=message)
 
 

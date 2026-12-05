@@ -82,6 +82,7 @@ def rubric_prompt(question,teacher_prompt):
         '各点按重要性分配题目现有总分，不改变满分、不机械均分。只使用现有semantic/completeness/grammar/expression维度。'
         '每点full是本点完整准确，none是本点缺失、错误或反转；能合理部分正确的点配置中间档位。一个点反转不因其他点正确变为partial，普通部分错误也不导致整份拒绝。'
         'acceptable/equivalent_expressions是本点的合理表达示例，不是唯一答案；不同句式、合理自洽时态均可，中文没时间锚不强制过去时。'
+        '“尽管/虽然…还是…”是成对让步关系，although/though/despite等结构本身可以承载该关系，不能机械要求另写still、再设“还是”遗漏扣分；除非教师明确要求使用still这一词汇。'
         '同一错误若同时影响内容和语言，dedup_notes必须明确只在哪一点评分，其余只观察；不得重复处罚。括号提示词不作为额外中文事实。'
         '除criteria外必须返回summary（中文简要说明，1000字以内）及conflicts（冲突或无法可靠执行的教师要求，字符串数组）。'
         '若教师要求的分值与题目满分冲突、要求相互矛盾、不能用现有四维细则落实，填写conflicts，不得静默忽略。'
@@ -162,6 +163,7 @@ def generated_definition(raw,question,teacher_prompt):
     definition['standard_type']='teacher_custom'
     definition['source_metadata']=dict(scope='系统生成的本题课堂试批细则，授权后使用；非官方考试标准',source_version=VERSION,notes='生成不代表教师审核')
     definition['policy'].update(criteria=rubric['criteria'],requirements=teacher_prompt or DEFAULT_PROMPT)
+    definition['policy']['special_cases']=['课堂配对让步口径：尽管/虽然…还是…可由让步结构整体承载，不机械要求独立still；教师明确词汇要求除外。同一实际修改只扣一次。']
     definition['dimensions']={d:sum(c['max_points_cents'] for c in rubric['criteria'] if c['dimension']==d) for d in translation.DIMENSIONS}
     definition['score_bands']={d:[dict(id='generated_range',min_score_cents=0,max_score_cents=n,description='本题'+d+'预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。')] for d,n in definition['dimensions'].items()}
     summary=value['summary']+('；程序已按题目满分归一生成权重，实际预算以细则为准。' if budget_adjustments else '')
