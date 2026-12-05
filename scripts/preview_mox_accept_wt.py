@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from test_mox_accept_wt import receipt,translation_receipt
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');p.add_argument('--linked-receipts',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');p.add_argument('--linked-receipts',action='store_true');p.add_argument('--direct',action='store_true');a=p.parse_args()
     if a.port in (5000,5045,5088) or not 1024<a.port<65536:raise ValueError('Use an independent preview port')
     data=Path(a.data).resolve();data.mkdir(parents=True,exist_ok=True)
     marker=data/'synthetic-only.json'
@@ -24,7 +24,7 @@ def main():
     from app import create_app
     from flask import jsonify,request
     import settings
-    app=create_app(dict(TESTING=True,DATA_DIR=str(data),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='mox_accept_wt',GRADING_JOBS_AUTOSTART=True))
+    app=create_app(dict(TESTING=True,DATA_DIR=str(data),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=True,PRACTICE_DIRECT_ENABLED=a.direct,SESSION_COOKIE_NAME='mox_accept_wt',GRADING_JOBS_AUTOSTART=True))
     stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto');lock=threading.Lock()
     @app.get('/_qa/stats')
     def status():return jsonify(stats)
@@ -35,7 +35,18 @@ def main():
         prompt=json.loads(req.data)['messages'][0]['content'][0]['text']
         with lock:
             stats['model_requests']+=1;mode=stats['mode']
-        if a.receipts or a.linked_receipts:
+        if prompt.startswith('按普通英语课堂要求直接批改'):
+            d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer'];scores=d['budgets'].copy();stats['translation' if d['task_type']=='translation' else 'writing']+=1
+            if d['task_type']=='essay':
+                if 'I liked it because' not in text:scores['content']*=.6
+                if 'We was happy.' in text:scores['language']*=.8
+            elif text.startswith('Because'):scores['semantic']/=3
+            raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
+            if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
+            if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
+            if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')
+            if mode=='timeout':raise TimeoutError('synthetic timeout')
+        elif a.receipts or a.linked_receipts:
             from test_live_receipt_replay import replay_raw
             if a.linked_receipts:
                 from test_linked_receipts import CASES

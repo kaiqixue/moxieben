@@ -49,7 +49,8 @@ def answer_records(text,kind):
 
 def row_issues(row):
     q=row['question'];kind=q['kind'];issues=[]
-    if kind=='essay' and not q['source_passage'].strip() and not q['key_points'] and q['requirements'].strip():
+    direct=__import__('practice_direct').enabled(q)
+    if kind=='essay' and not direct and not q['source_passage'].strip() and not q['key_points'] and q['requirements'].strip():
         from essay_trial import task_points
         try:q['key_points']=task_points(q['requirements'])
         except ValueError as error:issues.append(str(error))
@@ -59,9 +60,9 @@ def row_issues(row):
     if not row.get('answer_id') or not row.get('student_answer','').strip():issues.append('尚未确认对应的学生作答')
     if row.get('ambiguous'):issues.append('题号重复或对应不确定，请确认')
     if kind not in ('translation','summary','essay','summary_cloze'):issues.append('请选择本题题型')
-    if kind=='translation' and not(q['source_text'].strip() and q['reference'].strip()):issues.append('请补充中文原题和教师参考译文')
+    if kind=='translation' and not(q['source_text'].strip() and (direct or q['reference'].strip())):issues.append('请补充中文原题；高级逐点评分还须参考译文')
     if kind=='summary' and not q['source_passage'].strip():issues.append('请补充概要原文')
-    if kind in ('essay','summary') and not q['key_points']:issues.append('请补充本题内容要点')
+    if kind in ('essay','summary') and not q['key_points'] and not direct:issues.append('请补充本题内容要点')
     if kind=='essay' and not q['requirements'].strip():issues.append('请补充写作题目要求')
     if kind=='summary_cloze' and not q['template'].strip():issues.append('请补充逐空模板')
     if kind=='summary_cloze' and (not SLOTS.findall(q['template']) or set(row.get('slot_answers',{}))!=set(SLOTS.findall(q['template']))):issues.append('请按稳定空位ID核对逐空答案，如 s1: worked；不猜测空位对应')
@@ -292,7 +293,7 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
                 legacy_quick=bool(standard and standard['definition'].get('source_metadata',{}).get('source_version')=='practice-translation-quick-v1')
                 if p['projection'].get('review_status')=='confirmed' or p['native'].get('status')=='confirmed':
                     u.update(outcome='confirmed',message='教师成绩已确认，本轮不改写、不调用模型')
-                elif (not standard or legacy_quick) and not (u['question']['kind']=='essay' and not u['question'].get('source_passage')):
+                elif (not standard or legacy_quick) and not p.get('natural_scoring') and not (u['question']['kind']=='essay' and not u['question'].get('source_passage')):
                     request=p['standard_request']
                     if not request:
                         wait(post(root+'/standard-requests',dict(request_key='batch-standard-'+str(p['id']),revision=p['revision']))['job'],'standard');return
@@ -308,7 +309,7 @@ def register(app,db,row,stamp,*,call,dto,payload,serialized):
                         definition=p['binding']['standard']['definition']
                         if set(u.get('slot_answers',{}))!={s['slot_id'] for s in definition['policy']['slots']}:raise ValueError('生成细则的空位与已核对答案不一致，请详细复核')
                         p=post(root+'/text',dict(transcript=u['student_answer'],verified=True,revision=p['revision'],slot_answers=u['slot_answers']))
-                    wait(post(root+'/grade',dict(request_key='batch-grade-'+str(p['id'])+'-'+fingerprint(p['binding']['standard'])[:12],mode='missing',standard_mode='generated'))['job'],'grading');return
+                    wait(post(root+'/grade',dict(request_key='batch-grade-'+str(p['id'])+'-'+fingerprint(p['binding']['standard'])[:12],mode='missing',standard_mode='direct' if p.get('natural_scoring') and not standard else 'generated'))['job'],'grading');return
             elif u['phase']=='grading':
                 projection=p['projection'];u['outcome']='succeeded' if projection['suggested_score_cents'] is not None else projection['execution_state'] if projection['execution_state'] in ('failed','unknown') else 'needs_review'
         except ValueError as e:u.update(outcome='needs_review',message=str(e))

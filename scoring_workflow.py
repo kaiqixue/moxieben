@@ -29,6 +29,9 @@ def validation_failure(error):
         'evidence_span_invalid':('evidence_span_invalid','模型证据位置不符合协议，已保留回复，未生成建议分。')}
     known.update({'spelling_variant_not_error':('spelling_variant_not_error','模型把可接受的英美拼写变体当作语言错误，未采纳该低档建议。原回复已保存，请复核，不会自动重调。')})
     known.update({
+        'direct_score_invalid':('direct_score_invalid','模型给出了越界或非法分数，原回复已保存；未生成建议分，不会自动重试。'),
+        'direct_total_mismatch':('direct_total_mismatch','模型总分与分项合计不一致，原回复已保存；未生成建议分，不会自动重试。'),
+        'direct_scores_missing':('direct_scores_missing','模型未返回完整的评分分项，原回复已保存；未用默认分代替，不会自动重试。'),
         'language_change_not_proven_error':('language_change_not_proven_error','模型提出了特指性或表达方式替换，但不足以证明原文语法错误；未采纳该扣分，回复已保留，不会自动重调。'),
         'organization_change_not_proven':('organization_change_not_proven','模型没有给出保留原内容的具体组织调整；内容遗漏或展开不足不能转为组织扣分。回复已保留，不会自动重调。'),
         '语言扣分局部更正不可补写或删除实质内容':('language_change_not_proven_error','模型的所谓语言更正补写或删除了实质内容，不能证明原文存在独立语言错误。回复已保留，不会自动重调。'),

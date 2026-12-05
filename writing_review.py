@@ -47,6 +47,9 @@ def register(app,db,row,detail,stamp):
         return (dict(record),json.loads(record['snapshot'])) if record else (None,None)
 
     def dto(conn,sid):
+        # Keep the native feedback and unified score on the same read snapshot
+        # when a queue result commits between their SELECTs.
+        if not conn.in_transaction:conn.execute('BEGIN')
         sub,_=records(conn,sid);questions=[]
         for entry in conn.execute('SELECT id FROM questions WHERE task_id=? ORDER BY number',(sub['task_id'],)):
             qid=entry[0];question=row(conn,'questions',qid)

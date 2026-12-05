@@ -363,7 +363,7 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
         saved=prompt_settings(conn,source)
         if saved['teacher_prompt']:event(conn,target,'practice_teacher_prompt',dict(teacher_prompt=saved['teacher_prompt'],template_version=saved['template_version'],actor_id=g.teacher_id))
 
-    def ensure_quick_standard(pid):
+    def ensure_quick_standard(pid,natural=False):
         with db() as conn:
             p=owned(conn,pid);q=dict(row(conn,'questions',p['question_id']))
             ordinary=q['kind']=='essay' and not __import__('writing_grading').config(q['writing_config'],'essay')['source_passage']
@@ -380,13 +380,17 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
             text=prompt_settings(conn,p)['teacher_prompt']
             check_prompt(text,q);check_prompt(q['translation_requirements'],q)
             try:
-                if ordinary:
+                if natural:
+                    import practice_direct
+                    if not practice_direct.enabled(q):abort(400,description='普通直接评分仅用于文字应用文和中译英')
+                    definition=practice_direct.definition(q,text)
+                elif ordinary:
                     import essay_trial
                     definition=essay_trial.definition(q,text)
                 else:definition=quick_definition(q,text)
             except (ValueError,TypeError,KeyError) as error:abort(409,description=str(error))
-        version=essay_trial.VERSION if ordinary else QUICK_VERSION
-        note=('固定档位应用文课堂规则 '+version+'；教师点击评分授权自动使用，未人工逐项审核，仅生成建议，非官方标准。' if ordinary else '快捷试批程序规则 '+version+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。')
+        version=practice_direct.VERSION if natural else essay_trial.VERSION if ordinary else QUICK_VERSION
+        note=('普通课堂直接评分 '+version+'；本地固定预算，一次模型建议，不先生成量规，非官方考试档位；教师点击授权，未逐项人工审核。' if natural else '固定档位应用文课堂规则 '+version+'；教师点击评分授权自动使用，未人工逐项审核，仅生成建议，非官方标准。' if ordinary else '快捷试批程序规则 '+version+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。')
         result=call('/api/practice/'+str(pid)+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,review_note=note))
         with db() as conn:event(conn,p,'practice_quick_standard',dict(rule_version=version,
             standard_id=result['binding']['standard']['scoring_standard_id'],actor_id=g.teacher_id))

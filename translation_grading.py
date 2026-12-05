@@ -407,6 +407,8 @@ def response_schema_v2(definition):
 
 
 def prompt_v2(question,definition,answer):
+    import practice_direct
+    if practice_direct.matches(definition):return practice_direct.prompt(question,definition,answer)
     data=dict(source_text=question['source_text'],reference_translation=question['answer'],
               acceptable_references=question.get('variants',[]),requirements=question.get('translation_requirements',''),
               standard=definition,student_answer=answer)
@@ -565,6 +567,10 @@ def _question_overlap_dedup(definition,criteria,normalized,errors,units=()):
 
 
 def score_v2_response(value,definition,answer,source):
+    import practice_direct
+    if practice_direct.matches(definition):
+        if definition['policy']['source_text']!=source:raise ValueError('标准原文与题目不一致')
+        return practice_direct.score(value,definition,answer)
     from scoring_contract import validate_evidence,anchor_quote
     from copy import deepcopy
     value=deepcopy(parse_json(value))

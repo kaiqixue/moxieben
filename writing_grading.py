@@ -231,6 +231,8 @@ def response_schema_v2(question,definition):
 
 
 def prompt_v2(question,definition,transcript,slot_answers=None):
+    import practice_direct
+    if practice_direct.matches(definition):return practice_direct.prompt(question,definition,transcript)
     import essay_trial
     if essay_trial.matches(definition):return essay_trial.prompt(question,definition,transcript)
     payload=dict(question_type=question['kind'],question=question.get('context',''),
@@ -351,6 +353,8 @@ def _cloze_v2(value,question,slot_answers):
 
 
 def score_v2_response(value,question,transcript,slot_answers=None,*,reanchor_unique=False):
+    import practice_direct
+    if practice_direct.matches(question['scoring_standard']['definition']):return practice_direct.score(value,question['scoring_standard']['definition'],transcript)
     from scoring_standards import integer
     from scoring_contract import points_to_cents
     from copy import deepcopy

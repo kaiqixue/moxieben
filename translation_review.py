@@ -213,6 +213,7 @@ def register(app, db, row, stamp, detail):
         return result
 
     def submission_dto(conn, sid):
+        if not conn.in_transaction:conn.execute('BEGIN')
         sub = row(conn,'submissions',sid)
         output = []
         for record in conn.execute("SELECT * FROM questions WHERE task_id=? AND scoring_mode='translation' ORDER BY number", (sub['task_id'],)):
