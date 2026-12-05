@@ -112,7 +112,7 @@ class BoundaryTests(unittest.TestCase):
                     p=self.post(root+'/prompt',dict(teacher_prompt='[p2]: required',revision=p['revision'])).json
                 p=self.post(root+'/text',dict(transcript=text,verified=True,revision=p['revision'])).json
                 raw=dict(scores=scores,reasons={k:'受控样例的独立分项理由' for k in scores},feedback='受控对照，不是新模型效果。',priority_action='核对本题任务要求。',comments=[])
-                if kind=='translation':raw['semantic_points']=[dict(source_quote=p['question']['source_text'],max_score=3,score=scores['semantic'],reason='受控语义点。')]
+                if kind=='translation':raw['semantic_points']=[dict(source_quote=p['question']['source_text'],max_score=3,score=scores['semantic'],basis_kind='equivalent' if scores['semantic']==3 else 'meaning_error',reason='受控语义点。')]
                 if kind=='essay':
                     rules=direct.content_requirements(p['question'],p['prompt_settings']['teacher_prompt'])
                     loss=10-scores['content'];required=[r['requirement_id'] for r in rules if r['role']=='required']

@@ -49,8 +49,8 @@ def main():
                 if 'We was happy.' in text:scores['language']*=.8
             elif text.startswith('Because'):scores['semantic']/=3
             raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
-            if d['task_type']=='translation' and d.get('protocol_version')=='practice-translation-meaning-points-v1':
-                raw['semantic_points']=[dict(source_quote=d['question'],max_score=d['budgets']['semantic'],score=scores['semantic'],reason='Mock单点，仅测传输和持久化。')]
+            if d['task_type']=='translation' and d.get('protocol_version') in ('practice-translation-meaning-points-v1','practice-translation-meaning-points-v2'):
+                raw['semantic_points']=[dict(source_quote=d['question'],max_score=d['budgets']['semantic'],score=scores['semantic'],basis_kind='equivalent' if scores['semantic']==d['budgets']['semantic'] else 'meaning_error',reason='Mock单点，仅测传输和持久化。')]
             if d.get('content_requirements'):
                 required=[r['requirement_id'] for r in d['content_requirements'] if r['role']=='required']
                 loss=d['budgets']['content']-scores['content']
@@ -75,6 +75,14 @@ def main():
                 else:
                     awards,grammar={'blind_full':((.5,.5,1,1),1),'blind_reversal':((.5,.5,0,1),1),'blind_all_wrong':((0,0,0,0),1),'blind_grammar':((.5,.5,1,1),.8),'blind_both':((.5,.5,0,1),.8)}[mode]
                     raw=translation_response(awards,grammar)
+            if mode.startswith('consistency_'):
+                from test_scoring_consistency import CASES,labelled
+                if mode in ('consistency_salutation','consistency_full_email','consistency_format_and_content'):
+                    raw=json.loads(CASES[1 if mode=='consistency_full_email' else 0]['raw_response'])
+                    if mode=='consistency_format_and_content':raw['content_assessment'][1].update(verdict='partial',kind='omission',deduction=2,evidence='There will be 18 students in our group.',reason='构造独立业务遗漏。')
+                else:
+                    raw=labelled(CASES[2 if mode=='consistency_style' else 3],'style_preference' if mode=='consistency_style' else 'grammar_only')
+                    if mode=='consistency_independent':raw['semantic_points'][-1].update(basis_kind='meaning_error',score=.25,reason='构造：独立否定反译，另有独立语法错。')
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')

@@ -5,9 +5,11 @@ from scoring_contract import points_to_cents
 from scoring_standards import draft_for_question,validate_for_publish
 
 VERSION='practice-direct-classroom-v1'
-PROMPT_REVISION='practice-direct-classroom-v3-partial-credit'
-ESSAY_VERSION='practice-essay-content-basis-v1'
-TRANSLATION_VERSION='practice-translation-meaning-points-v1'
+PROMPT_REVISION='practice-direct-classroom-v4-dimension-scope'
+ESSAY_VERSION='practice-essay-content-basis-v2'
+TRANSLATION_VERSION='practice-translation-meaning-points-v2'
+ESSAY_VERSIONS=(ESSAY_VERSION,'practice-essay-content-basis-v1')
+TRANSLATION_VERSIONS=(TRANSLATION_VERSION,'practice-translation-meaning-points-v1')
 LABELS=dict(content='内容',language='语言',organization='组织与文体',semantic='意义',completeness='完整性',grammar='语言准确性',expression='用词与表达')
 
 def enabled(q):
@@ -19,13 +21,18 @@ def _config(q):
     value=q.get('writing_config') or {}
     return json.loads(value) if isinstance(value,str) else value
 
-def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,ESSAY_VERSION,TRANSLATION_VERSION)
+def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,*ESSAY_VERSIONS,*TRANSLATION_VERSIONS)
+
+def _format_only(text):
+    # ponytail: recognize only an unmixed format instruction; mixed/novel wording stays content.
+    item=r'(?:(?:a|an|the)\s+)?(?:(?:polite|formal|appropriate)\s+)?(?:greeting|salutation|closing|signature|sign[- ]off)'
+    return bool(re.fullmatch(r'(?:include|use|add|provide)\s+'+item+r'(?:\s*(?:,|and|&)\s*'+item+r')*[.!]?',text.strip(),re.I))
 
 def content_requirements(q,instructions):
     from essay_trial import task_points,requirement_roles
     points=_config(q).get('key_points') or [dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(task_points(q.get('context','')))]
     roles=requirement_roles(dict(q,writing_config=dict(_config(q),key_points=points)),dict(policy=dict(requirements=instructions)))
-    return [dict(p,role=roles[p['requirement_id']]) for p in points]
+    return [dict(p,role=roles[p['requirement_id']],scoring_dimension='organization' if _format_only(p['text']) else 'content') for p in points]
 
 def definition(q,instructions=''):
     d=draft_for_question(q);d['standard_type']='teacher_custom';total=d['total_score_cents'];kind=d['question_type']
@@ -59,7 +66,7 @@ def prompt(q,d,text):
     content_contract=''
     response_contract='返回最小格式：{"scores":{维度ID:实际建议分数},"reasons":{维度ID:"简短中文理由"},"feedback":"中文总评","priority_action":"一条优先修改建议"}。'
     comments_contract='可选comments:[{quote:"短且逐字原句",explanation:"问题",suggestion:"建议"}]；没有错误可空，不需要为了批注编造错误。'
-    if d['source_metadata']['source_version']==TRANSLATION_VERSION:
+    if d['source_metadata']['source_version'] in TRANSLATION_VERSIONS:
         response_contract=('返回JSON：scores仅返回grammar和expression的实际分数，reasons给出它们的独立理由；'
             '另返回semantic_points数组，每项{source_quote,max_score,score,reason}。source_quote为短且逐字、在中文原题唯一出现的不重叠片段；不需要坐标或ID。'
             '先按原题独立信息划分事实、逻辑关系、动作和对象，核心动作与肯否等重要事实可比背景分值高，分配max_score，所有max_score之和恰好为budgets.semantic；再逐点评价score，0至该点max_score。'
@@ -67,10 +74,18 @@ def prompt(q,d,text):
             '例如在“虽然下雨，她仍完成报告”中，肯定与否定译反只影响相应动作点，已正确译出的下雨、让步关系和报告对象不随之全扣。'
             '同一意思只列一次、同根因不跨点或跨维度重复扣；不机械要求参考词或still。语义分由程序加总各点score，不再另报整体semantic分。'
             'feedback为中文总评，priority_action为一条优先修改。')
-    if d['source_metadata']['source_version']==ESSAY_VERSION:
+        if d['source_metadata']['source_version']==TRANSLATION_VERSION:
+            response_contract+=('semantic_points每项再标basis_kind=equivalent/meaning_error/grammar_only/style_preference/unknown。'
+                '先判断意义是否实际不同，再评分：meaning_error须在reason指出相对中文的独立事实、关系、对象或肯否偏差；只有此类才能扣语义分。'
+                '意义仍可确定的词形/语法错误用grammar_only，只在scores.grammar扣，不能以形式不正确再扣语义；例如助动词后词形有误但否定仍清楚。'
+                '正确名词化、不同句式、隐含但明确的等价意思用equivalent；仅偏好更直白/显性的写法用style_preference，不能扣语义。'
+                '这两类即使误填了低score，程序仍按该点满分计语义，原填写分会留痕；真正意义不明填unknown，不能借grammar_only掩盖无法理解。'
+                '若另有独立反译和独立语法错误，分别标meaning_error并扣对应点，以及扣grammar，两者可同时存在。')
+    if d['source_metadata']['source_version'] in ESSAY_VERSIONS:
         response_contract='返回JSON对象，必需字段为scores、reasons、content_assessment、feedback、priority_action。scores仅含language/organization两个数字；reasons为这两项的中文理由；content_assessment按上述每项六字段格式覆盖全部冻结要求。不要给content总分或另加整体内容扣分。'
         comments_contract='可选comments数组，每项{kind,requirement_id,quote,explanation,suggestion}，kind和requirement_id遵循上述标签约定；没有错误或只有选答建议时可空。'
-        content_contract=('本题使用冻结的content_requirements，不新增要求、不修改required/optional属性。'
+        content_contract=('本题使用冻结的content_requirements，不新增要求、不修改required/optional属性和scoring_dimension。'
+            'scoring_dimension=organization的要求只在组织文体评分，不能扣content；即使题面明确要求称呼，也不把同一缺称呼转为内容遗漏。'
             'scores只返回language和organization，content由程序从内容满分减去有效的离散扣分汇总，不按整体感觉额外压内容分。'
             '必须另返回content_assessment数组，每个requirement_id恰好一次，每项{requirement_id,verdict,kind,deduction,evidence,reason}。'
             'verdict为met/partial/missing/unknown；kind为none/omission/inaccuracy/underdeveloped；deduction为分，至多两位小数。'
@@ -131,6 +146,9 @@ def _content_scores(value,d,text):
             optional.append(dict(requirement=requirements[rid]['text']+'（选答，未写不扣分）',verdict=verdict,reason=item['reason']))
             if amount:adjustments.append(dict(requirement_id=rid,ignored_deduction_cents=amount,reason_code='optional_not_deductible'))
             continue
+        if requirements[rid].get('scoring_dimension')=='organization':
+            if amount:adjustments.append(dict(requirement_id=rid,ignored_deduction_cents=amount,reason_code='format_not_content'))
+            continue
         if verdict=='unknown':
             if amount:raise ValueError('unknown_content_has_deduction')
             unknown.append(item['reason']);continue
@@ -147,13 +165,13 @@ def _content_scores(value,d,text):
     if 'content' in proposed and proposed['content']!=score:adjustments.append(dict(model_score_cents=proposed['content'],program_score_cents=score,reason_code='content_from_frozen_required_basis'))
     v['scores']=dict(scores,content=score/100)
     reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
-    reasons['content']='；'.join(requirements[rid]['text']+'：'+item['reason'] for rid,item in seen.items() if requirements[rid]['role']=='required')+('；选答项未计入扣分。' if optional else '')
+    reasons['content']='；'.join(requirements[rid]['text']+'：'+item['reason'] for rid,item in seen.items() if requirements[rid]['role']=='required' and requirements[rid].get('scoring_dimension','content')=='content')+('；选答项未计入扣分。' if optional else '')
     v['reasons']=reasons
     comments=[];suggestions=[]
     for comment in v.get('comments',[]) if isinstance(v.get('comments'),list) else []:
         if not isinstance(comment,dict):continue
         rid=comment.get('requirement_id');kind=comment.get('kind')
-        error=kind in ('language','organization') and rid is None or kind=='content' and isinstance(rid,str) and rid in seen and requirements[rid]['role']=='required' and _cents(seen[rid]['deduction'],maximum['content'])>0
+        error=kind in ('language','organization') and rid is None or kind=='content' and isinstance(rid,str) and rid in seen and requirements[rid]['role']=='required' and requirements[rid].get('scoring_dimension','content')=='content' and _cents(seen[rid]['deduction'],maximum['content'])>0
         if error:comments.append(comment)
         elif isinstance(comment.get('suggestion'),str):suggestions.append(comment['suggestion'])
     v['comments']=comments
@@ -173,33 +191,44 @@ def _semantic_scores(value,d):
     from scoring_quotes import resolve_quote
     v=deepcopy(value);points=v.get('semantic_points');maximum=d['dimensions'];budget=maximum['semantic']
     if not isinstance(points,list) or (not points and budget) or len(points)>50:raise ValueError('semantic_points_missing')
-    spans=[];items=[]
+    spans=[];items=[];adjustments=[];unknown=False;model_total=0
     for p in points:
-        if not isinstance(p,dict) or set(p)!={'source_quote','max_score','score','reason'}:raise ValueError('semantic_point_invalid')
+        if not isinstance(p,dict) or set(p) not in ({'source_quote','max_score','score','reason'},{'source_quote','max_score','score','reason','basis_kind'}):raise ValueError('semantic_point_invalid')
         if not isinstance(p['reason'],str) or not p['reason'].strip():raise ValueError('semantic_point_invalid')
         try:a,b,quote=resolve_quote(p['source_quote'],d['policy']['source_text'])
         except ValueError:raise ValueError('semantic_source_invalid') from None
         if any(a<end and start<b for start,end in spans):raise ValueError('semantic_points_overlap')
         spans.append((a,b));limit=_cents(p['max_score'],budget);earned=_cents(p['score'],limit)
+        model_total+=earned
         if not limit:raise ValueError('semantic_point_invalid')
-        items.append(dict(source_quote=quote,max_score_cents=limit,score_cents=earned,reason=p['reason']))
+        if d['source_metadata']['source_version']==TRANSLATION_VERSION:
+            basis=p.get('basis_kind','equivalent' if earned==limit else None)
+            if basis not in ('equivalent','meaning_error','grammar_only','style_preference','unknown'):raise ValueError('semantic_basis_missing')
+            if basis in ('equivalent','grammar_only','style_preference') and earned<limit:
+                adjustments.append(dict(source_quote=quote,model_score_cents=earned,program_score_cents=limit,reason_code='nonsemantic_basis',basis_kind=basis))
+                earned=limit
+            if basis=='unknown':unknown=True
+        item=dict(source_quote=quote,max_score_cents=limit,score_cents=earned,reason=p['reason'])
+        if d['source_metadata']['source_version']==TRANSLATION_VERSION:item['basis_kind']=basis
+        items.append(item)
     if sum(p['max_score_cents'] for p in items)!=budget:raise ValueError('semantic_budget_mismatch')
     scores=v.get('scores');active={k for k,n in maximum.items() if n}
     if not isinstance(scores,dict) or set(scores) not in (active-{'semantic'},active,set(maximum)):raise ValueError('direct_scores_missing')
     total=sum(p['score_cents'] for p in items)
-    if 'semantic' in scores and _cents(scores['semantic'],budget)!=total:raise ValueError('semantic_total_mismatch')
+    if 'semantic' in scores and _cents(scores['semantic'],budget) not in (model_total,total):raise ValueError('semantic_total_mismatch')
     v['scores']=dict(scores,semantic=total/100)
     reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
     v['reasons']=dict(reasons,semantic='；'.join(p['source_quote']+f"（{p['score_cents']/100:g}/{p['max_score_cents']/100:g}分）："+p['reason'] for p in items))
-    return v,dict(semantic_points=items)
+    if unknown:v.update(status='uncertain',reason='模型无法确定某个语义点的实际意思，未生成建议分；原判断已保存，不会自动重试。')
+    return v,dict(semantic_points=items,semantic_adjustments=adjustments)
 
 def score(raw,d,text):
     from translation_grading import parse_json
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
     v=parse_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
-    if d['source_metadata'].get('source_version')==ESSAY_VERSION and v.get('status')!='uncertain':v,content_meta=_content_scores(v,d,text)
-    if d['source_metadata'].get('source_version')==TRANSLATION_VERSION and v.get('status')!='uncertain':v,content_meta=_semantic_scores(v,d)
+    if d['source_metadata'].get('source_version') in ESSAY_VERSIONS and v.get('status')!='uncertain':v,content_meta=_content_scores(v,d,text)
+    if d['source_metadata'].get('source_version') in TRANSLATION_VERSIONS and v.get('status')!='uncertain':v,content_meta=_semantic_scores(v,d)
     uncertain=v.get('status')=='uncertain'
     if uncertain:
         if not isinstance(v.get('reason'),str) or not v['reason'].strip():raise ValueError('无法判断须说明原因')

@@ -11,7 +11,7 @@ def translation_response(earned=(.5,.5,0,0),grammar=1):
     quotes=['即使','公交车晚点','没有取消','和导师的会面']
     maxima=[.5,.5,1,1]
     return dict(scores=dict(grammar=grammar,expression=1),reasons=dict(grammar='独立语法依据。',expression='无独立用词错误。'),
-        semantic_points=[dict(source_quote=q,max_score=m,score=n,reason='构造对照：此独立信息的译出程度。') for q,m,n in zip(quotes,maxima,earned)],
+        semantic_points=[dict(source_quote=q,max_score=m,score=n,basis_kind='equivalent' if n==m else 'meaning_error',reason='构造对照：此独立信息的译出程度。') for q,m,n in zip(quotes,maxima,earned)],
         feedback='构造的逐点计分。',priority_action='只修正错误信息。')
 
 class BlindRepairTests(unittest.TestCase):

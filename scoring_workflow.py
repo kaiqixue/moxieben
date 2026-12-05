@@ -34,6 +34,7 @@ def validation_failure(error):
         'direct_total_mismatch':('direct_total_mismatch','模型总分与分项合计不一致，原回复已保存；未生成建议分，不会自动重试。'),
         'direct_scores_missing':('direct_scores_missing','模型未返回完整的评分分项，原回复已保存；未用默认分代替，不会自动重试。'),
         'semantic_points_missing':('semantic_points_missing','模型未列出独立语义点，无法确认已译对信息的保留分。回复已保存，不会自动重试。'),
+        'semantic_basis_missing':('semantic_basis_missing','模型未说明语义扣分来自实际意义偏差还是仅语法或润色，回复已保存；不会猜分或自动重试。'),
         'semantic_point_invalid':('semantic_point_invalid','模型的逐点语义分或理由不完整，回复已保存，未用默认分替代。'),
         'semantic_source_invalid':('semantic_source_invalid','模型列出的语义点无法唯一对应中文原题，回复已保存，未生成建议分。'),
         'semantic_points_overlap':('semantic_points_overlap','模型把同一中文信息重复列为评分点，无法安全加总。回复已保存，不会自动重试。'),
