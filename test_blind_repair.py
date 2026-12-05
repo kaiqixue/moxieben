@@ -30,7 +30,12 @@ class BlindRepairTests(unittest.TestCase):
         c=CASES[0]
         for change in (dict(evidence='invented'),dict(deduction=-1),dict(deduction=11),dict(verdict='met'),dict(deduction=True)):
             raw=json.loads(c['raw_response']);raw['content_assessment'][1].update(change)
-            with self.subTest(change=change),self.assertRaises(ValueError):direct.score(raw,c['standard'],c['student_answer'])
+            with self.subTest(change=change):
+                if 'evidence' in change:
+                    result=direct.score(raw,c['standard'],c['student_answer'])
+                    self.assertIsNone(result['score']);self.assertFalse(result['can_adopt'])
+                else:
+                    with self.assertRaises(ValueError):direct.score(raw,c['standard'],c['student_answer'])
 
     def test_old_uncertainty_is_not_rewritten_and_format_is_prompted_separately(self):
         c=CASES[1];r=direct.score(c['raw_response'],c['standard'],c['student_answer'])

@@ -5,11 +5,11 @@ from scoring_contract import points_to_cents
 from scoring_standards import draft_for_question,validate_for_publish
 
 VERSION='practice-direct-classroom-v1'
-PROMPT_REVISION='practice-direct-classroom-v4-dimension-scope'
+PROMPT_REVISION='practice-direct-classroom-v5-program-arithmetic'
 ESSAY_VERSION='practice-essay-content-basis-v2'
-TRANSLATION_VERSION='practice-translation-meaning-points-v2'
+TRANSLATION_VERSION='practice-translation-meaning-points-v3'
 ESSAY_VERSIONS=(ESSAY_VERSION,'practice-essay-content-basis-v1')
-TRANSLATION_VERSIONS=(TRANSLATION_VERSION,'practice-translation-meaning-points-v1')
+TRANSLATION_VERSIONS=(TRANSLATION_VERSION,'practice-translation-meaning-points-v2','practice-translation-meaning-points-v1')
 LABELS=dict(content='内容',language='语言',organization='组织与文体',semantic='意义',completeness='完整性',grammar='语言准确性',expression='用词与表达')
 
 def enabled(q):
@@ -75,11 +75,17 @@ def prompt(q,d,text):
             '同一意思只列一次、同根因不跨点或跨维度重复扣；不机械要求参考词或still。语义分由程序加总各点score，不再另报整体semantic分。'
             'feedback为中文总评，priority_action为一条优先修改。')
         if d['source_metadata']['source_version']==TRANSLATION_VERSION:
+            response_contract=('返回JSON：scores仅含grammar和expression的实际建议分，reasons为它们各自理由；feedback总评、priority_action一条建议。'
+                'semantic_points逐项{source_quote,verdict,basis_kind,reason}，不得计算语义预算、点满分、点得分或总分。'
+                'source_quote为中文原题短且逐字唯一的不重叠片段，无坐标；只划分独立意思，不因同一根因重复列点或扣分。'
+                'verdict=full/partial/none/unknown，分别表示完整正确、部分正确、未表达或反译、确实不能确定；程序分配固定语义预算并按满分/半分/零分计算。'
+                '独立正确的背景、关系、对象保留full；局部反译只影响相应意思，不抹掉其他正确点。')
+        if d['source_metadata']['source_version'] in (TRANSLATION_VERSION,'practice-translation-meaning-points-v2'):
             response_contract+=('semantic_points每项再标basis_kind=equivalent/meaning_error/grammar_only/style_preference/unknown。'
                 '先判断意义是否实际不同，再评分：meaning_error须在reason指出相对中文的独立事实、关系、对象或肯否偏差；只有此类才能扣语义分。'
                 '意义仍可确定的词形/语法错误用grammar_only，只在scores.grammar扣，不能以形式不正确再扣语义；例如助动词后词形有误但否定仍清楚。'
                 '正确名词化、不同句式、隐含但明确的等价意思用equivalent；仅偏好更直白/显性的写法用style_preference，不能扣语义。'
-                '这两类即使误填了低score，程序仍按该点满分计语义，原填写分会留痕；真正意义不明填unknown，不能借grammar_only掩盖无法理解。'
+                '非意义问题不降低语义得分，原判断会留痕；真正意义不明填unknown，不能借grammar_only掩盖无法理解。'
                 '若另有独立反译和独立语法错误，分别标meaning_error并扣对应点，以及扣grammar，两者可同时存在。')
     if d['source_metadata']['source_version'] in ESSAY_VERSIONS:
         response_contract='返回JSON对象，必需字段为scores、reasons、content_assessment、feedback、priority_action。scores仅含language/organization两个数字；reasons为这两项的中文理由；content_assessment按上述每项六字段格式覆盖全部冻结要求。不要给content总分或另加整体内容扣分。'
@@ -109,6 +115,7 @@ def prompt(q,d,text):
         '原因简单不等于没有原因：即使语法有错，仍先理解其中可辨认的原因，不能因为语言弱就判原因缺失。'
         '如I liked it because I could help people给出了简单原因；I liked it本身只是喜好。不要仅看because等关键词，要看是否真正解释了与活动相关的原因。'
         '任务要求解释原因但未要求详细展开时，清楚简短的原因也算完成；若确实需要发展而不足，只在content说明发展不足，不能写成完全缺失。'
+        '任务只要求表达看法时，清楚赞成或反对并给出具体响应即可；不得额外要求讨论影响、利弊或详细理由，不能把语言错误导致的表达不熟练直接当成没表态。'
         '明确选答不参与必答覆盖和遗漏扣分，可作非扣分反馈；如You may also explain why。教师明确将该项改为必答或要求具体展开时，以教师要求为准。'
         '未明确的任务要求不自行添加；不要猜测模糊语句必答或选答，按其明确部分评价并说明不确定处。'
         'language只评价可指出原句与最小更正的语言错误；词汇简单、短句、合法英美拼写或可选润色不算错误。'
@@ -135,7 +142,7 @@ def _content_scores(value,d,text):
     from scoring_quotes import resolve_quote
     v=deepcopy(value);maximum=d['dimensions'];items=v.get('content_assessment');requirements={r['requirement_id']:r for r in d['policy']['subcriteria']}
     if not isinstance(items,list) or len(items)!=len(requirements):raise ValueError('content_assessment_missing')
-    seen={};loss=0;optional=[];adjustments=[];unknown=[]
+    seen={};loss=0;optional=[];adjustments=[];unknown=[];unresolved=[]
     for item in items:
         if not isinstance(item,dict) or set(item)!={'requirement_id','verdict','kind','deduction','evidence','reason'}:raise ValueError('content_assessment_invalid')
         rid=item['requirement_id'];verdict=item['verdict'];kind=item['kind']
@@ -155,7 +162,10 @@ def _content_scores(value,d,text):
         if verdict=='met' and (amount or kind!='none') or verdict=='missing' and (not amount or kind!='omission'):raise ValueError('content_basis_conflict')
         if amount and verdict!='missing':
             if kind not in ('omission','inaccuracy','underdeveloped'):raise ValueError('content_basis_missing')
-            resolve_quote(item['evidence'],text,whitespace=True)
+            try:resolve_quote(item['evidence'],text,whitespace=True)
+            except ValueError as error:
+                unresolved.append(dict(requirement_id=rid,reason_code=str(error)))
+                unknown.append('内容扣分的必要引文无法核验');continue
         loss+=amount
     if loss>maximum['content']:raise ValueError('content_deductions_over_budget')
     scores=v.get('scores')
@@ -168,15 +178,17 @@ def _content_scores(value,d,text):
     reasons['content']='；'.join(requirements[rid]['text']+'：'+item['reason'] for rid,item in seen.items() if requirements[rid]['role']=='required' and requirements[rid].get('scoring_dimension','content')=='content')+('；选答项未计入扣分。' if optional else '')
     v['reasons']=reasons
     comments=[];suggestions=[]
-    for comment in v.get('comments',[]) if isinstance(v.get('comments'),list) else []:
+    candidates=v.get('comments',[]) if isinstance(v.get('comments'),list) else []
+    candidates+= [c for c in v.get('feedback',[]) if isinstance(c,dict) and c.get('kind') in ('language','organization') and c.get('requirement_id') is None] if isinstance(v.get('feedback'),list) else []
+    for comment in candidates:
         if not isinstance(comment,dict):continue
         rid=comment.get('requirement_id');kind=comment.get('kind')
-        error=kind in ('language','organization') and rid is None or kind=='content' and isinstance(rid,str) and rid in seen and requirements[rid]['role']=='required' and requirements[rid].get('scoring_dimension','content')=='content' and _cents(seen[rid]['deduction'],maximum['content'])>0
+        error=kind in ('language','organization') and rid is None or kind=='content' and isinstance(rid,str) and rid in seen and rid not in {u['requirement_id'] for u in unresolved} and requirements[rid]['role']=='required' and requirements[rid].get('scoring_dimension','content')=='content' and _cents(seen[rid]['deduction'],maximum['content'])>0
         if error:comments.append(comment)
         elif isinstance(comment.get('suggestion'),str):suggestions.append(comment['suggestion'])
     v['comments']=comments
-    if unknown:v.update(status='uncertain',reason='模型无法确定某项必答内容是否满足；原判断保留在内容依据中，本次不出分，请核查。')
-    return v,dict(content_assessment=items,content_adjustments=adjustments,model_component_scores_cents=proposed,optional_feedback=optional,suggestions=suggestions)
+    if unknown:v.update(status='uncertain',reason=('内容扣分的引文不是可定位的连续原文，不能采纳该内容判断。' if unresolved else '模型无法确定必答内容是否满足。')+'暂不生成总分；已保留语言和组织的模型分项，不将缺失项按零分或满分处理，不会自动重试。')
+    return v,dict(content_assessment=items,content_adjustments=adjustments,model_component_scores_cents=proposed,optional_feedback=optional,suggestions=suggestions,unresolved_content_requirements=unresolved,partial_valid_dimensions=['language','organization'] if unknown else [])
 
 def _cents(v,maximum):
     if type(v) not in (int,float,str):raise ValueError('direct_score_invalid')
@@ -185,33 +197,56 @@ def _cents(v,maximum):
     if not n.is_finite() or n!=n.to_integral_value() or not 0<=n<=maximum:raise ValueError('direct_score_invalid')
     return int(n)
 
+def _allocate(total,weights):
+    """Largest remainder, input order breaks ties; exact integer budget, no float drift."""
+    divisor=sum(weights);parts=[divmod(total*w,divisor) for w in weights]
+    out=[q for q,r in parts]
+    for i in sorted(range(len(parts)),key=lambda i:-parts[i][1])[:total-sum(out)]:out[i]+=1
+    return out
+
 def _semantic_scores(value,d):
     """New direct replies sum explicit independent meaning points; legacy facts stay legacy."""
     from copy import deepcopy
     from scoring_quotes import resolve_quote
     v=deepcopy(value);points=v.get('semantic_points');maximum=d['dimensions'];budget=maximum['semantic']
     if not isinstance(points,list) or (not points and budget) or len(points)>50:raise ValueError('semantic_points_missing')
-    spans=[];items=[];adjustments=[];unknown=False;model_total=0
+    from fractions import Fraction
+    spans=[];items=[];adjustments=[];unresolved=[];weights=[];credits=[];model_total=0
+    typed=d['source_metadata']['source_version'] in (TRANSLATION_VERSION,'practice-translation-meaning-points-v2')
     for p in points:
-        if not isinstance(p,dict) or set(p) not in ({'source_quote','max_score','score','reason'},{'source_quote','max_score','score','reason','basis_kind'}):raise ValueError('semantic_point_invalid')
+        numeric=isinstance(p,dict) and 'max_score' in p
+        fields={'source_quote','max_score','score','reason'} if numeric else {'source_quote','verdict','reason'}
+        if not isinstance(p,dict) or set(p) not in (fields,fields|{'basis_kind'}):raise ValueError('semantic_point_invalid')
         if not isinstance(p['reason'],str) or not p['reason'].strip():raise ValueError('semantic_point_invalid')
         try:a,b,quote=resolve_quote(p['source_quote'],d['policy']['source_text'])
         except ValueError:raise ValueError('semantic_source_invalid') from None
         if any(a<end and start<b for start,end in spans):raise ValueError('semantic_points_overlap')
-        spans.append((a,b));limit=_cents(p['max_score'],budget);earned=_cents(p['score'],limit)
+        spans.append((a,b))
+        if numeric:limit=_cents(p['max_score'],budget);earned=_cents(p['score'],limit)
+        else:
+            if p['verdict'] not in ('full','partial','none','unknown'):raise ValueError('semantic_point_invalid')
+            limit=100;earned={'full':100,'partial':50,'none':0,'unknown':0}[p['verdict']]
         model_total+=earned
         if not limit:raise ValueError('semantic_point_invalid')
-        if d['source_metadata']['source_version']==TRANSLATION_VERSION:
+        if typed:
             basis=p.get('basis_kind','equivalent' if earned==limit else None)
-            if basis not in ('equivalent','meaning_error','grammar_only','style_preference','unknown'):raise ValueError('semantic_basis_missing')
+            if basis is None:unresolved.append(dict(source_quote=quote,reason_code='semantic_basis_missing'))
+            elif basis not in ('equivalent','meaning_error','grammar_only','style_preference','unknown'):raise ValueError('semantic_basis_missing')
             if basis in ('equivalent','grammar_only','style_preference') and earned<limit:
                 adjustments.append(dict(source_quote=quote,model_score_cents=earned,program_score_cents=limit,reason_code='nonsemantic_basis',basis_kind=basis))
                 earned=limit
-            if basis=='unknown':unknown=True
+            if basis=='unknown' or not numeric and p['verdict']=='unknown':unresolved.append(dict(source_quote=quote,reason_code='model_uncertain'))
         item=dict(source_quote=quote,max_score_cents=limit,score_cents=earned,reason=p['reason'])
-        if d['source_metadata']['source_version']==TRANSLATION_VERSION:item['basis_kind']=basis
+        if typed:item['basis_kind']=basis
         items.append(item)
-    if sum(p['max_score_cents'] for p in items)!=budget:raise ValueError('semantic_budget_mismatch')
+        weights.append(limit);credits.append(Fraction(earned,limit))
+    normalized=sum(weights)!=budget
+    if normalized and d['source_metadata']['source_version']=='practice-translation-meaning-points-v1':raise ValueError('semantic_budget_mismatch')
+    limits=_allocate(budget,weights) if weights else []
+    exact=[limit*credit for limit,credit in zip(limits,credits)];awards=[int(n) for n in exact]
+    target=int(sum(exact)+Fraction(1,2))
+    for i in sorted(range(len(exact)),key=lambda i:-(exact[i]-awards[i]))[:target-sum(awards)]:awards[i]+=1
+    for p,limit,earned in zip(items,limits,awards):p.update(max_score_cents=limit,score_cents=earned)
     scores=v.get('scores');active={k for k,n in maximum.items() if n}
     if not isinstance(scores,dict) or set(scores) not in (active-{'semantic'},active,set(maximum)):raise ValueError('direct_scores_missing')
     total=sum(p['score_cents'] for p in items)
@@ -219,20 +254,37 @@ def _semantic_scores(value,d):
     v['scores']=dict(scores,semantic=total/100)
     reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
     v['reasons']=dict(reasons,semantic='；'.join(p['source_quote']+f"（{p['score_cents']/100:g}/{p['max_score_cents']/100:g}分）："+p['reason'] for p in items))
-    if unknown:v.update(status='uncertain',reason='模型无法确定某个语义点的实际意思，未生成建议分；原判断已保存，不会自动重试。')
-    return v,dict(semantic_points=items,semantic_adjustments=adjustments)
+    if unresolved:v.update(status='uncertain',reason=('模型未区分部分扣分来自意义偏差、语法还是润色。' if any(u['reason_code']=='semantic_basis_missing' for u in unresolved) else '模型无法确定部分语义点的实际意思。')+'暂不生成总分；已保留语法和表达的模型分项，原判断已保存，不会自动重试。')
+    return v,dict(semantic_points=items,semantic_adjustments=adjustments,semantic_budget_normalized=normalized,unresolved_semantic_points=unresolved,partial_valid_dimensions=['grammar','expression'] if unresolved else [])
+
+def _direct_json(raw):
+    """Only discard a separately closed optional-comments tail; never repair score fields."""
+    from translation_grading import parse_json
+    try:return parse_json(raw),{}
+    except ValueError as error:
+        if not isinstance(raw,str) or not isinstance(error.__cause__,json.JSONDecodeError) or error.__cause__.msg!='Extra data':raise
+        text=raw.lstrip();_,end=json.JSONDecoder().raw_decode(text);body=parse_json(text[:end]);tail=text[end:].strip()
+        if not isinstance(body,dict) or 'comments' in body or not re.match(r'^,\s*"comments"\s*:',tail):raise error
+        suffix=parse_json('{'+tail[1:])
+        if set(suffix)!={'comments'} or not isinstance(suffix['comments'],list):raise error
+        if any(not isinstance(c,dict) or set(c)!={'quote','explanation','suggestion'} or any(not isinstance(x,str) for x in c.values()) for c in suffix['comments']):raise error
+        return body,dict(discarded_json_tail=True,discarded_tail_comments=len(suffix['comments']))
 
 def score(raw,d,text):
-    from translation_grading import parse_json
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
-    v=parse_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
+    v,parse_meta=_direct_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
     if d['source_metadata'].get('source_version') in ESSAY_VERSIONS and v.get('status')!='uncertain':v,content_meta=_content_scores(v,d,text)
     if d['source_metadata'].get('source_version') in TRANSLATION_VERSIONS and v.get('status')!='uncertain':v,content_meta=_semantic_scores(v,d)
     uncertain=v.get('status')=='uncertain'
     if uncertain:
         if not isinstance(v.get('reason'),str) or not v['reason'].strip():raise ValueError('无法判断须说明原因')
         cents=None;components={k:None for k in maximum};reviews={}
+        reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
+        for k in content_meta.get('partial_valid_dimensions',[]):
+            if k not in maximum:continue
+            components[k]=_cents(v['scores'][k],maximum[k])
+            reviews[k]=dict(score_cents=components[k],reason=reasons[k] if isinstance(reasons.get(k),str) else '模型未提供本项说明。')
     else:
         scores=v.get('scores',v.get('components'))
         if not isinstance(scores,dict) or set(scores) not in (set(maximum),{k for k,n in maximum.items() if n}):raise ValueError('direct_scores_missing')
@@ -244,7 +296,7 @@ def score(raw,d,text):
         reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
         reasons={k:reasons.get(k,item.get('reason') if isinstance(item,dict) else None) for k,item in cells.items()}
         reviews={k:dict(score_cents=n,reason=reasons[k] if isinstance(reasons.get(k),str) else '模型未提供本项说明。') for k,n in components.items() if maximum[k]}
-    comments=v.get('comments');errors=[];hidden=0
+    comments=v.get('comments');errors=[];hidden=parse_meta.get('discarded_tail_comments',0)
     for item in comments[:10] if isinstance(comments,list) else []:
         try:
             a,b,quote=resolve_quote(item.get('quote'),text,whitespace=True)
@@ -257,6 +309,7 @@ def score(raw,d,text):
     priority=v.get('priority_action');steps=[priority] if isinstance(priority,str) and priority.strip() else []
     common=dict(errors=errors,feedback=v['reason'] if uncertain else feedback,next_steps=steps,strengths=[],coverage=[],component_reviews=reviews,can_adopt=not uncertain,needs_teacher_review=uncertain,risk_flags=['model_uncertain'] if uncertain else [],review_reason=v['reason'] if uncertain else None,component_max_scores={k:n/100 for k,n in maximum.items()},prompt_version=VERSION,scoring_mode='direct',discarded_annotations=hidden)
     common.update(content_meta)
+    common.update(parse_meta,partial_result=bool(content_meta.get('partial_valid_dimensions')))
     if content_meta:common['prompt_version']=d['source_metadata']['source_version']
     if kind!='translation':return dict(common,score=None if cents is None else cents/100,components={k:None if n is None else n/100 for k,n in components.items()})
     return dict(common,suggested_score=None if cents is None else cents/100,suggested_score_cents=cents,max_score=d['total_score_cents']/100,confidence_level='low' if uncertain else 'high',criteria_results=[],**{k+'_score':None if n is None else n/100 for k,n in components.items()})

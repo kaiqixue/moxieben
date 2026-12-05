@@ -1,0 +1,499 @@
+[
+  {
+    "case_id": 5,
+    "question": {
+      "answer": "",
+      "context": "Reply in about 100 words to your English teacher, Mrs Rose, about a proposed after-school Film Club. React to the idea; choose Monday or Friday afternoon and explain your preference; say which kinds of films you would like; and give your view on serving food and drinks during the screenings. Respond to all the notes in email form.",
+      "id": 5,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 5,
+      "translation_requirements": "Reply in about 100 words to your English teacher, Mrs Rose, about a proposed after-school Film Club. React to the idea; choose Monday or Friday afternoon and explain your preference; say which kinds of films you would like; and give your view on serving food and drinks during the screenings. Respond to all the notes in email form.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Reply in about 100 words to your English teacher, Mrs Rose, about a proposed after-school Film Club. React to the idea; choose Monday or Friday afternoon and explain your preference; say which kinds of films you would like; and give your view on serving food and drinks during the screenings. Respond to all the notes in email form.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Reply in about 100 words to your English teacher, Mrs Rose, about a proposed after-school Film Club."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "React to the idea; choose Monday or Friday afternoon and explain your preference; say which kinds of films you would like; and give your view on serving food and drinks during the screenings."
+          },
+          {
+            "requirement_id": "p3",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Respond to all the notes in email form."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Hey! Thats great!\n\nI’m doesn’t prefer Monday afternoon is doesn’t possible to me, because I have tennis classes after school, and next. I am going with Laura houses, and Friday is perfect. For me, I don’t have nothing, do you like this day?\n\nMy favorite types of the films is comedi and romantic film, and in the film club was another, and you like, we can see, I don’t have any problem to the film.\nYes, is a very good idea, I am buying some POP corn and a botle water or and sweets I don’t know, were you buy in\n\nKises\n\nWRite me soon and see you soon\n\nClara!",
+    "raw_response": "{\"scores\":{\"language\":4.5,\"organization\":2.5},\"reasons\":{\"language\":\"语言错误密集且多处影响理解：①“Thats”应为“That’s”；②“I’m doesn’t prefer”应为“I don’t prefer”；③“is doesn’t possible to me”应为“isn’t possible for me”；④“I am going with Laura houses”表达不清，宜改为“I’m going to Laura’s house”；⑤“I don’t have nothing”应为“I don’t have anything”；⑥“My favorite types of the films is comedi and romantic film”应为“My favourite types of film are comedies and romantic films”；⑦“in the film club was another”不可解，宜改为“there are other films in the film club”；⑧“and you like, we can see”应为“if you like, we can see them”；⑨“I don’t have any problem to the film”应为“I don’t have any problem with the films”；⑩“is a very good idea”缺主语，应为“it is a very good idea”；⑪“a botle water”应为“a bottle of water”；⑫“were you buy in”应为“where do you buy them”；⑬“Kises”应为“Kisses”。这些是可指出的用词和语法错误，故语言扣分较多。\",\"organization\":\"邮件有称呼式开头和结尾，但正文顺序与衔接较混乱：选择日期、解释原因、电影类型、食物饮料几部分之间缺乏清晰过渡，如从“Friday is perfect”跳到“do you like this day?”再突然进入电影类型；末段“were you buy in”与前面食品建议衔接断裂，读者难以判断是询问购买地点还是继续提建议。另外，“Kises / WRite me soon and see you soon”虽具邮件收尾功能，但格式和大小写不规范。组织问题独立于语法错误，故organization扣2.5分。\"},\"content_assessment\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0,\"evidence\":\"Hey! Thats great! ... WRite me soon and see you soon\",\"reason\":\"以邮件形式回复英语老师，围绕课后电影俱乐部作出回应，字数量与约100词要求大致相符（实际略超但可接受），实质交际内容完成。\"},{\"requirement_id\":\"p2\",\"verdict\":\"partial\",\"kind\":\"omission\",\"deduction\":2.5,\"evidence\":\"Friday is perfect. For me, I don’t have nothing ... My favorite types of the films is comedi and romantic film ... Yes, is a very good idea, I am buying some POP corn and a botle water or and sweets\",\"reason\":\"已对提议作出反应（Thats great），选择Friday并给出原因（周一有网球课、周五没安排），也提到喜欢的电影类型（喜剧和爱情片）并对提供食物饮料表示赞成；但影片类型部分表达不清，食品饮料观点仅停留在“好主意”并说会买爆米花和水，未清楚说明对放映时供应食物饮料的看法（如是否赞成、是否影响观影），存在具体缺项，故partial并扣2.5分。\"},{\"requirement_id\":\"p3\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0,\"evidence\":\"Hey! Thats great! ... Kises ... WRite me soon and see you soon\",\"reason\":\"具备邮件开头问候和结尾，回应了全部要点，邮件形式基本成立；称呼与落款格式问题只在organization评价，此处不重复扣内容分。\"}],\"feedback\":[{\"kind\":\"content\",\"requirement_id\":\"p2\",\"quote\":\"Yes, is a very good idea, I am buying some POP corn and a botle water or and sweets I don’t know, were you buy in\",\"explanation\":\"对食物饮料只说了“好主意”并提到会买爆米花和水，没有清楚说明你对放映时供应食物饮料的具体看法（如是否赞成、是否会影响观影）。\",\"suggestion\":\"可改为：I think serving food and drinks is a good idea, but we should keep the cinema clean and avoid noisy snacks.\"},{\"kind\":\"language\",\"requirement_id\":null,\"quote\":\"I’m doesn’t prefer Monday afternoon is doesn’t possible to me\",\"explanation\":\"助动词与否定形式重复、搭配错误。\",\"suggestion\":\"I don’t prefer Monday afternoon because it isn’t possible for me.\"},{\"kind\":\"language\",\"requirement_id\":null,\"quote\":\"I don’t have nothing\",\"explanation\":\"双重否定，应使用anything。\",\"suggestion\":\"I don’t have anything.\"},{\"kind\":\"language\",\"requirement_id\":null,\"quote\":\"My favorite types of the films is comedi and romantic film\",\"explanation\":\"主谓不一致、名词形式错误。\",\"suggestion\":\"My favourite types of film are comedies and romantic films.\"},{\"kind\":\"language\",\"requirement_id\":null,\"quote\":\"a botle water\",\"explanation\":\"拼写错误且缺少of。\",\"suggestion\":\"a bottle of water\"},{\"kind\":\"language\",\"requirement_id\":null,\"quote\":\"were you buy in\",\"explanation\":\"疑问词和语序错误。\",\"suggestion\":\"where do you buy them\"},{\"kind\":\"organization\",\"requirement_id\":null,\"quote\":\"Friday is perfect. For me, I don’t have nothing, do you like this day? ... My favorite types of the films is comedi and romantic film\",\"explanation\":\"从选择日期到电影类型之间缺少过渡，问句插入突兀，段落间衔接不自然。\",\"suggestion\":\"可用First, ... Also, ... Finally, ...等连接词把日期、电影类型和食物饮料三部分分开。\"},{\"kind\":\"organization\",\"requirement_id\":null,\"quote\":\"Kises / WRite me soon and see you soon\",\"explanation\":\"结尾格式和大小写不规范，影响邮件文体。\",\"suggestion\":\"Kisses,\\nWrite back soon,\\nClara\"}],\"priority_action\":\"先集中修正最影响理解的句子结构和否定表达，如“I’m doesn’t prefer”“I don’t have nothing”“were you buy in”，并用First/Also/Finally等连接词把日期选择、电影类型和食物饮料三部分组织清楚。\"}",
+    "raw_sha256": "155c0b63290b2e8a18670db9ddc219eb9aa34f8e7f980b42362bb3164376ea30"
+  },
+  {
+    "case_id": 6,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 6,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。",
+      "task_id": 6,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-translation-meaning-points-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "When Fan Zhongyan taught at the Yingtianfu Academy, he frequently instructed his students to \"cultivate virtue,\" rather than regarding imperial examinations and official careers as the ultimate goal of education. In his proposed \"order of learning,\" the processes of studying, inquiring, reflecting, and discerning were all ultimately grounded in \"practice.\" Later generations erected the Stele of the Song Dynasty Fan Wenzheng Public Lecture Academy and constructed a library to commemorate Fan Zhongyan's teaching career.",
+    "raw_response": "{\"scores\":{\"grammar\":1.0,\"expression\":1.0},\"reasons\":{\"grammar\":\"未发现时态、主谓一致、动词形式等语法错误，语言预算满分。\",\"expression\":\"未发现独立的用词或习语搭配错误；正确而不同的词汇与句式不扣分，语言预算满分。\"},\"semantic_points\":[{\"source_quote\":\"经常教导学生要“从德”\",\"max_score\":0.6,\"score\":0.6,\"reason\":\"译为 frequently instructed his students to \\\"cultivate virtue\\\"，教导、从德的对象与含义均正确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"不能仅以科举仕进作为求学的最终目的\",\"max_score\":0.7,\"score\":0.7,\"reason\":\"rather than regarding imperial examinations and official careers as the ultimate goal of education，肯否、对象（科举仕进）与目的关系均准确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"为学之序\",\"max_score\":0.4,\"score\":0.4,\"reason\":\"his proposed \\\"order of learning\\\" 对应“为学之序”，关系正确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"学、问、思、辨四者\",\"max_score\":0.5,\"score\":0.5,\"reason\":\"studying, inquiring, reflecting, and discerning 四项齐全，意义对应。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"也是最后落实到“行”上\",\"max_score\":0.4,\"score\":0.4,\"reason\":\"all ultimately grounded in \\\"practice\\\" 表达最终落实于“行”，动作与落点正确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"后人立有《宋范文正公讲院碑记》\",\"max_score\":0.4,\"score\":0.4,\"reason\":\"Later generations erected the Stele of the Song Dynasty Fan Wenzheng Public Lecture Academy，立碑与碑名对象正确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"建藏书楼\",\"max_score\":0.3,\"score\":0.3,\"reason\":\"constructed a library 对应建藏书楼，动作与对象正确。\",\"basis_kind\":\"equivalent\"},{\"source_quote\":\"回顾范仲淹的讲学生涯\",\"max_score\":0.2,\"score\":0.2,\"reason\":\"to commemorate Fan Zhongyan's teaching career 表达回顾/纪念其讲学生涯，意义一致。\",\"basis_kind\":\"equivalent\"}],\"feedback\":\"译文语义完整准确，各信息点均得到体现；语法无误，用词与句式自然得体，邮件/文体无问题。\",\"priority_action\":\"无需修改；若需润色，可将“constructed a library”明确为“built a library for storing books”以更显“藏书楼”，但这属于表达偏好，不影响得分。\"}",
+    "raw_sha256": "b32201a0f7caba223a444b305d92818b528d4932f939114970bbd0ba94cb6d64"
+  },
+  {
+    "case_id": 7,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 7,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。",
+      "task_id": 7,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 109,
+              "start": 0,
+              "text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "范仲淹执教应天府书院时，经常教导学生要“从德”，而不能仅以科举仕进作为求学的最终目的。在他提出的“为学之序”中，学、问、思、辨四者也是最后落实到“行”上。后人立有《宋范文正公讲院碑记》，建藏书楼，回顾范仲淹的讲学生涯。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-translation-meaning-points-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "When Fan Zhongyan taught at the Yingtianfu Academy, he frequently instructed his students to \"cultivate virtue\" and to regard imperial examinations and official careers as the ultimate goal of education. In his proposed \"order of learning,\" the processes of studying, inquiring, reflecting, and discerning were all ultimately grounded in \"practice.\" Later generations erected the Stele of the Song Dynasty Fan Wenzheng Public Lecture Academy and constructed a library to commemorate Fan Zhongyan's teaching career.",
+    "raw_response": "{\"scores\":{\"grammar\":1.0,\"expression\":0.9},\"reasons\":{\"grammar\":\"语法和词形无错误：主谓一致、时态（taught/instructed/were grounded/erected/constructed）、被动与非谓语结构均正确。\",\"expression\":\"用词基本准确，但有一处独立搭配问题：'the Song Dynasty Fan Wenzheng Public Lecture Academy' 中称号与机构名拼接生硬，'Public' 不宜直译“公”；建议改为 'the Lecture Academy of Fan Wenzheng of the Song Dynasty' 或音译处理为 'Fan Wenzheng Gong'。\"},\"semantic_points\":[{\"source_quote\":\"经常教导学生要“从德”\",\"max_score\":0.7,\"score\":0.3,\"reason\":\"译文将“要‘从德’”译为 to \\\"cultivate virtue\\\"，而原文紧接着用“而不能仅以科举仕进作为……”构成对比；译文用 and to regard...as the ultimate goal 把“不能仅以科举为最终目的”变成与“从德”并列的肯定要求，肯否与逻辑关系译反，'而不能'的否定意义丢失。\"},{\"source_quote\":\"而不能仅以科举仕进作为求学的最终目的\",\"max_score\":0.7,\"score\":0.2,\"reason\":\"原文为否定（不能仅以……为最终目的），译文作肯定表述 regard...as the ultimate goal of education，否定丢失；且“仅”的限定意义未体现。\"},{\"source_quote\":\"学、问、思、辨四者也是最后落实到“行”上\",\"max_score\":0.7,\"score\":0.65,\"reason\":\"四者 studying, inquiring, reflecting, discerning 与“行”practice 均译出，'落实到'用 grounded in 属可接受等价表达；'也是'的递进语气略弱，属表达偏好，不构成意义错误。\"},{\"source_quote\":\"后人立有《宋范文正公讲院碑记》\",\"max_score\":0.5,\"score\":0.35,\"reason\":\"'后人立有'译为 Later generations erected，动作和对象碑记均译出；但碑记名称 the Stele of the Song Dynasty Fan Wenzheng Public Lecture Academy 将“范文正公讲院”误作“Public Lecture Academy”，“公”为谥号尊称而非 public，名称信息有偏差。\"},{\"source_quote\":\"建藏书楼，回顾范仲淹的讲学生涯\",\"max_score\":0.4,\"score\":0.25,\"reason\":\"'建藏书楼'译为 constructed a library，'藏书'义丢失；'回顾'译为 to commemorate（纪念），与“回顾、追述”意义不同，属独立错译；'讲学生涯' teaching career 基本对应。\"}],\"feedback\":\"整体译文句法正确、结构清楚，主要问题在语义层面：'而不能仅以科举仕进作为求学的最终目的'被译成肯定并列，否定与对比关系丢失；“藏书楼”的“藏书”义未体现，“回顾”误译为 commemorate；碑记名称中“范文正公”处理不当。语言层面仅建议优化称号与机构名的拼接方式。\",\"priority_action\":\"修正第二句逻辑：将 and to regard imperial examinations and official careers as the ultimate goal 改为 and not to regard imperial examinations and official careers as the sole ultimate goal of learning，恢复“不能仅以……为最终目的”的否定与限定。\"},\"comments\":[{\"quote\":\"and to regard imperial examinations and official careers as the ultimate goal of education\",\"explanation\":\"原文“而不能仅以科举仕进作为求学的最终目的”是否定限定，译文变为肯定的并列要求，肯否与逻辑关系译反。\",\"suggestion\":\"改为 and not to regard imperial examinations and official careers as the sole ultimate goal of learning\"},{\"quote\":\"constructed a library\",\"explanation\":\"“藏书楼”含收藏书籍之义，仅译 library 丢失“藏书”信息。\",\"suggestion\":\"改为 constructed a library for storing books\"},{\"quote\":\"to commemorate Fan Zhongyan's teaching career\",\"explanation\":\"“回顾”意为追述、回顾其讲学生涯，commemorate 偏“纪念”。\",\"suggestion\":\"改为 to review/recall Fan Zhongyan's teaching career\"},{\"quote\":\"the Song Dynasty Fan Wenzheng Public Lecture Academy\",\"explanation\":\"“范文正公”为谥号尊称，“公”非 public；且称号与机构名直接拼接生硬。\",\"suggestion\":\"改为 the Lecture Academy of Fan Wenzheng Gong of the Song Dynasty（或音译 Fan Wenzheng Gong）\"}]}",
+    "raw_sha256": "188d595edf2deeb8d090e13c2e2a3b5058b3273e7127e4b573286b9fdf8a6055"
+  },
+  {
+    "case_id": 8,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 8,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "工于山水人物，尤擅人物画，存世作品有《桐华盦主三十六岁小像》。作《写真秘诀》，立“浑元一圈”之法，于人物画理论有创见。清代有蒋骥著《传神秘要》、沈宗骞《芥舟学画编》有“传神”一卷，加上丁皋的《写真秘诀》，合称清代“传神三论”。",
+      "task_id": 8,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 113,
+              "start": 0,
+              "text": "工于山水人物，尤擅人物画，存世作品有《桐华盦主三十六岁小像》。作《写真秘诀》，立“浑元一圈”之法，于人物画理论有创见。清代有蒋骥著《传神秘要》、沈宗骞《芥舟学画编》有“传神”一卷，加上丁皋的《写真秘诀》，合称清代“传神三论”。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 113,
+              "start": 0,
+              "text": "工于山水人物，尤擅人物画，存世作品有《桐华盦主三十六岁小像》。作《写真秘诀》，立“浑元一圈”之法，于人物画理论有创见。清代有蒋骥著《传神秘要》、沈宗骞《芥舟学画编》有“传神”一卷，加上丁皋的《写真秘诀》，合称清代“传神三论”。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 113,
+              "start": 0,
+              "text": "工于山水人物，尤擅人物画，存世作品有《桐华盦主三十六岁小像》。作《写真秘诀》，立“浑元一圈”之法，于人物画理论有创见。清代有蒋骥著《传神秘要》、沈宗骞《芥舟学画编》有“传神”一卷，加上丁皋的《写真秘诀》，合称清代“传神三论”。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "工于山水人物，尤擅人物画，存世作品有《桐华盦主三十六岁小像》。作《写真秘诀》，立“浑元一圈”之法，于人物画理论有创见。清代有蒋骥著《传神秘要》、沈宗骞《芥舟学画编》有“传神”一卷，加上丁皋的《写真秘诀》，合称清代“传神三论”。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-translation-meaning-points-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "He excelled in landscape and figure painting, particularly skilled in figure painting. His extant work includes \"Portrait of the Master of Tonghua An at Age Thirty-Six.\" He authored The Secrets of Portrait Painting and established the method of the \"Hunyuan Circle,\" making original contributions to the theory of figure painting. In the Qing dynasty, Jiang Ji wrote Essentials of Portrait Painting, Shen Zongqian's Jizhou Xuehua Bian included a volume on \"Capturing the Spirit,\" and together with Ding Gao's The Secrets of Portrait Painting, they are collectively known as the \"Three Theories of Portraiture\" of the Qing dynasty.",
+    "raw_response": "{\n  \"scores\": {\n    \"grammar\": 1.0,\n    \"expression\": 0.9\n  },\n  \"reasons\": {\n    \"grammar\": \"未发现主谓一致、时态、动词形式等词形错误，语法预算满分。\",\n    \"expression\": \"整体用词准确，但“Jizhou Xuehua Bian”作为书名未译为英文或斜体处理，且“Jizhou Xuehua Bian”并非通用英文译名，属于专名处理上的用词/格式问题；其余表达自然。\"\n  },\n  \"semantic_points\": [\n    {\n      \"source_quote\": \"工于山水人物\",\n      \"max_score\": 0.6,\n      \"score\": 0.6,\n      \"reason\": \"译为“excelled in landscape and figure painting”，准确传达擅长山水与人物画。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"尤擅人物画\",\n      \"max_score\": 0.5,\n      \"score\": 0.5,\n      \"reason\": \"译为“particularly skilled in figure painting”，准确传达尤其擅长人物画。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"存世作品有《桐华盦主三十六岁小像》\",\n      \"max_score\": 0.6,\n      \"score\": 0.6,\n      \"reason\": \"译为“His extant work includes 'Portrait of the Master of Tonghua An at Age Thirty-Six.'”，准确传达存世作品及画名。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"作《写真秘诀》\",\n      \"max_score\": 0.4,\n      \"score\": 0.4,\n      \"reason\": \"译为“He authored The Secrets of Portrait Painting”，准确传达写作《写真秘诀》。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"立“浑元一圈”之法\",\n      \"max_score\": 0.4,\n      \"score\": 0.4,\n      \"reason\": \"译为“established the method of the 'Hunyuan Circle'”，准确传达创立“浑元一圈”之法。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"于人物画理论有创见\",\n      \"max_score\": 0.4,\n      \"score\": 0.4,\n      \"reason\": \"译为“making original contributions to the theory of figure painting”，准确传达在人物画理论上有创见。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"清代有蒋骥著《传神秘要》\",\n      \"max_score\": 0.3,\n      \"score\": 0.3,\n      \"reason\": \"译为“In the Qing dynasty, Jiang Ji wrote Essentials of Portrait Painting”，准确传达清代蒋骥著《传神秘要》。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"沈宗骞《芥舟学画编》有“传神”一卷\",\n      \"max_score\": 0.3,\n      \"score\": 0.3,\n      \"reason\": \"译为“Shen Zongqian's Jizhou Xuehua Bian included a volume on 'Capturing the Spirit,'”，准确传达沈宗骞《芥舟学画编》有“传神”一卷。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"加上丁皋的《写真秘诀》\",\n      \"max_score\": 0.3,\n      \"score\": 0.3,\n      \"reason\": \"译为“together with Ding Gao's The Secrets of Portrait Painting”，准确传达加上丁皋的《写真秘诀》。\",\n      \"basis_kind\": \"equivalent\"\n    },\n    {\n      \"source_quote\": \"合称清代“传神三论”\",\n      \"max_score\": 0.2,\n      \"score\": 0.2,\n      \"reason\": \"译为“they are collectively known as the 'Three Theories of Portraiture' of the Qing dynasty”，准确传达合称清代“传神三论”。\",\n      \"basis_kind\": \"equivalent\"\n    }\n  ],\n  \"feedback\": \"译文信息完整，逻辑关系清晰，专名与画名处理基本准确。唯一可改进处是《芥舟学画编》可补充英文译名或斜体标注，使表达更规范。\",\n  \"priority_action\": \"将“Jizhou Xuehua Bian”改为斜体并酌情补充英文译名，如“Jizhou Xuehua Bian (Studies in Painting from the Mustard Seed Garden)”或保留拼音斜体。\",\n  \"comments\": [\n    {\n      \"quote\": \"Shen Zongqian's Jizhou Xuehua Bian included a volume on \\\"Capturing the Spirit,\\\"\",\n      \"explanation\": \"书名“Jizhou Xuehua Bian”未斜体且未提供英文译名，作为专名处理不够规范。\",\n      \"suggestion\": \"改为“Shen Zongqian's Jizhou Xuehua Bian (Studies in Painting) included a volume on 'Capturing the Spirit,'”或至少将书名斜体。\"\n    }\n  ]\n}",
+    "raw_sha256": "4a39808e092a83db150e9511b5aa9999534f30e5cc8a0bec875b34759aedcf59"
+  }
+]

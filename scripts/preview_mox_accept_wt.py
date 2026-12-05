@@ -49,7 +49,7 @@ def main():
                 if 'We was happy.' in text:scores['language']*=.8
             elif text.startswith('Because'):scores['semantic']/=3
             raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
-            if d['task_type']=='translation' and d.get('protocol_version') in ('practice-translation-meaning-points-v1','practice-translation-meaning-points-v2'):
+            if d['task_type']=='translation' and d.get('protocol_version') in ('practice-translation-meaning-points-v1','practice-translation-meaning-points-v2','practice-translation-meaning-points-v3'):
                 raw['semantic_points']=[dict(source_quote=d['question'],max_score=d['budgets']['semantic'],score=scores['semantic'],basis_kind='equivalent' if scores['semantic']==d['budgets']['semantic'] else 'meaning_error',reason='Mock单点，仅测传输和持久化。')]
             if d.get('content_requirements'):
                 required=[r['requirement_id'] for r in d['content_requirements'] if r['role']=='required']
@@ -83,6 +83,12 @@ def main():
                 else:
                     raw=labelled(CASES[2 if mode=='consistency_style' else 3],'style_preference' if mode=='consistency_style' else 'grammar_only')
                     if mode=='consistency_independent':raw['semantic_points'][-1].update(basis_kind='meaning_error',score=.25,reason='构造：独立否定反译，另有独立语法错。')
+            if mode.startswith('public_'):
+                from test_public_protocol import CASES
+                if mode=='public_illegal':
+                    raw=json.loads(CASES[1]['raw_response']);raw['scores']['grammar']=-1
+                elif mode=='public_tail_good':raw=CASES[1]['raw_response']+',"comments":[{"quote":"bad optional quote","explanation":"discard","suggestion":"discard"}]}'
+                else:raw=next(c['raw_response'] for c in CASES if c['case_id']==int(mode.split('_')[1]))
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')
@@ -121,7 +127,7 @@ def main():
             raw=translation_receipt(data['student_answer'])
         else:
             stats['rules']+=1;raise AssertionError('Unexpected rule preparation/provider request')
-        return io.BytesIO(json.dumps(dict(model='controlled-mock',choices=[dict(message=dict(content=json.dumps(raw,ensure_ascii=False)),finish_reason='stop')],usage=dict(prompt_tokens=0,completion_tokens=0,total_tokens=0))).encode())
+        return io.BytesIO(json.dumps(dict(model='controlled-mock',choices=[dict(message=dict(content=raw if isinstance(raw,str) else json.dumps(raw,ensure_ascii=False)),finish_reason='stop')],usage=dict(prompt_tokens=0,completion_tokens=0,total_tokens=0))).encode())
     with app.test_client() as c:
         html=c.get('/teacher/register').text;csrf=re.search('name="csrf_token" value="([^"]+)"',html)[1]
         c.post('/teacher/register',data=dict(csrf_token=csrf,name='Synthetic teacher',email='accept@example.test',password='Synthetic123',confirm_password='Synthetic123'))

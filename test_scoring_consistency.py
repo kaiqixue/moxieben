@@ -46,7 +46,9 @@ class ConsistencyTests(unittest.TestCase):
             self.assertEqual(r['suggested_score'],total);self.assertEqual(r['semantic_score'],3)
             self.assertTrue(r['semantic_adjustments']);self.assertEqual(raw,before)
             # Old unlabelled losses are not guessed from Chinese explanations.
-            with self.assertRaisesRegex(ValueError,'semantic_basis_missing'):direct.score(c['raw_response'],d,c['student_answer'])
+            unresolved=direct.score(c['raw_response'],d,c['student_answer'])
+            self.assertIsNone(unresolved['suggested_score']);self.assertFalse(unresolved['can_adopt'])
+            self.assertTrue(unresolved['unresolved_semantic_points'])
 
     def test_independent_meaning_error_and_grammar_both_survive(self):
         c=CASES[3];d=direct.definition(c['question']);raw=labelled(c,'meaning_error')

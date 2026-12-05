@@ -62,7 +62,12 @@ class EssayContentBasisTests(unittest.TestCase):
             if defect=='bad_deduction':raw['content_assessment'][0]['deduction']=11
             if defect=='no_quality_evidence':raw['content_assessment'][0].update(verdict='partial',kind='underdeveloped',deduction=1,evidence='invented')
             if defect=='illegal_language':raw['scores']['language']=11
-            with self.subTest(defect=defect),self.assertRaises(ValueError):direct.score(raw,d,CASES[3]['student_answer'])
+            with self.subTest(defect=defect):
+                if defect=='no_quality_evidence':
+                    r=direct.score(raw,d,CASES[3]['student_answer'])
+                    self.assertIsNone(r['score']);self.assertFalse(r['can_adopt'])
+                else:
+                    with self.assertRaises(ValueError):direct.score(raw,d,CASES[3]['student_answer'])
 
     def test_original_receipts_keep_original_scores(self):
         for c,score in zip(CASES,[25,21,24,23.5]):
