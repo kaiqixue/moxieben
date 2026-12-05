@@ -1,0 +1,16 @@
+{
+  "essay": {
+    "required": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+    "optional": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+    "text": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed.\n\nI enjoy it.\n\nI hope you can join us next week.\n\nBest,\nLi Hua",
+    "addition": "I enjoy it because discussing books with my classmates helps me discover new authors.",
+    "points": 25
+  },
+  "translation": {
+    "source": "尽管天气很冷，他还是决定步行去学校。",
+    "reference": "Although it was very cold, he decided to walk to school.",
+    "wrong": "Because it was very cold, he decided to walk to school.",
+    "alternative": "Despite the cold weather, he chose to go to school on foot.",
+    "points": 5
+  }
+}

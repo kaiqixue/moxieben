@@ -38,6 +38,9 @@ def main():
         if prompt.startswith('按固定课堂档位评价应用文。'):
             stats['writing']+=1;d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer']
             raw=receipt(text,'I liked it because' not in text,'We was happy.' in text,mode=='duplicate')
+            if d.get('requirement_roles',{}).get('p2')=='optional' and mode!='optional_wrong_penalty':
+                raw['components']['content'].update(band_id='complete',deductions=[])
+                if mode=='optional_unknown':raw['coverage'][1].update(verdict='unknown',evidence='')
             if mode=='bad_comment':raw['comments']=[dict(quote='invented correction location',explanation='bad location',suggestion='hidden')]
             if mode=='comments_object':raw['comments']={}
             if mode=='comments_null':raw['comments']=None

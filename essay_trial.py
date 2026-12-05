@@ -8,6 +8,7 @@ PROTOCOL_VERSION='essay-language-evidence-1'
 LANGUAGE_CATEGORIES={'grammar':('subject_verb_agreement','verb_form','tense','article','number','pronoun','preposition','sentence_structure'),
  'wording':('spelling','word_choice','collocation')}
 FUNCTION_WORDS=frozenset('a an the am is are was were be been being do does did has have had to of in on at for with by'.split())
+ROLE_VERSION='essay-requirement-role-1'
 DIMENSIONS=('content','language','organization')
 DESCRIPTIONS={
  'content':['没有可评价的任务内容','内容明显不足或主要任务未完成','主要内容可识别，但有必要任务遗漏或发展不足','任务基本完成，细节或发展略有不足','任务完整、相关，内容具体并支持交际目的'],
@@ -24,6 +25,32 @@ def task_points(text):
 
 def matches(d):return d.get('source_metadata',{}).get('source_version')==VERSION
 
+def requirement_roles(q,d):
+    """Only explicit instruction forms; teacher ID rules override sentence modality."""
+    import writing_grading
+    points=writing_grading.config(q.get('writing_config'),'essay')['key_points'];roles={}
+    names={'required':'required','optional':'optional','必答':'required','选答':'optional','可选':'optional'}
+    for p in points:
+        text=p['text'].strip();label=re.match(r'^(?:\[(required|optional|必答|选答)\]|(必答|选答|可选)[:：])\s*',text,re.I)
+        if label:role=names[(label[1] or label[2]).lower()]
+        elif re.match(r'^(?:you may (?:also )?(?:mention|explain|describe|include|add|discuss|write|invite)\b|optionally[,，:]\s*)',text,re.I):
+            mixed=r'\b(?:and|but) you (?:must|need to)\b|[;；]\s*(?:write|include|explain|describe|you must)\b'
+            role='ambiguous' if re.search(mixed,text,re.I) else 'optional'
+        elif re.search(r'(?:^|[;:,，]|\b(?:and|but)\s+)\s*you (?:may|might|could|can)\b|\bif (?:appropriate|relevant|useful)\b|^(?:perhaps|consider)\b',text,re.I):role='ambiguous'
+        else:role='required'  # Teacher-listed points/ordinary imperatives are required by default.
+        roles[p['requirement_id']]=role
+    overrides={}
+    for line in ('\n'.join([d['policy'].get('requirements',''),*d['policy'].get('special_cases',[])])).splitlines():
+        command=re.fullmatch(r'\s*(?:\[([A-Za-z0-9_-]+)\]|(p\d+))\s*[:：]\s*(required|optional|必答|选答|可选)\s*[.。]?\s*',line,re.I)
+        if not command:continue
+        rid=command[1] or command[2];role=names[command[3].lower()]
+        if rid not in roles:raise ValueError('教师必答/选答规则中的要点编号不存在')
+        if rid in overrides and overrides[rid]!=role:raise ValueError('同一要点的必答/选答规则冲突')
+        overrides[rid]=role
+    roles.update(overrides)
+    if 'ambiguous' in roles.values():raise ValueError('题目含不明确或混合要求，请用 [要点编号]: required/optional 明确必答或选答')
+    return roles
+
 def definition(q,instructions=''):
     from scoring_standards import draft_for_question,validate_for_publish
     d=draft_for_question(q);total=d['total_score_cents'];budgets={}
@@ -35,7 +62,8 @@ def definition(q,instructions=''):
     if budgets:d['dimensions']=budgets
     d['standard_type']='teacher_custom';d['source_metadata']=dict(source_version=VERSION,scope='固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核；证据协议：'+PROTOCOL_VERSION)
     d['policy']['requirements']=q.get('context','')+'\n'+instructions
-    d['policy']['special_cases']=['遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。']
+    d['policy']['special_cases']=['遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。','选答项只用于反馈，不参与必答覆盖、遗漏扣分或内容满档限制。']
+    requirement_roles(q,d)
     d['score_bands']={}
     for k,n in d['dimensions'].items():
         awards=[0,n*4//10,n*6//10,n*8//10,n]
@@ -54,26 +82,32 @@ def prompt(q,d,text):
       '语言类别：'+json.dumps(LANGUAGE_CATEGORIES)+'。局部更正须确实改变原文，只有一处连续修改、两侧各最多2个词或标点；不能补写缺失的任务内容。'
       '纯插入或删除只接受这些局部虚词：'+', '.join(sorted(FUNCTION_WORDS))+'。不可新增原因等实质信息；多处错误分成不同根因；无法提供局部依据时保留review_reason而非凭感觉扣分。'
       '组织只接受structure或register。语言与组织requirement_id必须null且quote须为真实、唯一学生原句；遗漏不能伪装成语言错误。协议版本：'+PROTOCOL_VERSION+'。'
-      '同一根因跨维度禁止重复扣分。coverage逐项返回{requirement_id,verdict:met/partial/missing/unknown,evidence:学生引文或空串}。'
+      '同一根因跨维度禁止重复扣分。coverage中每个必答ID恰好一次；可以附加选答判断。每项为{requirement_id,verdict:met/partial/missing/unknown,evidence:学生引文或空串}。'
+      '严格遵循requirement_roles中冻结的必答/选答属性。optional的缺失或unknown仅反馈，不扣内容、语言或组织，不阻断其他有效分数；不得为了选答未写而降低档位。'
       '其余字段feedback中文总评、priority_action一条具体优先修改建议、comments:[{quote,explanation,suggestion}]（可空或省略的展示批注），review_reason字符串。'
       '真正无法判断时components=null、说明review_reason，不能用0代替。普通错误仍正常选择档位。'
       '完整任务且表达准确允许题目满分和comments=[]，不编造错误。未要求参考范文，不按模板逐字匹配。'
-      '数据：'+json.dumps(dict(question=q.get('context',''),requirements=d['policy']['requirements'],key_points=points,standard=d,student_answer=text),ensure_ascii=False))
+      '数据：'+json.dumps(dict(question=q.get('context',''),requirements=d['policy']['requirements'],key_points=points,requirement_roles=requirement_roles(q,d),requirement_role_version=ROLE_VERSION,standard=d,student_answer=text),ensure_ascii=False))
 
 def score(value,q,text):
     import writing_grading
     if not text.strip() or not q.get('context','').strip():raise ValueError('缺少题目或作答')
     v=deepcopy(writing_grading.parse_json(value));d=q['scoring_standard']['definition']
+    roles=requirement_roles(q,d)
     fields={'components','coverage','feedback','priority_action','review_reason'}
     if not isinstance(v,dict) or set(v)-{'comments'}!=fields:raise ValueError('作文档位回复字段不完整')
     if any(not isinstance(v[k],str) for k in ('feedback','priority_action','review_reason')) or not v['feedback'].strip() or not v['priority_action'].strip():raise ValueError('须有总评和具体优先建议')
-    points=writing_grading.config(q.get('writing_config'),'essay')['key_points'];ids={p['requirement_id'] for p in points};coverage={}
+    points=writing_grading.config(q.get('writing_config'),'essay')['key_points'];ids={p['requirement_id'] for p in points};coverage={};hidden_optional=[]
     if not isinstance(v['coverage'],list):raise ValueError('要点判断无效')
     for p in v['coverage']:
         if not isinstance(p,dict) or set(p)!={'requirement_id','verdict','evidence'} or not isinstance(p['requirement_id'],str) or p['requirement_id'] not in ids or p['requirement_id'] in coverage or p['verdict'] not in ('met','partial','missing','unknown'):raise ValueError('要点缺失、重复或未知')
-        if p['verdict'] in ('met','partial'):anchor_quote(p['evidence'],text,None,None)
+        if p['verdict'] in ('met','partial'):
+            try:anchor_quote(p['evidence'],text,None,None)
+            except ValueError:
+                if roles[p['requirement_id']]=='required':raise
+                hidden_optional.append(p['requirement_id'])
         coverage[p['requirement_id']]=p
-    if set(coverage)!=ids:raise ValueError('要点判断不完整')
+    if any(rid not in coverage for rid in ids if roles[rid]=='required'):raise ValueError('必答要点判断不完整')
     components={};reviews={};evidence={};roots=set()
     def locate(quote,identity):
         a,b=anchor_quote(quote,text,None,None)
@@ -98,6 +132,7 @@ def score(value,q,text):
                 if not isinstance(root,str) or not root or root in roots:raise ValueError('同根因重复扣分')
                 roots.add(root)
                 if kind=='task_omission':
+                    if isinstance(rid,str) and roles.get(rid)=='optional':raise ValueError('选答要求不得作为遗漏扣分依据')
                     if dim!='content' or not isinstance(rid,str) or rid not in coverage or coverage[rid]['verdict'] not in ('missing','partial'):raise ValueError('任务遗漏不得在语言或组织重复处罚')
                 else:
                     allowed={'content':('accuracy','development'),'language':('grammar','wording'),'organization':('structure','register')}
@@ -121,7 +156,7 @@ def score(value,q,text):
                         end=location['start']+before[b-1].end() if b>a else start
                         replacement=correction[after[c].start():after[e-1].end()] if e>c else ''
                         local_corrections.append(dict(root_cause_id=root,error_category=category,start=start,end=end,quote=text[start:end],replacement=replacement))
-            if dim=='content' and item['band_id']=='complete' and any(p['verdict']!='met' for p in coverage.values()):raise ValueError('内容遗漏与满分冲突')
+            if dim=='content' and item['band_id']=='complete' and any(p['verdict']!='met' for rid,p in coverage.items() if roles[rid]=='required'):raise ValueError('内容遗漏与满分冲突')
             if item['band_id']=='complete' and item['deductions']:raise ValueError('满分不能同时声称扣分')
             reviews[dim]=dict(reason=item['reason'],score_cents=award,band_id=item['band_id'],deductions=deepcopy(item['deductions']))
             if local_corrections:reviews[dim]['local_corrections']=local_corrections
@@ -135,8 +170,11 @@ def score(value,q,text):
             if set(c)!={'quote','explanation','suggestion'} or any(not isinstance(t,str) or not t.strip() for t in c.values()):raise ValueError('批注格式')
             e=locate(c['quote'],'comment:'+str(i));errors.append(dict(c,id=e['evidence_id'],start=e['start'],end=e['end'],type='writing'))
         except (ValueError,TypeError):hidden.append(i)
-    review=bool(v['review_reason'].strip() or any(p['verdict']=='unknown' for p in coverage.values()))
+    review=bool(v['review_reason'].strip() or any(p['verdict']=='unknown' for rid,p in coverage.items() if roles[rid]=='required'))
+    labels={p['requirement_id']:p['text'] for p in points}
+    required_coverage=[dict(p,requirement=labels[rid],requirement_role='required') for rid,p in coverage.items() if roles[rid]=='required']
+    optional_feedback=[dict(p,requirement=labels[rid]+'（选答，未写不扣分）',requirement_role='optional') for rid,p in coverage.items() if roles[rid]=='optional' and rid not in hidden_optional]
     return dict(score=None if review or not components else sum(r['score_cents'] for r in reviews.values())/100,components=components or None,
-        component_reviews=reviews,component_evidence=evidence,coverage=list(coverage.values()),errors=errors,feedback=v['feedback'],next_steps=[v['priority_action']],strengths=[],
+        component_reviews=reviews,component_evidence=evidence,coverage=required_coverage,optional_feedback=optional_feedback,discarded_optional_feedback=hidden_optional,requirement_roles=roles,requirement_role_version=ROLE_VERSION,errors=errors,feedback=v['feedback'],next_steps=[v['priority_action']],strengths=[],
         discarded_annotations=hidden,annotation_warnings=warnings,protocol_version=PROTOCOL_VERSION,component_max_scores={k:n/100 for k,n in d['dimensions'].items()},can_adopt=not review and bool(components),needs_teacher_review=review or not components,
         risk_flags=['model_uncertain'] if review else [],review_reason=v['review_reason'] or None,prompt_version=VERSION)
