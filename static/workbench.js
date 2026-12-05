@@ -134,6 +134,7 @@ const Workbench = (()=>{
         <a class="btn primary" href="/tasks/new?workflow=1" data-nav>新建作业</a>
         <button class="btn" id="workbench-upload" type="button" data-workbench-upload>上传答卷</button>
         <a class="btn" href="/classes" data-nav>管理班级</a>
+        ${$('meta[name=practice-enabled]')?'<a class="btn" href="/practice" data-nav>单独批改</a>':''}
       </nav>
       <div id="workbench-overview" class="workbench-overview" role="region" aria-label="工作概览"></div>
       <p id="workbench-update" class="notice" role="status" hidden></p>

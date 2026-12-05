@@ -5,7 +5,7 @@ const PracticeBatch=(()=>{
   const titles={questions:['导入题目','整套题目与教师参考答案'],answers:['导入学生作答','整套学生答案，按题号对应'],combined:['题目＋作答一起导入','混合材料自动整理']};
   const icons={questions:'<path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/>',answers:'<path d="M7 3h10v18H5V5h2M8 3v4h8V3M8 11h6M8 15h6M8 18h4"/>',combined:'<path d="m3 7 9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/>'};
   const fresh=()=>({materials:{questions:'',answers:'',combined:'',reference:''},rows:[],answers:[],kind:'translation',points:5,source_mode:'questions',teacher_prompt:'',image_ids:[],images_verified:false,job:null,results:[]});
-  const uid=()=>crypto.randomUUID(),e=v=>escapeHTML(v),$q=s=>document.querySelector(s),$$q=s=>[...document.querySelectorAll(s)],live=()=>version===state.routeVersion&&location.pathname==='/practice'&&!new URLSearchParams(location.search).has('id')&&!new URLSearchParams(location.search).has('single');
+  const uid=()=>crypto.randomUUID(),e=v=>escapeHTML(v),$q=s=>document.querySelector(s),$$q=s=>[...document.querySelectorAll(s)],live=()=>version===state.routeVersion&&location.pathname==='/practice'&&!new URLSearchParams(location.search).has('id')&&!new URLSearchParams(location.search).has('single')&&(new URLSearchParams(location.search).has('batch')||new URLSearchParams(location.search).get('view')==='batch');
   const message=t=>{if($q('#batch-message'))$q('#batch-message').textContent=t;};
   function capture(){if(!$q('#batch-material'))return;doc.materials[mode]=$q('#batch-material').value;doc.materials.reference=$q('#batch-reference').value;doc.teacher_prompt=$q('#batch-prompt').value;doc.kind=$q('#batch-kind').value;doc.points=Number($q('#batch-points').value);doc.images_verified=$q('#batch-image-verified').checked;}
   function body(){return {revision:doc.revision,materials:doc.materials,kind:doc.kind,points:doc.points,source_mode:mode,teacher_prompt:doc.teacher_prompt,image_ids:doc.image_ids,images_verified:doc.images_verified};}
@@ -16,7 +16,7 @@ const PracticeBatch=(()=>{
     mode=doc.source_mode||'questions';selected=doc.rows[0]?.row_id;paint();await history();schedule();}
   function paint(){if(!live())return;const working=doc.job&&['queued','running','interrupted'].includes(doc.job.state),ready=doc.rows.filter(r=>r.ready).length;
     $q('#breadcrumb').textContent='工作台 / 单独批改';
-    $q('#main').innerHTML=`<div class="batch-head"><div><h1>批改工作台</h1><p class="muted">整套放进来，自动对应，再一起批改。</p></div><div class="button-row"><button class="btn" data-batch="history">历史记录</button><button class="btn" data-batch="new">新一组</button><a class="btn" href="/practice?single=1" data-nav>单题详细试批</a></div></div>
+    $q('#main').innerHTML=`<div class="batch-head"><div><h1>整组材料试批</h1><p class="muted">按题号核对后一起批改，建议不计入班级成绩。</p></div><div class="button-row"><button class="btn" data-batch="history">历史记录</button><button class="btn" data-batch="new">新一组</button><a class="btn" href="/practice?single=1" data-nav>返回单题试批</a></div></div>
       ${!$q('meta[name=practice-enabled]')?'<p class="notice">当前环境未启用试批，请使用隔离试批地址。</p>':''}
       ${$q('meta[name=practice-mock]')?'<p class="notice">隔离演示 · Mock，识别与评分均为合成回复，不代表真实评分质量。</p>':''}
       <ol class="batch-steps" aria-label="批改步骤"><li class="done">1 导入材料</li><li class="${doc.job?'done':'current'}">2 核对对应</li><li class="${doc.job?'current':''}">3 查看批改</li></ol>
@@ -70,7 +70,7 @@ const PracticeBatch=(()=>{
     if(action==='edit'){capture();editing=!editing;pair();return;}
     if(action==='locate'){const r=doc.rows.find(r=>r.row_id===selected),text=r.student_answer,raw=$q('#batch-material'),i=raw.value.indexOf(text);if(i>=0){raw.focus();raw.setSelectionRange(i,i+text.length);raw.scrollIntoView({block:'center',behavior:'instant'});}else message('这份作答在其他材料入口中；切换到学生作答或综合材料可查看原文。');return;}
     if(action==='history'){$q('#batch-history').open=true;$q('#batch-history').scrollIntoView({block:'center'});history();return;}
-    if(action==='new'){if(dirty&&!confirm('有未保存材料，确定开始新一组？'))return;Nav.patchURL(new URLSearchParams());render();return;}
+    if(action==='new'){if(dirty&&!confirm('有未保存材料，确定开始新一组？'))return;Nav.patchURL(new URLSearchParams({view:'batch'}));render();return;}
     act(b,async()=>{
       if(action==='save')await save(false);
       if(action==='parse')await save(true);

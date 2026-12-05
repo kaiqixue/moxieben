@@ -26,7 +26,7 @@ def main():
     from flask import jsonify,request
     import settings
     app=create_app(dict(TESTING=True,DATA_DIR=str(data),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=True,PRACTICE_DIRECT_ENABLED=a.direct,SESSION_COOKIE_NAME='mox_accept_wt',GRADING_JOBS_AUTOSTART=True))
-    stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto');lock=threading.Lock();release=threading.Event();release.set()
+    stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto',ocr_requests=0,ocr_mode='success');lock=threading.Lock();release=threading.Event();release.set()
     @app.get('/_qa/stats')
     def status():return jsonify(dict(stats,worker_alive=bool(app.extensions['grading_jobs'].thread and app.extensions['grading_jobs'].thread.is_alive()),account_settings=a.account_settings,testing=app.testing))
     @app.post('/_qa/mode')
@@ -36,7 +36,19 @@ def main():
         if request.json.get('hold'):release.clear()
         else:release.set()
         return jsonify(held=not release.is_set())
-    app.extensions['practice_endpoints']=set(app.extensions['practice_endpoints'])|{'status','mode','gate'}
+    @app.post('/_qa/ocr')
+    def ocr_mode():
+        stats['ocr_mode']=request.json['mode'];stats['ocr_text']=request.json.get('text','Despite the cold weather, he chose to go to school on foot.')
+        with app.extensions['grading_jobs'].db() as conn:
+            uid=conn.execute('SELECT id FROM users WHERE email=?',('accept@example.test',)).fetchone()[0]
+            conn.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',[(f'teacher:{uid}:provider','paddle_cloud'),(f'teacher:{uid}:paddle_token','' if stats['ocr_mode']=='unconfigured' else 'mock-only')])
+        return jsonify(mode=stats['ocr_mode'])
+    def recognize(*args,**kwargs):
+        stats['ocr_requests']+=1
+        if stats['ocr_mode'] in ('failure','unconfigured'):raise ValueError('synthetic OCR failure')
+        if stats['ocr_mode']=='unknown':raise TimeoutError('synthetic timeout')
+        return dict(blocks=[dict(text=stats.get('ocr_text','Despite the cold weather, he chose to go to school on foot.'))])
+    app.extensions['practice_endpoints']=set(app.extensions['practice_endpoints'])|{'status','mode','gate','ocr_mode'}
     def provider(req,**kwargs):
         prompt=json.loads(req.data)['messages'][0]['content'][0]['text']
         with lock:
@@ -99,6 +111,9 @@ def main():
                 if mode=='atomic_no_context':raw['content_assessment']=[p for p in raw['content_assessment'] if next(r for r in d['content_requirements'] if r['requirement_id']==p['requirement_id'])['scoring_dimension']!='context']
                 if mode=='atomic_illegal':raw['scores']['language']=-1
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
+            if mode=='ux_errors':
+                raw.update(feedback='内容完整，有一处主谓一致问题。修改这一处后，可以保留其余表达。',priority_action='把“We was happy.”改为“We were happy.”，We搭配were。')
+                raw['comments']=[dict(kind='language',requirement_id=None,quote='We was happy.',explanation='主语We的过去时be动词应为were。',suggestion='We were happy.')]*2
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')
             if mode=='timeout':raise TimeoutError('synthetic timeout')
@@ -151,5 +166,6 @@ def main():
             app.testing=False
         else:stack.enter_context(patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,base_url='https://mock.invalid/v1',model='controlled-mock',api_key='mock-only')))
         stack.enter_context(patch('settings._open',side_effect=provider))
+        stack.enter_context(patch('settings.recognize_selected',side_effect=recognize))
         app.run(host='127.0.0.1',port=a.port,debug=False,use_reloader=False,threaded=True)
 if __name__=='__main__':main()
