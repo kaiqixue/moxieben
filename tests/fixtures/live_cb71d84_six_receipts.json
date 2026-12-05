@@ -1,0 +1,1592 @@
+[
+  {
+    "case_number": 1,
+    "native_engine": "writing",
+    "state": "failed",
+    "error_code": "invalid_model_response",
+    "raw_response": {
+      "components": {
+        "content": {
+          "band_id": "complete",
+          "reason": "邮件完整回应了两个要点：向Tom介绍最喜欢的校园活动并说明喜欢的原因，内容相关且具备基本交际目的。",
+          "evidence": [
+            "My favourite school activity is our reading club.",
+            "We meet in the library every Friday after class and take turns sharing a book we enjoyed."
+          ],
+          "deductions": []
+        },
+        "language": {
+          "band_id": "partial",
+          "reason": "语言基本可理解，但存在影响句子结构的错误（enjoyed后缺宾语）和用词不当（join us用于对方加入社团，此处应为参加活动）。",
+          "evidence": [
+            "We meet in the library every Friday after class and take turns sharing a book we enjoyed.",
+            "I hope you can join us next week."
+          ],
+          "deductions": [
+            {
+              "root_cause_id": "missing_object_after_enjoyed",
+              "kind": "grammar",
+              "error_category": "sentence_structure",
+              "requirement_id": null,
+              "quote": "sharing a book we enjoyed.",
+              "correction": "sharing a book we enjoyed reading."
+            },
+            {
+              "root_cause_id": "join_us_word_choice",
+              "kind": "wording",
+              "error_category": "word_choice",
+              "requirement_id": null,
+              "quote": "I hope you can join us next week.",
+              "correction": "I hope you can join us next week."
+            }
+          ]
+        },
+        "organization": {
+          "band_id": "strong",
+          "reason": "邮件格式清楚，有称呼、正文和结尾，段落划分合理；但喜欢原因仅一句“I enjoy it.”，展开不足，读者意识稍弱，属于少量衔接或文体问题。",
+          "evidence": [
+            "Dear Tom,",
+            "I enjoy it.",
+            "Best,"
+          ],
+          "deductions": [
+            {
+              "root_cause_id": "underdeveloped_reason_sentence",
+              "kind": "structure",
+              "requirement_id": null,
+              "quote": "I enjoy it.",
+              "review_reason": "原因句过短且独立成段，缺乏展开，影响段落间连贯性；但无法给出局部更正，保留评审说明而不强行扣分。"
+            }
+          ]
+        }
+      },
+      "coverage": [
+        {
+          "requirement_id": "p1",
+          "verdict": "met",
+          "evidence": "My favourite school activity is our reading club."
+        }
+      ],
+      "feedback": "邮件完整介绍了最喜欢的校园活动（阅读俱乐部）并说明喜欢它，基本完成交际任务。内容上原因句“I enjoy it.”过于简略，可补充具体理由使内容更充实；语言上有少量结构和用词问题，如“enjoyed”后缺宾语、“join us”使用不够准确；组织上格式规范，但原因段展开不足。",
+      "priority_action": "把“I enjoy it.”扩展为一句具体原因，例如说明在阅读俱乐部可以分享好书、听到不同观点或提高阅读兴趣。",
+      "comments": [
+        {
+          "quote": "I enjoy it.",
+          "explanation": "原因表达过于笼统，仅说明喜欢，没有解释为什么喜欢。",
+          "suggestion": "补充一个具体理由，如“I enjoy it because I can share great books and hear different ideas.”"
+        },
+        {
+          "quote": "sharing a book we enjoyed.",
+          "explanation": "enjoyed后缺少宾语，句子结构不完整。",
+          "suggestion": "改为“sharing a book we enjoyed reading.”"
+        },
+        {
+          "quote": "I hope you can join us next week.",
+          "explanation": "join us通常指加入组织或社团，此处邀请Tom参加一次活动，用词不够准确。",
+          "suggestion": "改为“I hope you can join us for the activity next week.”"
+        }
+      ],
+      "review_reason": "已按固定档位评价；组织维度中原因句展开不足的扣分依据无法做局部更正，保留说明。"
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "",
+        "context": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "id": 1,
+        "kind": "essay",
+        "number": 1,
+        "points": 25.0,
+        "scoring_mode": "strict",
+        "source_text": "",
+        "task_id": 1,
+        "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "variants": []
+      },
+      "key_points": [
+        {
+          "requirement_id": "p1",
+          "text": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it."
+        }
+      ],
+      "scoring_standard": {
+        "dimensions": {
+          "content": 1000,
+          "language": 1000,
+          "organization": 500
+        },
+        "policy": {
+          "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.\n",
+          "special_cases": [
+            "遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。",
+            "选答项只用于反馈，不参与必答覆盖、遗漏扣分或内容满档限制。"
+          ]
+        },
+        "question_type": "essay",
+        "score_bands": {
+          "content": [
+            {
+              "description": "没有可评价的任务内容",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "内容明显不足或主要任务未完成",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "主要内容可识别，但有必要任务遗漏或发展不足",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "任务基本完成，细节或发展略有不足",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "任务完整、相关，内容具体并支持交际目的",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "language": [
+            {
+              "description": "没有可评价的语言",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "频繁错误明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "错误较多但主要意思可理解",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "少量独立错误，表达总体清楚得体",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "准确自然，表达变化恰当；不因未用复杂结构扣分",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "organization": [
+            {
+              "description": "没有可评价的篇章",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "结构或文体明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 200,
+              "min_score_cents": 1
+            },
+            {
+              "description": "组织可辨但衔接或文体有明显问题",
+              "id": "partial",
+              "max_score_cents": 300,
+              "min_score_cents": 201
+            },
+            {
+              "description": "结构清楚，少量衔接或文体问题",
+              "id": "strong",
+              "max_score_cents": 400,
+              "min_score_cents": 301
+            },
+            {
+              "description": "组织连贯、文体和读者意识得当",
+              "id": "complete",
+              "max_score_cents": 500,
+              "min_score_cents": 401
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核；证据协议：essay-language-evidence-2",
+          "source_version": "practice-essay-anchored-v3"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 2500
+      },
+      "writing_config": {
+        "key_points": [
+          {
+            "requirement_id": "p1",
+            "text": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it."
+          }
+        ],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      },
+      "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed.\n\nI enjoy it.\n\nI hope you can join us next week.\n\nBest,\nLi Hua",
+      "total_score_cents": 2500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "writing-task-specific-v4-reliability"
+    }
+  },
+  {
+    "case_number": 2,
+    "native_engine": "writing",
+    "state": "succeeded",
+    "error_code": "",
+    "raw_response": {
+      "components": {
+        "content": {
+          "band_id": "complete",
+          "reason": "邮件完整介绍了最喜欢的学校活动（阅读俱乐部），包含时间、地点和活动方式，并表达希望对方加入的交际目的；选答的原因只写了“I enjoy it”，虽略简略但不影响必答任务完成。",
+          "evidence": [
+            "My favourite school activity is our reading club.",
+            "We meet in the library every Friday after class and take turns sharing a book we enjoyed.",
+            "I hope you can join us next week."
+          ],
+          "deductions": []
+        },
+        "language": {
+          "band_id": "strong",
+          "reason": "总体表达清楚，句式有变化，但存在一处冠词遗漏和一处代词使用不够自然，属于少量独立错误。",
+          "evidence": [
+            "take turns sharing a book we enjoyed",
+            "I enjoy it."
+          ],
+          "deductions": [
+            {
+              "root_cause_id": "missing_article",
+              "kind": "grammar",
+              "requirement_id": null,
+              "quote": "take turns sharing a book we enjoyed",
+              "error_category": "article",
+              "correction": "take turns sharing the book we enjoyed"
+            },
+            {
+              "root_cause_id": "pronoun_reference",
+              "kind": "grammar",
+              "requirement_id": null,
+              "quote": "I enjoy it.",
+              "error_category": "pronoun",
+              "correction": "I enjoy reading."
+            }
+          ]
+        },
+        "organization": {
+          "band_id": "complete",
+          "reason": "邮件格式完整，称呼、正文、结尾和署名清晰；段落短小但衔接自然，读者意识得当。",
+          "evidence": [
+            "Dear Tom,",
+            "Best,\nLi Hua"
+          ],
+          "deductions": []
+        }
+      },
+      "coverage": [
+        {
+          "requirement_id": "p1",
+          "verdict": "met",
+          "evidence": "My favourite school activity is our reading club."
+        },
+        {
+          "requirement_id": "p2",
+          "verdict": "partial",
+          "evidence": "I enjoy it."
+        }
+      ],
+      "feedback": "邮件任务完成，清楚介绍了阅读俱乐部并邀请Tom参加，格式规范。原因部分较简略，可适当展开；语言上注意冠词和代词的自然使用。",
+      "priority_action": "把“I enjoy it.”扩展为具体原因，例如说明喜欢分享书籍或与同学交流，并检查“a book”与“the book”的冠词选择。",
+      "comments": [
+        {
+          "quote": "take turns sharing a book we enjoyed",
+          "explanation": "此处用定冠词更自然，因为指代前面提到的阅读俱乐部活动中分享的书。",
+          "suggestion": "改为“take turns sharing the book we enjoyed”。"
+        },
+        {
+          "quote": "I enjoy it.",
+          "explanation": "“enjoy”后接代词指代活动虽可理解，但表达略显笼统。",
+          "suggestion": "可改为“I enjoy reading and sharing books with others.”并补充原因。"
+        }
+      ],
+      "review_reason": ""
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "",
+        "context": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+        "id": 2,
+        "kind": "essay",
+        "number": 1,
+        "points": 25.0,
+        "scoring_mode": "strict",
+        "source_text": "",
+        "task_id": 2,
+        "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+        "variants": []
+      },
+      "key_points": [
+        {
+          "requirement_id": "p1",
+          "text": "Write an email to your friend Tom introducing your favourite school activity."
+        },
+        {
+          "requirement_id": "p2",
+          "text": "You may also mention why you like it."
+        }
+      ],
+      "scoring_standard": {
+        "dimensions": {
+          "content": 1000,
+          "language": 1000,
+          "organization": 500
+        },
+        "policy": {
+          "requirements": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.\n",
+          "special_cases": [
+            "遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。",
+            "选答项只用于反馈，不参与必答覆盖、遗漏扣分或内容满档限制。"
+          ]
+        },
+        "question_type": "essay",
+        "score_bands": {
+          "content": [
+            {
+              "description": "没有可评价的任务内容",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "内容明显不足或主要任务未完成",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "主要内容可识别，但有必要任务遗漏或发展不足",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "任务基本完成，细节或发展略有不足",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "任务完整、相关，内容具体并支持交际目的",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "language": [
+            {
+              "description": "没有可评价的语言",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "频繁错误明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "错误较多但主要意思可理解",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "少量独立错误，表达总体清楚得体",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "准确自然，表达变化恰当；不因未用复杂结构扣分",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "organization": [
+            {
+              "description": "没有可评价的篇章",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "结构或文体明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 200,
+              "min_score_cents": 1
+            },
+            {
+              "description": "组织可辨但衔接或文体有明显问题",
+              "id": "partial",
+              "max_score_cents": 300,
+              "min_score_cents": 201
+            },
+            {
+              "description": "结构清楚，少量衔接或文体问题",
+              "id": "strong",
+              "max_score_cents": 400,
+              "min_score_cents": 301
+            },
+            {
+              "description": "组织连贯、文体和读者意识得当",
+              "id": "complete",
+              "max_score_cents": 500,
+              "min_score_cents": 401
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核；证据协议：essay-language-evidence-2",
+          "source_version": "practice-essay-anchored-v3"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 2500
+      },
+      "writing_config": {
+        "key_points": [
+          {
+            "requirement_id": "p1",
+            "text": "Write an email to your friend Tom introducing your favourite school activity."
+          },
+          {
+            "requirement_id": "p2",
+            "text": "You may also mention why you like it."
+          }
+        ],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      },
+      "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed.\n\nI enjoy it.\n\nI hope you can join us next week.\n\nBest,\nLi Hua",
+      "total_score_cents": 2500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "writing-task-specific-v4-reliability"
+    }
+  },
+  {
+    "case_number": 3,
+    "native_engine": "writing",
+    "state": "succeeded",
+    "error_code": "",
+    "raw_response": {
+      "components": {
+        "content": {
+          "band_id": "complete",
+          "reason": "邮件完整覆盖了介绍最喜欢的学校活动和解释喜欢原因两个任务要点，内容具体且符合向朋友介绍的交际目的。",
+          "evidence": [
+            "My favourite school activity is our reading club.",
+            "We meet in the library every Friday after class and take turns sharing a book we enjoyed.",
+            "I enjoy it because discussing books with my classmates helps me discover new authors."
+          ],
+          "deductions": []
+        },
+        "language": {
+          "band_id": "complete",
+          "reason": "语言表达准确自然，用词和句式得体，没有影响理解的语法或措辞错误。",
+          "evidence": [
+            "We meet in the library every Friday after class and take turns sharing a book we enjoyed.",
+            "I enjoy it because discussing books with my classmates helps me discover new authors.",
+            "I hope you can join us next week."
+          ],
+          "deductions": []
+        },
+        "organization": {
+          "band_id": "complete",
+          "reason": "邮件结构连贯，称呼、正文和结尾层次清楚，文体符合朋友间非正式邮件的读者意识。",
+          "evidence": [
+            "Dear Tom,",
+            "I hope you can join us next week.",
+            "Best,\nLi Hua"
+          ],
+          "deductions": []
+        }
+      },
+      "coverage": [
+        {
+          "requirement_id": "p1",
+          "verdict": "met",
+          "evidence": "My favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed. I enjoy it because discussing books with my classmates helps me discover new authors."
+        }
+      ],
+      "feedback": "邮件完整地介绍了最喜欢的学校活动——读书俱乐部，并具体说明了活动内容和喜欢的原因，语言准确、结构清晰，符合写给朋友Tom的交际目的。",
+      "priority_action": "保持当前清晰的结构和准确表达；可继续通过丰富细节（如具体书籍或同学反应）让介绍更生动。",
+      "comments": [],
+      "review_reason": ""
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "",
+        "context": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "id": 3,
+        "kind": "essay",
+        "number": 1,
+        "points": 25.0,
+        "scoring_mode": "strict",
+        "source_text": "",
+        "task_id": 3,
+        "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "variants": []
+      },
+      "key_points": [
+        {
+          "requirement_id": "p1",
+          "text": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it."
+        }
+      ],
+      "scoring_standard": {
+        "dimensions": {
+          "content": 1000,
+          "language": 1000,
+          "organization": 500
+        },
+        "policy": {
+          "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.\n",
+          "special_cases": [
+            "遗漏只影响内容；语言与组织扣分须各有独立原句依据；根因不能跨维度重复处罚。",
+            "选答项只用于反馈，不参与必答覆盖、遗漏扣分或内容满档限制。"
+          ]
+        },
+        "question_type": "essay",
+        "score_bands": {
+          "content": [
+            {
+              "description": "没有可评价的任务内容",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "内容明显不足或主要任务未完成",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "主要内容可识别，但有必要任务遗漏或发展不足",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "任务基本完成，细节或发展略有不足",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "任务完整、相关，内容具体并支持交际目的",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "language": [
+            {
+              "description": "没有可评价的语言",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "频繁错误明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 400,
+              "min_score_cents": 1
+            },
+            {
+              "description": "错误较多但主要意思可理解",
+              "id": "partial",
+              "max_score_cents": 600,
+              "min_score_cents": 401
+            },
+            {
+              "description": "少量独立错误，表达总体清楚得体",
+              "id": "strong",
+              "max_score_cents": 800,
+              "min_score_cents": 601
+            },
+            {
+              "description": "准确自然，表达变化恰当；不因未用复杂结构扣分",
+              "id": "complete",
+              "max_score_cents": 1000,
+              "min_score_cents": 801
+            }
+          ],
+          "organization": [
+            {
+              "description": "没有可评价的篇章",
+              "id": "zero",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            },
+            {
+              "description": "结构或文体明显妨碍理解",
+              "id": "limited",
+              "max_score_cents": 200,
+              "min_score_cents": 1
+            },
+            {
+              "description": "组织可辨但衔接或文体有明显问题",
+              "id": "partial",
+              "max_score_cents": 300,
+              "min_score_cents": 201
+            },
+            {
+              "description": "结构清楚，少量衔接或文体问题",
+              "id": "strong",
+              "max_score_cents": 400,
+              "min_score_cents": 301
+            },
+            {
+              "description": "组织连贯、文体和读者意识得当",
+              "id": "complete",
+              "max_score_cents": 500,
+              "min_score_cents": 401
+            }
+          ]
+        },
+        "source_metadata": {
+          "scope": "固定表现锚点的课堂AI建议标准，自动授权使用，非官方考试量规、未人工逐项审核；证据协议：essay-language-evidence-2",
+          "source_version": "practice-essay-anchored-v3"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 2500
+      },
+      "writing_config": {
+        "key_points": [
+          {
+            "requirement_id": "p1",
+            "text": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it."
+          }
+        ],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      },
+      "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed.\n\nI enjoy it because discussing books with my classmates helps me discover new authors.\n\nI hope you can join us next week.\n\nBest,\nLi Hua",
+      "total_score_cents": 2500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "writing-task-specific-v4-reliability"
+    }
+  },
+  {
+    "case_number": 4,
+    "native_engine": "translation",
+    "state": "succeeded",
+    "error_code": "",
+    "raw_response": {
+      "semantic_units": [
+        {
+          "unit_id": "s1",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Although it was very cold,",
+            "start": null,
+            "end": null
+          },
+          "explanation": "学生译文用Although it was very cold完整呈现了“尽管天气很冷”这一让步背景信息，未遗漏“天气冷”的事实。"
+        },
+        {
+          "unit_id": "s2",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Although it was very cold, he decided",
+            "start": null,
+            "end": null
+          },
+          "explanation": "Although引导让步状语从句，正确表达了“尽管…还是…”的让步转折关系，未误作因果或条件关系；让步结构本身已承载转折，不强制额外still。"
+        },
+        {
+          "unit_id": "s3",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "学生译文用he decided to walk to school准确表达了“他决定步行去学校”的核心行为，“决定”和“步行去学校”两个信息均完整且正确。"
+        },
+        {
+          "unit_id": "s4",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Although it was very cold, he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "译文语法结构正确：让步状语从句结构完整，主谓一致，时态合理（过去时与语境相符），decided to walk搭配正确，无独立语法错误。"
+        },
+        {
+          "unit_id": "s5",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Although it was very cold, he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "译文用词恰当、表达自然，Although从句与主句衔接流畅，无中式英语或冗余表达，符合英语表达习惯。"
+        }
+      ],
+      "language_errors": [],
+      "acceptable_variants": [
+        "Even though it was very cold, he decided to walk to school.",
+        "Although it was cold, he still decided to walk to school.",
+        "Despite the cold weather, he decided to walk to school.",
+        "In spite of the cold weather, he decided to walk to school."
+      ],
+      "overall_feedback": "译文准确完整地传达了原文信息：让步关系表达正确，核心行为“决定步行去学校”无遗漏或错误，语法结构正确，用词自然。符合参考译文及合理同义表达要求，未发现需扣分的语义、语法或表达问题。",
+      "uncertainty": [],
+      "needs_teacher_review": false
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "Although it was very cold, he decided to walk to school.",
+        "context": "",
+        "id": 4,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "task_id": 4,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "key_points": [],
+      "scoring_standard": {
+        "dimensions": {
+          "completeness": 100,
+          "expression": 50,
+          "grammar": 50,
+          "semantic": 300
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "若“天气冷”与“决定步行”之间的让步关系表达有误，只在本点或s2中择一扣分，不重复处罚。",
+              "description": "译文需完整呈现“尽管天气很冷”这一让步背景信息，不遗漏“天气冷”这一事实。",
+              "dimension": "completeness",
+              "equivalent_expressions": [
+                "Although the weather was very cold",
+                "Even though it was very cold",
+                "Despite the cold weather",
+                "In spite of the cold weather"
+              ],
+              "id": "s1",
+              "knowledge_points": [
+                "让步状语从句或介词短语的完整性"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 7,
+                "start": 0,
+                "text": "尽管天气很冷，"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "让步关系错误只在本点扣分；若因此导致“天气冷”或“决定步行”局部语义不清，不在s1/s3重复扣分，仅观察。",
+              "description": "译文需正确表达“尽管…还是…”的让步转折关系：天气冷这一不利条件与“决定步行”这一行为形成让步，而非因果或条件关系。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "Although it was very cold, he still decided to walk to school.",
+                "Even though it was cold, he decided to walk to school.",
+                "Despite the cold weather, he decided to walk to school.",
+                "In spite of the cold, he decided to walk to school."
+              ],
+              "id": "s2",
+              "knowledge_points": [
+                "although/though/even though 引导让步从句",
+                "despite/in spite of 表示让步"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 10,
+                "start": 0,
+                "text": "尽管天气很冷，他还是"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 200,
+                "none": 0,
+                "partial": 100
+              },
+              "dedup_notes": "“决定”与“步行去学校”作为一个语义单元评分，只扣一次；若“步行”或“决定”单独错译且不影响让步关系，在本点扣分。",
+              "description": "译文需表达“他决定步行去学校”的核心行为：“决定”和“步行去学校”两个信息均不可缺失或错误。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "he decided to walk to school",
+                "he made a decision to walk to school",
+                "he determined to walk to school",
+                "he chose to walk to school"
+              ],
+              "id": "s3",
+              "knowledge_points": [
+                "decide to do sth.",
+                "walk to school"
+              ],
+              "max_points_cents": 200,
+              "source_span": {
+                "end": 18,
+                "start": 10,
+                "text": "决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "语法错误若同时影响语义，仅在s1/s2/s3中因语义错误扣分一次，本点不重复扣分；本点只评独立语法错误。",
+              "description": "译文语法结构正确，包括让步状语从句或介词短语的结构、主谓一致、时态合理、非谓语动词搭配等；中文无明确时间锚，不强制唯一时态。",
+              "dimension": "grammar",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Although it is very cold, he decides to walk to school.",
+                "Despite the cold weather, he decided to walk to school."
+              ],
+              "id": "s4",
+              "knowledge_points": [
+                "让步状语从句结构",
+                "主谓一致",
+                "时态一致"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "表达不自然若源于语法错误，已在s4扣分，本点不重复；本点只评独立用词或表达问题。",
+              "description": "译文用词恰当、表达自然，无中式英语或冗余表达；接受不同合理句式。",
+              "dimension": "expression",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Even though it was cold, he still decided to walk to school."
+              ],
+              "id": "s5",
+              "knowledge_points": [
+                "although/though/even though 的语体",
+                "despite/in spite of 后接名词或动名词"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。",
+          "source_text": "尽管天气很冷，他还是决定步行去学校。",
+          "special_cases": [
+            "课堂配对让步口径：尽管/虽然…还是…可由让步结构整体承载，不机械要求独立still；教师明确词汇要求除外。同一实际修改只扣一次。"
+          ]
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本题completeness预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 100,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本题expression预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本题grammar预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "本题semantic预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 300,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "生成不代表教师审核",
+          "scope": "系统生成的本题课堂试批细则，授权后使用；非官方考试标准",
+          "source_version": "practice-translation-question-rubric-v2"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "writing_config": {},
+      "student_answer": "Although it was very cold, he decided to walk to school.",
+      "total_score_cents": 500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "translation-semantic-v4-quick-consistency-1"
+    }
+  },
+  {
+    "case_number": 5,
+    "native_engine": "translation",
+    "state": "failed",
+    "error_code": "invalid_model_response",
+    "raw_response": {
+      "semantic_units": [
+        {
+          "unit_id": "s1",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "it was very cold",
+            "start": null,
+            "end": null
+          },
+          "explanation": "学生译出“天气很冷”这一事实，信息完整，可视为正确呈现让步背景信息。"
+        },
+        {
+          "unit_id": "s2",
+          "verdict": "reversed",
+          "level": "none",
+          "root_cause_id": "rc_s2_causal",
+          "evidence": {
+            "quote": "Because it was very cold, he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "原文为让步关系（尽管天气冷，他还是决定步行），学生用Because表达因果关系，逻辑关系反转，属于严重语义错误。"
+        },
+        {
+          "unit_id": "s3",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "he decided to walk to school",
+            "start": null,
+            "end": null
+          },
+          "explanation": "学生准确表达“他决定步行去学校”，核心行为信息完整正确。"
+        },
+        {
+          "unit_id": "s4",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Because it was very cold, he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "句子结构完整，主谓一致，时态合理，非谓语搭配正确，无独立语法错误。"
+        },
+        {
+          "unit_id": "s5",
+          "verdict": "partial",
+          "level": "partial",
+          "root_cause_id": "rc_s2_causal",
+          "evidence": {
+            "quote": "Because it was very cold, he decided to walk to school.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "用词和句式基本自然，但Because造成逻辑关系不当，表达效果部分受损；该问题与s2为同一根因，不重复计为独立语言错误。"
+        }
+      ],
+      "language_errors": [],
+      "acceptable_variants": [
+        "Although it was very cold, he decided to walk to school.",
+        "Even though it was very cold, he decided to walk to school.",
+        "Despite the cold weather, he decided to walk to school.",
+        "In spite of the cold weather, he decided to walk to school."
+      ],
+      "overall_feedback": "译文准确传达了“天气很冷”和“他决定步行去学校”两个核心信息，语法结构正确。主要问题在于逻辑关系：原文是让步转折（尽管天气冷，他还是决定步行），学生使用了Because表达因果关系，导致语义反转。该问题已在s2中作为严重语义错误处理，不再在表达或语法中重复扣分。建议关注让步连接词的使用。",
+      "uncertainty": [],
+      "needs_teacher_review": false
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "Although it was very cold, he decided to walk to school.",
+        "context": "",
+        "id": 5,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "task_id": 5,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "key_points": [],
+      "scoring_standard": {
+        "dimensions": {
+          "completeness": 100,
+          "expression": 50,
+          "grammar": 50,
+          "semantic": 300
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "若“天气冷”与“决定步行”之间的让步关系表达有误，只在本点或s2中择一扣分，不重复处罚。",
+              "description": "译文需完整呈现“尽管天气很冷”这一让步背景信息，不遗漏“天气冷”这一事实。",
+              "dimension": "completeness",
+              "equivalent_expressions": [
+                "Although the weather was very cold",
+                "Even though it was very cold",
+                "Despite the cold weather",
+                "In spite of the cold weather"
+              ],
+              "id": "s1",
+              "knowledge_points": [
+                "让步状语从句或介词短语的完整性"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 7,
+                "start": 0,
+                "text": "尽管天气很冷，"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "让步关系错误只在本点扣分；若因此导致“天气冷”或“决定步行”局部语义不清，不在s1/s3重复扣分，仅观察。",
+              "description": "译文需正确表达“尽管…还是…”的让步转折关系：天气冷这一不利条件与“决定步行”这一行为形成让步，而非因果或条件关系。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "Although it was very cold, he still decided to walk to school.",
+                "Even though it was cold, he decided to walk to school.",
+                "Despite the cold weather, he decided to walk to school.",
+                "In spite of the cold, he decided to walk to school."
+              ],
+              "id": "s2",
+              "knowledge_points": [
+                "although/though/even though 引导让步从句",
+                "despite/in spite of 表示让步"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 10,
+                "start": 0,
+                "text": "尽管天气很冷，他还是"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 200,
+                "none": 0,
+                "partial": 100
+              },
+              "dedup_notes": "“决定”与“步行去学校”作为一个语义单元评分，只扣一次；若“步行”或“决定”单独错译且不影响让步关系，在本点扣分。",
+              "description": "译文需表达“他决定步行去学校”的核心行为：“决定”和“步行去学校”两个信息均不可缺失或错误。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "he decided to walk to school",
+                "he made a decision to walk to school",
+                "he determined to walk to school",
+                "he chose to walk to school"
+              ],
+              "id": "s3",
+              "knowledge_points": [
+                "decide to do sth.",
+                "walk to school"
+              ],
+              "max_points_cents": 200,
+              "source_span": {
+                "end": 18,
+                "start": 10,
+                "text": "决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "语法错误若同时影响语义，仅在s1/s2/s3中因语义错误扣分一次，本点不重复扣分；本点只评独立语法错误。",
+              "description": "译文语法结构正确，包括让步状语从句或介词短语的结构、主谓一致、时态合理、非谓语动词搭配等；中文无明确时间锚，不强制唯一时态。",
+              "dimension": "grammar",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Although it is very cold, he decides to walk to school.",
+                "Despite the cold weather, he decided to walk to school."
+              ],
+              "id": "s4",
+              "knowledge_points": [
+                "让步状语从句结构",
+                "主谓一致",
+                "时态一致"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "表达不自然若源于语法错误，已在s4扣分，本点不重复；本点只评独立用词或表达问题。",
+              "description": "译文用词恰当、表达自然，无中式英语或冗余表达；接受不同合理句式。",
+              "dimension": "expression",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Even though it was cold, he still decided to walk to school."
+              ],
+              "id": "s5",
+              "knowledge_points": [
+                "although/though/even though 的语体",
+                "despite/in spite of 后接名词或动名词"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。",
+          "source_text": "尽管天气很冷，他还是决定步行去学校。",
+          "special_cases": [
+            "课堂配对让步口径：尽管/虽然…还是…可由让步结构整体承载，不机械要求独立still；教师明确词汇要求除外。同一实际修改只扣一次。"
+          ]
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本题completeness预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 100,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本题expression预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本题grammar预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "本题semantic预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 300,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "生成不代表教师审核",
+          "scope": "系统生成的本题课堂试批细则，授权后使用；非官方考试标准",
+          "source_version": "practice-translation-question-rubric-v2"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "writing_config": {},
+      "student_answer": "Because it was very cold, he decided to walk to school.",
+      "total_score_cents": 500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "translation-semantic-v4-quick-consistency-1"
+    }
+  },
+  {
+    "case_number": 6,
+    "native_engine": "translation",
+    "state": "succeeded",
+    "error_code": "",
+    "raw_response": {
+      "semantic_units": [
+        {
+          "unit_id": "s1",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Despite the cold weather",
+            "start": null,
+            "end": null
+          },
+          "explanation": "译文中“the cold weather”完整表达了“天气很冷”的事实，且以介词短语形式呈现，符合让步背景信息的要求。"
+        },
+        {
+          "unit_id": "s2",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Despite the cold weather, he chose to go to school on foot.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "despite 表示让步，准确传达了“尽管天气冷，他还是选择步行”的让步转折关系，未错误处理为因果或条件。"
+        },
+        {
+          "unit_id": "s3",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "he chose to go to school on foot",
+            "start": null,
+            "end": null
+          },
+          "explanation": "“chose to”表达了“决定”的含义，“go to school on foot”表达了“步行去学校”，核心行为信息完整。"
+        },
+        {
+          "unit_id": "s4",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Despite the cold weather, he chose to go to school on foot.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "句子结构正确：despite 后接名词短语，主句主谓一致，时态合理，非谓语搭配正确，无独立语法错误。"
+        },
+        {
+          "unit_id": "s5",
+          "verdict": "correct",
+          "level": "full",
+          "root_cause_id": null,
+          "evidence": {
+            "quote": "Despite the cold weather, he chose to go to school on foot.",
+            "start": null,
+            "end": null
+          },
+          "explanation": "用词恰当自然，无中式英语或冗余表达，despite 与 on foot 搭配得体，整体表达流畅。"
+        }
+      ],
+      "language_errors": [],
+      "acceptable_variants": [
+        "Although it was very cold, he decided to walk to school.",
+        "Even though it was very cold, he still decided to walk to school.",
+        "Despite the cold weather, he decided to walk to school.",
+        "In spite of the cold, he chose to go to school on foot."
+      ],
+      "overall_feedback": "译文准确传达了原文的让步关系与核心行为，信息完整，语法正确，表达自然。使用 Despite 引导让步短语、chose to 替代 decided to、on foot 替代 walk，均属于合理同义表达，不扣分。",
+      "uncertainty": [],
+      "needs_teacher_review": false
+    },
+    "score_override": null,
+    "teacher_decision": "",
+    "input": {
+      "question": {
+        "answer": "Although it was very cold, he decided to walk to school.",
+        "context": "",
+        "id": 6,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "task_id": 6,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "key_points": [],
+      "scoring_standard": {
+        "dimensions": {
+          "completeness": 100,
+          "expression": 50,
+          "grammar": 50,
+          "semantic": 300
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "若“天气冷”与“决定步行”之间的让步关系表达有误，只在本点或s2中择一扣分，不重复处罚。",
+              "description": "译文需完整呈现“尽管天气很冷”这一让步背景信息，不遗漏“天气冷”这一事实。",
+              "dimension": "completeness",
+              "equivalent_expressions": [
+                "Although the weather was very cold",
+                "Even though it was very cold",
+                "Despite the cold weather",
+                "In spite of the cold weather"
+              ],
+              "id": "s1",
+              "knowledge_points": [
+                "让步状语从句或介词短语的完整性"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 7,
+                "start": 0,
+                "text": "尽管天气很冷，"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "dedup_notes": "让步关系错误只在本点扣分；若因此导致“天气冷”或“决定步行”局部语义不清，不在s1/s3重复扣分，仅观察。",
+              "description": "译文需正确表达“尽管…还是…”的让步转折关系：天气冷这一不利条件与“决定步行”这一行为形成让步，而非因果或条件关系。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "Although it was very cold, he still decided to walk to school.",
+                "Even though it was cold, he decided to walk to school.",
+                "Despite the cold weather, he decided to walk to school.",
+                "In spite of the cold, he decided to walk to school."
+              ],
+              "id": "s2",
+              "knowledge_points": [
+                "although/though/even though 引导让步从句",
+                "despite/in spite of 表示让步"
+              ],
+              "max_points_cents": 100,
+              "source_span": {
+                "end": 10,
+                "start": 0,
+                "text": "尽管天气很冷，他还是"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 200,
+                "none": 0,
+                "partial": 100
+              },
+              "dedup_notes": "“决定”与“步行去学校”作为一个语义单元评分，只扣一次；若“步行”或“决定”单独错译且不影响让步关系，在本点扣分。",
+              "description": "译文需表达“他决定步行去学校”的核心行为：“决定”和“步行去学校”两个信息均不可缺失或错误。",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "he decided to walk to school",
+                "he made a decision to walk to school",
+                "he determined to walk to school",
+                "he chose to walk to school"
+              ],
+              "id": "s3",
+              "knowledge_points": [
+                "decide to do sth.",
+                "walk to school"
+              ],
+              "max_points_cents": 200,
+              "source_span": {
+                "end": 18,
+                "start": 10,
+                "text": "决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "语法错误若同时影响语义，仅在s1/s2/s3中因语义错误扣分一次，本点不重复扣分；本点只评独立语法错误。",
+              "description": "译文语法结构正确，包括让步状语从句或介词短语的结构、主谓一致、时态合理、非谓语动词搭配等；中文无明确时间锚，不强制唯一时态。",
+              "dimension": "grammar",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Although it is very cold, he decides to walk to school.",
+                "Despite the cold weather, he decided to walk to school."
+              ],
+              "id": "s4",
+              "knowledge_points": [
+                "让步状语从句结构",
+                "主谓一致",
+                "时态一致"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            },
+            {
+              "allowed_levels": {
+                "full": 50,
+                "none": 0,
+                "partial": 25
+              },
+              "dedup_notes": "表达不自然若源于语法错误，已在s4扣分，本点不重复；本点只评独立用词或表达问题。",
+              "description": "译文用词恰当、表达自然，无中式英语或冗余表达；接受不同合理句式。",
+              "dimension": "expression",
+              "equivalent_expressions": [
+                "Although it was very cold, he decided to walk to school.",
+                "Even though it was cold, he still decided to walk to school."
+              ],
+              "id": "s5",
+              "knowledge_points": [
+                "although/though/even though 的语体",
+                "despite/in spite of 后接名词或动名词"
+              ],
+              "max_points_cents": 50,
+              "source_span": {
+                "end": 18,
+                "start": 0,
+                "text": "尽管天气很冷，他还是决定步行去学校。"
+              }
+            }
+          ],
+          "requirements": "请按平衡型高中英语课堂标准批改中译英。语义准确优先，参考译文不是唯一答案，接受合理同义表达和不同句式。检查信息遗漏、错译、语义反转及语法搭配，按影响程度给部分分。同一根因只处罚一次。中文和上下文没有明确时间限制时，不机械要求唯一时态。重要扣分须有学生原文及中文来源证据。完全正确可以没有错误；无法判断则标记unknown交教师复核。只给建议，不修改教师最终成绩。",
+          "source_text": "尽管天气很冷，他还是决定步行去学校。",
+          "special_cases": [
+            "课堂配对让步口径：尽管/虽然…还是…可由让步结构整体承载，不机械要求独立still；教师明确词汇要求除外。同一实际修改只扣一次。"
+          ]
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本题completeness预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 100,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本题expression预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本题grammar预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 50,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "本题semantic预算；逐单元full为完整准确、none为缺失错误，部分分见allowed_levels，unknown不计作零分；同根因不重复处罚。",
+              "id": "generated_range",
+              "max_score_cents": 300,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {
+          "notes": "生成不代表教师审核",
+          "scope": "系统生成的本题课堂试批细则，授权后使用；非官方考试标准",
+          "source_version": "practice-translation-question-rubric-v2"
+        },
+        "standard_type": "teacher_custom",
+        "total_score_cents": 500
+      },
+      "writing_config": {},
+      "student_answer": "Despite the cold weather, he chose to go to school on foot.",
+      "total_score_cents": 500,
+      "model_identifier": "deepseek-flash",
+      "prompt_version": "translation-semantic-v4-quick-consistency-1"
+    }
+  }
+]

@@ -28,6 +28,11 @@ def validation_failure(error):
         'evidence_ambiguous':('evidence_ambiguous','模型引文重复且未给出可验证位置，已保留回复，未生成建议分。'),
         'evidence_span_invalid':('evidence_span_invalid','模型证据位置不符合协议，已保留回复，未生成建议分。')}
     known.update({'spelling_variant_not_error':('spelling_variant_not_error','模型把可接受的英美拼写变体当作语言错误，未采纳该低档建议。原回复已保存，请复核，不会自动重调。')})
+    known.update({
+        'language_change_not_proven_error':('language_change_not_proven_error','模型提出了特指性或表达方式替换，但不足以证明原文语法错误；未采纳该扣分，回复已保留，不会自动重调。'),
+        'organization_change_not_proven':('organization_change_not_proven','模型没有给出保留原内容的具体组织调整；内容遗漏或展开不足不能转为组织扣分。回复已保留，不会自动重调。'),
+        '语言扣分局部更正不可补写或删除实质内容':('language_change_not_proven_error','模型的所谓语言更正补写或删除了实质内容，不能证明原文存在独立语言错误。回复已保留，不会自动重调。'),
+        '必答要点判断不完整':('required_coverage_missing','模型未逐项判断本题必答要求，不能据此确定内容分。回复已保留，不会自动重调。')})
     message=str(error)
     if message.startswith('missing_deduction_evidence:') and message.split(':',1)[1] in ('content','language','organization'):
         dim={'content':'内容','language':'语言','organization':'组织'}[message.split(':',1)[1]]

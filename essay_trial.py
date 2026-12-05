@@ -2,10 +2,11 @@
 import json,re
 from copy import deepcopy
 from difflib import SequenceMatcher
+from collections import Counter
 from scoring_contract import points_to_cents,anchor_quote
 from scoring_quotes import resolve_quote
 VERSION='practice-essay-anchored-v3'
-PROTOCOL_VERSION='essay-language-evidence-2'
+PROTOCOL_VERSION='essay-language-evidence-3'
 LANGUAGE_CATEGORIES={'grammar':('subject_verb_agreement','verb_form','tense','article','number','pronoun','preposition','sentence_structure'),
  'wording':('spelling','word_choice','collocation')}
 FUNCTION_WORDS=frozenset('a an the am is are was were be been being do does did has have had to of in on at for with by'.split())
@@ -19,8 +20,16 @@ LEVELS=('zero','limited','partial','strong','complete')
 
 def task_points(text):
     # Selectively reused from the 5088 essay_task_points fallback: verbatim only.
-    # ponytail: sentence boundaries only; use teacher points for finer compound tasks.
-    parts=[t.strip() for t in re.split(r'(?<=[.!?。！？])\s+|\n+',text) if t.strip()]
+    # ponytail: split only explicit coordinated instruction verbs; other semantic
+    # task decomposition remains a model/teacher judgment, never a keyword score.
+    boundary=r'\s+and\s+(?=(?:explain(?:ing)?|describ(?:e|ing)|invit(?:e|ing)|includ(?:e|ing)|giv(?:e|ing)|stat(?:e|ing)|mention(?:ing)?|introduc(?:e|ing)|suggest(?:ing)?|discuss(?:ing)?)\b)'
+    parts=[]
+    for sentence in re.split(r'(?<=[.!?。！？])\s+|\n+',text):
+        sentence=sentence.strip()
+        # Optional/mixed modalities and explicitly labelled teacher points must
+        # retain their original scope rather than creating a new required item.
+        split=bool(re.match(r'^(?:write|describe|introduce|explain|discuss|give|state|include|invite|mention|suggest)\b',sentence,re.I))
+        parts.extend(t.strip() for t in (re.split(boundary,sentence,flags=re.I) if split else [sentence]) if t.strip())
     if not parts or any(len(t)>500 for t in parts) or len(parts)>30:raise ValueError('题目要求须可分为30条以内、每条500字以内')
     return list(dict.fromkeys(parts))
 
@@ -80,17 +89,23 @@ def prompt(q,d,text):
       'band_id只能选提供的档位ID，程序取该档位固定分值，不在区间随意打分。低于complete必须有扣分依据。'
       '所有evidence只摘录短而逐字、连续且唯一的原句，不负责计算位置；禁止省略号拼接、删词改写或将多句当作一条引文。'
       '英式与美式拼写均可接受，例如favourite/favorite、colour/color，不能作为错误或低档依据。'
+      '先逐项判断冻结的独立要点，再选内容档位；介绍活动的证据不等于解释喜欢原因，I enjoy it只表达喜好而非原因。'
+      '关系从句可省略作宾语的that/which，如a film we enjoyed；enjoy已带先行词宾语，不缺宾语。join us可以表示参加我们的活动。'
+      'a/the可能改变特指性，但有更具体说法不等于原句错误；上下文指代明确的it可作enjoy宾语，改成活动名只是可选润色，不扣分。'
       '非complete档不能只写reason而缺deductions；完整正确不编造错误。内容遗漏示例：band_id=partial，deductions=[{root_cause_id:"missing_reason",kind:"task_omission",requirement_id:"实际必答ID",quote:""}]。'
       'deductions每项为{root_cause_id,kind,requirement_id,quote}。内容遗漏kind=task_omission，requirement_id为题目要点ID，quote可空；'
       '语言只接受grammar或wording，还必须在该扣分项增加error_category及correction（局部更正后的引文）。'
       '语言类别：'+json.dumps(LANGUAGE_CATEGORIES)+'。局部更正须确实改变原文，只有一处连续修改、两侧各最多2个词或标点；不能补写缺失的任务内容。'
       '纯插入或删除只接受这些局部虚词：'+', '.join(sorted(FUNCTION_WORDS))+'。不可新增原因等实质信息；多处错误分成不同根因；无法提供局部依据时保留review_reason而非凭感觉扣分。'
-      '组织只接受structure或register。语言与组织requirement_id必须null且quote须为真实、唯一学生原句；遗漏不能伪装成语言错误。协议版本：'+PROTOCOL_VERSION+'。'
+      '组织只接受structure或register。structure扣分还须correction，保留原引文全部实词，只改变次序、标点或分段以展示具体组织问题；不能增加原因或其他内容。'
+      '内容缺失或发展不足只影响content；不因原因太短再扣organization。语言与组织requirement_id必须null且quote须为真实、唯一学生原句；遗漏不能伪装成语言错误。协议版本：'+PROTOCOL_VERSION+'。'
       '同一根因跨维度禁止重复扣分。coverage中每个必答ID恰好一次；可以附加选答判断。每项为{requirement_id,verdict:met/partial/missing/unknown,evidence:学生引文或空串}。'
       '严格遵循requirement_roles中冻结的必答/选答属性。optional的缺失或unknown仅反馈，不扣内容、语言或组织，不阻断其他有效分数；不得为了选答未写而降低档位。'
       '其余字段feedback中文总评、priority_action一条具体优先修改建议、comments:[{quote,explanation,suggestion}]（可空或省略的展示批注），review_reason字符串。'
       '真正无法判断时components=null、说明review_reason，不能用0代替。普通错误仍正常选择档位。'
       '完整任务且表达准确允许题目满分和comments=[]，不编造错误。未要求参考范文，不按模板逐字匹配。'
+      '按coverage→content→独立language→独立organization的顺序完成同一份回复，不多次调用。普通任务遗漏选择内容档位并附task_omission，不要仅因此填写review_reason。'
+      '低档扣分结构不能缺；若只有润色建议且原句正确，保持相应维度complete，把润色放priority_action。组织的内容发展问题应归content。'
       '数据：'+json.dumps(dict(question=q.get('context',''),requirements=d['policy']['requirements'],key_points=points,requirement_roles=requirement_roles(q,d),requirement_role_version=ROLE_VERSION,standard=d,student_answer=text),ensure_ascii=False))
 
 def score(value,q,text):
@@ -136,6 +151,9 @@ def score(value,q,text):
                 if not isinstance(claim,dict):raise ValueError('扣分依据字段无效')
                 expected={'root_cause_id','kind','requirement_id','quote'}
                 if dim=='language' and claim.get('kind') in ('grammar','wording'):expected|={'error_category','correction'}
+                if dim=='organization' and claim.get('kind')=='structure':
+                    expected.add('correction')
+                    if set(claim)!=expected:raise ValueError('organization_change_not_proven')
                 if set(claim)!=expected:raise ValueError('语言扣分缺少具体错误类别或局部更正' if dim=='language' else '扣分依据字段无效')
                 root=claim['root_cause_id'];kind=claim['kind'];rid=claim['requirement_id']
                 if not isinstance(root,str) or not root or root in roots:raise ValueError('同根因重复扣分')
@@ -147,6 +165,10 @@ def score(value,q,text):
                     allowed={'content':('accuracy','development'),'language':('grammar','wording'),'organization':('structure','register')}
                     if kind not in allowed[dim] or rid is not None:raise ValueError('扣分维度或独立依据不一致')
                     location=locate(claim['quote'],root)
+                    if dim=='organization' and kind=='structure':
+                        correction=claim['correction'];words=lambda s:Counter(re.findall(r"\w+(?:['’]\w+)?",s.casefold()))
+                        if (not isinstance(correction,str) or correction.strip()==location['quote'].strip()
+                                or words(correction)!=words(location['quote'])):raise ValueError('organization_change_not_proven')
                     if dim=='language':
                         claim['quote']=location['quote']
                         correction=claim['correction'];category=claim['error_category']
@@ -161,6 +183,13 @@ def score(value,q,text):
                         variants={frozenset(pair) for pair in [('favourite','favorite'),('colour','color'),('centre','center'),('organise','organize'),('travelling','traveling'),('realise','realize')]}
                         old_words=[t[0].casefold() for t in before[a:b]];new_words=[t[0].casefold() for t in after[c:e]]
                         if len(old_words)==len(new_words) and old_words and all(frozenset(pair) in variants for pair in zip(old_words,new_words)):raise ValueError('spelling_variant_not_error')
+                        # A specificity/style alternative is not proof of an error.
+                        # ponytail: these conservative category guards are not a grammar oracle.
+                        articles={'a','an','the'};pronouns={'i','me','we','us','you','he','him','she','her','it','they','them','this','that','these','those','which','who','whom','whose'}
+                        if (category=='article' and len(old_words)==len(new_words)==1 and old_words[0] in articles and new_words[0] in articles
+                                and ('the' in old_words or 'the' in new_words)
+                                or category=='pronoun' and any(w not in pronouns for w in old_words+new_words)):
+                            raise ValueError('language_change_not_proven_error')
                         if max(b-a,e-c)>2:raise ValueError('语言扣分局部更正不能新增任务内容或重写整句')
                         changed=[t[0].lower() for t in (after[c:e] if tag=='insert' else before[a:b])]
                         if tag in ('insert','delete') and any(t not in FUNCTION_WORDS for t in changed):raise ValueError('语言扣分局部更正不可补写或删除实质内容')

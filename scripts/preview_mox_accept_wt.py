@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from test_mox_accept_wt import receipt,translation_receipt
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');p.add_argument('--linked-receipts',action='store_true');a=p.parse_args()
     if a.port in (5000,5045,5088) or not 1024<a.port<65536:raise ValueError('Use an independent preview port')
     data=Path(a.data).resolve();data.mkdir(parents=True,exist_ok=True)
     marker=data/'synthetic-only.json'
@@ -35,9 +35,13 @@ def main():
         prompt=json.loads(req.data)['messages'][0]['content'][0]['text']
         with lock:
             stats['model_requests']+=1;mode=stats['mode']
-        if a.receipts:
+        if a.receipts or a.linked_receipts:
             from test_live_receipt_replay import replay_raw
-            kind,raw=replay_raw(prompt);stats[kind]+=1
+            if a.linked_receipts:
+                from test_linked_receipts import CASES
+                kind,raw=replay_raw(prompt,CASES)
+            else:kind,raw=replay_raw(prompt)
+            stats[kind]+=1
         elif prompt.startswith('按固定课堂档位评价应用文。'):
             stats['writing']+=1;d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer']
             raw=receipt(text,'I liked it because' not in text,'We was happy.' in text,mode=='duplicate')
