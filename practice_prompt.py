@@ -389,7 +389,7 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
                     definition=essay_trial.definition(q,text)
                 else:definition=quick_definition(q,text)
             except (ValueError,TypeError,KeyError) as error:abort(409,description=str(error))
-        version=practice_direct.VERSION if natural else essay_trial.VERSION if ordinary else QUICK_VERSION
+        version=definition['source_metadata']['source_version'] if natural else essay_trial.VERSION if ordinary else QUICK_VERSION
         note=('普通课堂直接评分 '+version+'；本地固定预算，一次模型建议，不先生成量规，非官方考试档位；教师点击授权，未逐项人工审核。' if natural else '固定档位应用文课堂规则 '+version+'；教师点击评分授权自动使用，未人工逐项审核，仅生成建议，非官方标准。' if ordinary else '快捷试批程序规则 '+version+'；未人工逐项审核，教师点击评分授权使用，仅生成建议，整句采用满分/半分/零分粗评。')
         result=call('/api/practice/'+str(pid)+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,review_note=note))
         with db() as conn:event(conn,p,'practice_quick_standard',dict(rule_version=version,

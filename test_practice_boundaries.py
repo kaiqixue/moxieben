@@ -39,7 +39,7 @@ class BoundaryTests(unittest.TestCase):
             snap=build(q,dict(transcript='Student text'),dict(scoring_standard_id='std',version=1,definition=d),
                 dict(model='mock'),prompt_version=__import__('translation_grading' if kind=='translation' else 'writing_grading').V2_PROMPT_VERSION)
             self.assertEqual(snap['prompt_hash'],hashlib.sha256(prompt.encode()).hexdigest())
-            self.assertEqual(d['source_metadata']['source_version'],'practice-direct-classroom-v1')
+            self.assertEqual(d['source_metadata']['source_version'],direct.ESSAY_VERSION if kind=='essay' else direct.VERSION)
 
     def test_all_eight_real_receipts_preserve_original_scores_and_errors(self):
         cases=json.loads(FIXTURE.read_text(encoding='utf-8'))
@@ -67,6 +67,7 @@ class BoundaryTests(unittest.TestCase):
                     source_text=q['source_text'] or '',requirements=q['context'] or '' if kind=='essay' else '',reference=q['answer'] or '')).json
                 root='/api/practice/'+str(p['id'])
                 p=self.post(root+'/text',dict(transcript=c['student_answer'],verified=True,revision=p['revision'])).json
+                p=self.post(root+'/standard',dict(definition=c['standard'],acknowledged=True,revision=p['revision'],review_note='离线原回执重放，沿用其原v1标准，不升级为新内容依据协议。')).json
                 body=json.dumps(dict(choices=[dict(message=dict(content=c['raw_response']))])).encode()
                 config=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')
                 with patch('settings.read_ai_review',return_value=config),patch('settings._open',return_value=io.BytesIO(body)) as provider:
@@ -108,9 +109,13 @@ class BoundaryTests(unittest.TestCase):
                         source_text='他决定工作。',requirements=requirement if kind=='essay' else '')).json
                 root='/api/practice/'+str(p['id'])
                 if label=='teacher-explicit':
-                    p=self.post(root+'/prompt',dict(teacher_prompt='本题必须解释喜欢的原因；其他按课堂规则。',revision=p['revision'])).json
+                    p=self.post(root+'/prompt',dict(teacher_prompt='[p2]: required',revision=p['revision'])).json
                 p=self.post(root+'/text',dict(transcript=text,verified=True,revision=p['revision'])).json
                 raw=dict(scores=scores,reasons={k:'受控样例的独立分项理由' for k in scores},feedback='受控对照，不是新模型效果。',priority_action='核对本题任务要求。',comments=[])
+                if kind=='essay':
+                    rules=direct.content_requirements(p['question'],p['prompt_settings']['teacher_prompt'])
+                    loss=10-scores['content'];required=[r['requirement_id'] for r in rules if r['role']=='required']
+                    raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='partial' if loss and r['requirement_id']==required[-1] else 'met',kind='underdeveloped' if loss and r['requirement_id']==required[-1] else 'none',deduction=loss if r['requirement_id']==required[-1] else 0,evidence=text,reason='受控分项依据。') for r in rules]
                 body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
                 with patch('settings.read_ai_review',return_value=mock_config),patch('settings._open',return_value=io.BytesIO(body)) as provider:
                     accepted=self.post(root+'/grade',dict(request_key='grade-'+label,standard_mode='direct'))
@@ -126,7 +131,7 @@ class BoundaryTests(unittest.TestCase):
                     self.assertEqual(reread['projection'],p['projection'])
                     self.assertEqual(provider.call_count,1)
                 if label=='teacher-explicit':
-                    self.assertIn('必须解释',p['binding']['standard']['definition']['policy']['requirements'])
+                    self.assertIn('required',p['binding']['standard']['definition']['policy']['requirements'])
                 last_kind=kind;standard_id=p['binding']['standard']['scoring_standard_id']
 
 if __name__=='__main__':unittest.main()

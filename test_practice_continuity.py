@@ -27,6 +27,7 @@ class ContinuityTests(unittest.TestCase):
     @staticmethod
     def response():
         raw=dict(scores=dict(content=6,language=10,organization=5),reasons=dict(content='未解释喜欢原因。',language='无具体语言错误。',organization='邮件清楚。'),feedback='补足原因。',priority_action='补一句具体原因。')
+        raw['content_assessment']=[dict(requirement_id='p1',verdict='met',kind='none',deduction=0,evidence='',reason='已介绍活动。'),dict(requirement_id='p2',verdict='missing',kind='omission',deduction=4,evidence='',reason='未解释原因。')]
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode())
 
     def test_current_hash_reuses_transaction_connection_for_real_account_settings(self):

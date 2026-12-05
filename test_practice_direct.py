@@ -15,6 +15,9 @@ class DirectWorkflowTests(unittest.TestCase):
             p=self.post(root+'/text',dict(transcript=text,verified=True,revision=p['revision'])).json
             scores=dict(content=10,language=10,organization=5) if kind=='essay' else dict(semantic=3,completeness=0,grammar=1,expression=1)
             raw=dict(scores=scores,reasons={d:'本维度表现清楚，独立评价。' for d in scores},feedback='任务完成，表达清楚。',priority_action='保留准确表达。',comments=[dict(quote='invented',suggestion='discard')])
+            if kind=='essay':
+                import practice_direct
+                raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='met',kind='none',deduction=0,evidence='',reason='受控必答已满足。') for r in practice_direct.content_requirements(p['question'],'')]
             body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
             with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as model:
                 r=self.post(root+'/grade',dict(request_key='grade-'+kind,standard_mode='direct'));self.assertEqual(r.status_code,202,r.json)
@@ -37,6 +40,9 @@ class DirectWorkflowTests(unittest.TestCase):
         import practice_direct as direct
         from test_mox_accept_wt import question
         q=question();d=direct.definition(q,'');good=dict(scores=dict(content=8,language=9,organization=4),feedback='建议补足原因。',priority_action='说明喜欢活动的具体原因。')
+        # This test deliberately exercises stored v1 numeric responses; new
+        # content-basis failures and numeric bounds have their own regression.
+        d['source_metadata']['source_version']=direct.VERSION
         for details in ({'comments':None},{'comments':{}},{'coverage':[{'invalid':1}]},{'comments':[dict(quote='bad',explanation='bad',suggestion='bad')]}):
             r=direct.score(dict(good,**details),d,FULL);self.assertEqual(r['score'],21)
         nested=dict(components={k:dict(score=n,reason='本维度说明。') for k,n in good['scores'].items()})
@@ -61,7 +67,7 @@ class DirectWorkflowTests(unittest.TestCase):
                 r=parse(c);self.assertEqual(r.get('suggested_score_cents',round(r.get('score',0)*100)),expected)
             i=c['input'];q=dict(i['question'],writing_config=i['writing_config']);d=direct.definition(q,'')
             # Old band/semantic observations are not a new direct-score response.
-            with self.assertRaisesRegex(ValueError,'direct_scores_missing'):direct.score(c['raw_response'],d,i['student_answer'])
+            with self.assertRaisesRegex(ValueError,'direct_scores_missing|content_assessment_missing'):direct.score(c['raw_response'],d,i['student_answer'])
 
     def test_teacher_requirements_and_budgets_enter_prompt_and_empty_inputs_do_not_call(self):
         import practice_direct as direct

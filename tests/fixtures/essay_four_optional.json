@@ -1,0 +1,302 @@
+[
+  {
+    "case_id": 1,
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "id": 1,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 1,
+      "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed. I enjoy it because the books are interesting. I hope you can join us next week.\n\nBest,\nLi Hua",
+    "raw_response": "{\"scores\":{\"content\":10,\"language\":10,\"organization\":5},\"reasons\":{\"content\":\"完整覆盖介绍最喜欢的校园活动（reading club）并说明喜欢的原因（because the books are interesting），原因清楚简短，符合题干未要求详细展开的任务；活动时间地点与邀请信息齐全。\",\"language\":\"语言正确，无语法或拼写错误；短句和简单词汇不构成错误。\",\"organization\":\"邮件结构完整（称呼、正文、结尾署名），信息顺序自然：先介绍活动，再说明原因，最后发出邀请，衔接清晰。\"},\"feedback\":\"作文完整完成了介绍活动并说明原因的任务，内容清楚，语言正确，邮件格式规范。\",\"priority_action\":\"可适当增加一句对读书会具体场景的描写（如分享书籍的体验），使内容更充实，但这属于润色建议，不影响本次得分。\",\"comments\":[]}",
+    "raw_sha256": "e79378030ec2f552aca15914a040ae8070b16a3abd3e74d9dc541606531deb4a"
+  },
+  {
+    "case_id": 2,
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "id": 2,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 2,
+      "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed. I enjoy it. I hope you can join us next week.\n\nBest,\nLi Hua",
+    "raw_response": "{\"scores\":{\"content\":6,\"language\":10,\"organization\":5},\"reasons\":{\"content\":\"邮件介绍了最喜欢的活动（阅读俱乐部）及时间地点，但要求解释原因，学生只写I enjoy it，未说明为什么喜欢阅读俱乐部，缺少原因这一必备内容点。其余活动介绍清晰。\",\"language\":\"全文语法、用词和拼写正确，短句和简单词汇不构成语言错误。\",\"organization\":\"邮件格式完整（称呼、正文、结尾、署名），信息顺序自然，衔接清楚，无独立篇章问题。\"},\"feedback\":\"邮件格式规范，活动介绍清楚，语言准确。主要问题是缺少对喜欢阅读俱乐部的原因说明，只写I enjoy it不能完成任务要求中的解释原因。建议补充一句简单理由即可。\",\"priority_action\":\"在I enjoy it后补充具体原因，例如because I can share ideas with my friends，使内容覆盖“解释为什么喜欢”的要求。\",\"comments\":[{\"quote\":\"I enjoy it.\",\"explanation\":\"只说明喜欢，没有解释喜欢阅读俱乐部的原因，未覆盖题目要求的理由。\",\"suggestion\":\"I enjoy it because I can share ideas with my friends.\"}]}",
+    "raw_sha256": "149ae8fb4320dd6d03856e99e97f623cbec7a98accc581aadf072304b731c7b4"
+  },
+  {
+    "case_id": 3,
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "id": 3,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 3,
+      "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity and explaining why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed. I enjoy it because the books is interesting. I hope you can join us next week.\n\nBest,\nLi Hua",
+    "raw_response": "{\"scores\":{\"content\":10.0,\"language\":9.0,\"organization\":5.0},\"reasons\":{\"content\":\"完整介绍最爱活动为读书俱乐部，说明了时间地点和活动方式，并用because the books is interesting给出与活动相关的简单原因；任务只要求解释原因、未要求详细展开，清楚简短即算完成，内容覆盖充分。\",\"language\":\"有一处主谓一致错误：原句“the books is interesting”中books为复数，最小更正为“the books are interesting”（或“the book is interesting”）；其余句子语法与用词正确。\",\"organization\":\"邮件结构完整，称呼、正文、结尾与署名齐全；信息顺序清晰，段落衔接自然，无独立篇章问题。\"},\"feedback\":\"内容完整，准确介绍了读书俱乐部并给出喜欢的原因；邮件结构规范。唯一语言问题是一处主谓一致错误，建议改为“the books are interesting”。\",\"priority_action\":\"将“the books is interesting”改为“the books are interesting”（或“the book is interesting”）。\",\"comments\":[{\"quote\":\"the books is interesting\",\"explanation\":\"主语books为复数，be动词应与之一致，用are。\",\"suggestion\":\"the books are interesting\"}]}",
+    "raw_sha256": "94b8502a6c6710e88317f5f576703271830733070835973049fcc9c85300226e"
+  },
+  {
+    "case_id": 4,
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+      "id": 4,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 4,
+      "translation_requirements": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email to your friend Tom introducing your favourite school activity. You may also mention why you like it.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Tom,\n\nMy favourite school activity is our reading club. We meet in the library every Friday after class and take turns sharing a book we enjoyed. I enjoy it. I hope you can join us next week.\n\nBest,\nLi Hua",
+    "raw_response": "{\"scores\":{\"content\":8.5,\"language\":10,\"organization\":5},\"reasons\":{\"content\":\"邮件完整介绍了最喜欢的学校活动（读书俱乐部）及时间地点和活动方式，任务覆盖充分；但仅写“I enjoy it”，没有解释喜欢该活动的原因。题干中why为可选（You may also），不扣必答分，仅作非扣分反馈：若补充原因会更充实。\",\"language\":\"未发现可指出的语法或词汇错误，语言表达正确，给满分。\",\"organization\":\"邮件结构完整（称呼、正文、结尾署名），信息顺序清晰，指代和衔接自然，无独立篇章问题，给满分。\"},\"feedback\":\"邮件清楚介绍了读书俱乐部的活动安排，语法正确、结构得体，很好地完成了任务。可补充说明你喜欢这项活动的原因，使内容更充实。\",\"priority_action\":\"可在“I enjoy it.”后补充一个简单原因，如“because I can share ideas with others and discover new books.”\",\"comments\":[{\"quote\":\"I enjoy it.\",\"explanation\":\"只表达喜好，未说明喜欢该活动的原因；题干中why为可选，不扣分，仅作改进提示。\",\"suggestion\":\"可改为“I enjoy it because I can share ideas with others and discover new books.”\"}]}",
+    "raw_sha256": "ee7dfeafe6418780bdfdb607fe4ffaa17243b59524d2b5bebcdf4eec50ead78f"
+  }
+]

@@ -49,6 +49,17 @@ def main():
                 if 'We was happy.' in text:scores['language']*=.8
             elif text.startswith('Because'):scores['semantic']/=3
             raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
+            if d.get('content_requirements'):
+                required=[r['requirement_id'] for r in d['content_requirements'] if r['role']=='required']
+                loss=d['budgets']['content']-scores['content']
+                raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='partial' if loss and r['requirement_id']==required[-1] else 'met',kind='underdeveloped' if loss and r['requirement_id']==required[-1] else 'none',deduction=loss if r['requirement_id']==required[-1] else 0,evidence=text,reason='受控Mock内容依据，不是模型质量。') for r in d['content_requirements']]
+                if mode in ('optional_penalty','optional_grammar','missing_content_basis'):
+                    optional=next(r['requirement_id'] for r in d['content_requirements'] if r['role']=='optional')
+                    raw['scores']['content']=8.5
+                    raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='missing' if r['role']=='optional' else 'met',kind='omission' if r['role']=='optional' else 'none',deduction=1.5 if r['role']=='optional' else 0,evidence='',reason='受控选答与必答对照。') for r in d['content_requirements']]
+                    raw['comments']=[dict(kind='content',requirement_id=optional,quote='I enjoy it.',explanation='选答未写。',suggestion='可自愿补充原因。')]
+                    if mode=='optional_grammar':raw['scores']['language']=9
+                    if mode=='missing_content_basis':raw.pop('content_assessment')
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')

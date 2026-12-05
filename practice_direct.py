@@ -6,6 +6,7 @@ from scoring_standards import draft_for_question,validate_for_publish
 
 VERSION='practice-direct-classroom-v1'
 PROMPT_REVISION='practice-direct-classroom-v2-boundaries'
+ESSAY_VERSION='practice-essay-content-basis-v1'
 LABELS=dict(content='内容',language='语言',organization='组织与文体',semantic='意义',completeness='完整性',grammar='语言准确性',expression='用词与表达')
 
 def enabled(q):
@@ -17,7 +18,13 @@ def _config(q):
     value=q.get('writing_config') or {}
     return json.loads(value) if isinstance(value,str) else value
 
-def matches(d):return d.get('source_metadata',{}).get('source_version')==VERSION
+def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,ESSAY_VERSION)
+
+def content_requirements(q,instructions):
+    from essay_trial import task_points,requirement_roles
+    points=_config(q).get('key_points') or [dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(task_points(q.get('context','')))]
+    roles=requirement_roles(dict(q,writing_config=dict(_config(q),key_points=points)),dict(policy=dict(requirements=instructions)))
+    return [dict(p,role=roles[p['requirement_id']]) for p in points]
 
 def definition(q,instructions=''):
     d=draft_for_question(q);d['standard_type']='teacher_custom';total=d['total_score_cents'];kind=d['question_type']
@@ -36,6 +43,9 @@ def definition(q,instructions=''):
         d['dimensions'].update(budgets)
     d['source_metadata']=dict(source_version=VERSION,scope='普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核')
     d['policy']['requirements']=instructions
+    if kind=='essay':
+        d['source_metadata']['source_version']=ESSAY_VERSION
+        d['policy']['subcriteria']=content_requirements(q,instructions)
     d['policy']['special_cases']=['意义优先，接受合理改写；同一根因不重复扣分。','内容遗漏只影响内容或语义，不作为独立语言/组织错误。','区分真正错误和可选润色，英美拼写差异不扣分。']
     d['score_bands']={k:[dict(id='classroom_range',min_score_cents=0,max_score_cents=v,description='课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。')] for k,v in d['dimensions'].items()}
     if kind=='translation':
@@ -44,6 +54,23 @@ def definition(q,instructions=''):
 
 def prompt(q,d,text):
     kind=d['question_type'];budgets={k:v/100 for k,v in d['dimensions'].items() if v}
+    content_contract=''
+    response_contract='返回最小格式：{"scores":{维度ID:实际建议分数},"reasons":{维度ID:"简短中文理由"},"feedback":"中文总评","priority_action":"一条优先修改建议"}。'
+    comments_contract='可选comments:[{quote:"短且逐字原句",explanation:"问题",suggestion:"建议"}]；没有错误可空，不需要为了批注编造错误。'
+    if d['source_metadata']['source_version']==ESSAY_VERSION:
+        response_contract='返回JSON对象，必需字段为scores、reasons、content_assessment、feedback、priority_action。scores仅含language/organization两个数字；reasons为这两项的中文理由；content_assessment按上述每项六字段格式覆盖全部冻结要求。不要给content总分或另加整体内容扣分。'
+        comments_contract='可选comments数组，每项{kind,requirement_id,quote,explanation,suggestion}，kind和requirement_id遵循上述标签约定；没有错误或只有选答建议时可空。'
+        content_contract=('本题使用冻结的content_requirements，不新增要求、不修改required/optional属性。'
+            'scores只返回language和organization，content由程序从内容满分减去有效的离散扣分汇总，不按整体感觉额外压内容分。'
+            '必须另返回content_assessment数组，每个requirement_id恰好一次，每项{requirement_id,verdict,kind,deduction,evidence,reason}。'
+            'verdict为met/partial/missing/unknown；kind为none/omission/inaccuracy/underdeveloped；deduction为分，至多两位小数。'
+            'met对应none及0；必答missing对应omission及有理由的正扣分；partial须指出具体不足和扣分。'
+            'inaccuracy/underdeveloped须提供短且逐字的学生原句evidence；missing可空。每处内容问题只分配给一项，不重复扣。'
+            'optional没写或写得少，deduction一律0，不影响必答满分，不归入内容错误；没有独立必答问题则内容满分。'
+            '内容不足必须依据具体的必答要求或独立内容证据，不能将选答缺失改称整体发展不足。'
+            '老师已明确要求的要点和冻结的角色优先；真正无法判断的必答填unknown或status uncertain，不编分。'
+            'comments可省略，每条另标kind=content/language/organization/suggestion、requirement_id；内容批注须关联实际要点，其他类型requirement_id为null。'
+            '选答批注与可选润色标suggestion，不当作error；语言、组织仍按独立实际依据给分。以上content_assessment约定优先于下方通用最小格式，仍只有一次模型请求。')
     rules=('翻译：判断中文意义、逻辑关系、遗漏和反译，接受不同英文句式与同义表达。让步结构可承担“尽管…还是”，不要求另写still；无明确时间不得强制唯一过去时。'
         '维度边界：信息遗漏、错译和反译只归semantic；时态、主谓一致、动词形式等词形错误只扣grammar。'
         'expression必须另有独立的用词或习语问题，不能因同一语法错误导致“不自然、不准确”再次扣expression。'
@@ -67,11 +94,56 @@ def prompt(q,d,text):
         '段落短、未解释原因或内容发展不足，只能影响内容，不能再扣组织。组织扣分须指出独立的顺序混乱、衔接断裂或邮件文体问题；组织清楚得体给该项满分。'
         '例如要求介绍活动并解释原因，只写I enjoy it是缺理由，内容可扣，若其余语言和邮件结构正确则语言、组织保持满分；不要把同一遗漏扣三次。'
         '语言区分错误与润色：合法英美拼写、a/the的不同合理指称、明确it指代、作宾语关系代词省略和join us均可正确，不因有另一种写法就扣分。'
-        '返回最小格式：{"scores":{维度ID:实际建议分数},"reasons":{维度ID:"简短中文理由"},"feedback":"中文总评","priority_action":"一条优先修改建议"}。'
+        +content_contract+response_contract+
         '分数使用分而非百分之一分，至多两位小数，不超过各维预算；程序加总，无需给总分。不要输出档位ID、要点ID、根因ID或坐标。'
-        '可选comments:[{quote:"短且逐字原句",explanation:"问题",suggestion:"建议"}]；没有错误可空，不需要为了批注编造错误。'
+        +comments_contract+
         '确实无法判断才返回{"status":"uncertain","reason":"具体原因"}，普通错误正常给分。只返回完整JSON。数据：'
-        +json.dumps(dict(task_type=kind,question=q.get('source_text') if kind=='translation' else q.get('context'),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],teacher_key_points=_config(q).get('key_points',[]),budgets=budgets,student_answer=text,protocol_version=VERSION,prompt_revision=PROMPT_REVISION),ensure_ascii=False))
+        +json.dumps(dict(task_type=kind,question=q.get('source_text') if kind=='translation' else q.get('context'),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],teacher_key_points=_config(q).get('key_points',[]),budgets=budgets,student_answer=text,protocol_version=d['source_metadata']['source_version'],prompt_revision=PROMPT_REVISION,**({'content_requirements':d['policy']['subcriteria']} if content_contract else {})),ensure_ascii=False))
+
+def _content_scores(value,d,text):
+    from copy import deepcopy
+    from scoring_quotes import resolve_quote
+    v=deepcopy(value);maximum=d['dimensions'];items=v.get('content_assessment');requirements={r['requirement_id']:r for r in d['policy']['subcriteria']}
+    if not isinstance(items,list) or len(items)!=len(requirements):raise ValueError('content_assessment_missing')
+    seen={};loss=0;optional=[];adjustments=[];unknown=[]
+    for item in items:
+        if not isinstance(item,dict) or set(item)!={'requirement_id','verdict','kind','deduction','evidence','reason'}:raise ValueError('content_assessment_invalid')
+        rid=item['requirement_id'];verdict=item['verdict'];kind=item['kind']
+        if not isinstance(rid,str) or rid not in requirements or rid in seen or verdict not in ('met','partial','missing','unknown') or kind not in ('none','omission','inaccuracy','underdeveloped'):raise ValueError('content_assessment_invalid')
+        if not isinstance(item['evidence'],str) or not isinstance(item['reason'],str) or not item['reason'].strip():raise ValueError('content_basis_missing')
+        amount=_cents(item['deduction'],maximum['content']);seen[rid]=item
+        if requirements[rid]['role']=='optional':
+            optional.append(dict(requirement=requirements[rid]['text']+'（选答，未写不扣分）',verdict=verdict,reason=item['reason']))
+            if amount:adjustments.append(dict(requirement_id=rid,ignored_deduction_cents=amount,reason_code='optional_not_deductible'))
+            continue
+        if verdict=='unknown':
+            if amount:raise ValueError('unknown_content_has_deduction')
+            unknown.append(item['reason']);continue
+        if verdict=='met' and (amount or kind!='none') or verdict=='missing' and (not amount or kind!='omission'):raise ValueError('content_basis_conflict')
+        if amount and verdict!='missing':
+            if kind not in ('inaccuracy','underdeveloped'):raise ValueError('content_basis_missing')
+            resolve_quote(item['evidence'],text,whitespace=True)
+        loss+=amount
+    if loss>maximum['content']:raise ValueError('content_deductions_over_budget')
+    scores=v.get('scores')
+    if not isinstance(scores,dict) or set(scores) not in ({'language','organization'},set(maximum)):raise ValueError('direct_scores_missing')
+    proposed={k:_cents(n,maximum[k]) for k,n in scores.items()}
+    score=maximum['content']-loss
+    if 'content' in proposed and proposed['content']!=score:adjustments.append(dict(model_score_cents=proposed['content'],program_score_cents=score,reason_code='content_from_frozen_required_basis'))
+    v['scores']=dict(scores,content=score/100)
+    reasons=v.get('reasons') if isinstance(v.get('reasons'),dict) else {}
+    reasons['content']='；'.join(requirements[rid]['text']+'：'+item['reason'] for rid,item in seen.items() if requirements[rid]['role']=='required')+('；选答项未计入扣分。' if optional else '')
+    v['reasons']=reasons
+    comments=[];suggestions=[]
+    for comment in v.get('comments',[]) if isinstance(v.get('comments'),list) else []:
+        if not isinstance(comment,dict):continue
+        rid=comment.get('requirement_id');kind=comment.get('kind')
+        error=kind in ('language','organization') and rid is None or kind=='content' and isinstance(rid,str) and rid in seen and requirements[rid]['role']=='required' and _cents(seen[rid]['deduction'],maximum['content'])>0
+        if error:comments.append(comment)
+        elif isinstance(comment.get('suggestion'),str):suggestions.append(comment['suggestion'])
+    v['comments']=comments
+    if unknown:v.update(status='uncertain',reason='模型无法确定某项必答内容是否满足；原判断保留在内容依据中，本次不出分，请核查。')
+    return v,dict(content_assessment=items,content_adjustments=adjustments,model_component_scores_cents=proposed,optional_feedback=optional,suggestions=suggestions)
 
 def _cents(v,maximum):
     if type(v) not in (int,float,str):raise ValueError('direct_score_invalid')
@@ -84,7 +156,9 @@ def score(raw,d,text):
     from translation_grading import parse_json
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
-    v=parse_json(raw);maximum=d['dimensions'];kind=d['question_type'];uncertain=v.get('status')=='uncertain'
+    v=parse_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
+    if d['source_metadata'].get('source_version')==ESSAY_VERSION and v.get('status')!='uncertain':v,content_meta=_content_scores(v,d,text)
+    uncertain=v.get('status')=='uncertain'
     if uncertain:
         if not isinstance(v.get('reason'),str) or not v['reason'].strip():raise ValueError('无法判断须说明原因')
         cents=None;components={k:None for k in maximum};reviews={}
@@ -111,5 +185,7 @@ def score(raw,d,text):
     feedback=v.get('feedback') if isinstance(v.get('feedback'),str) else '分项建议已保存；模型未提供总评。'
     priority=v.get('priority_action');steps=[priority] if isinstance(priority,str) and priority.strip() else []
     common=dict(errors=errors,feedback=v['reason'] if uncertain else feedback,next_steps=steps,strengths=[],coverage=[],component_reviews=reviews,can_adopt=not uncertain,needs_teacher_review=uncertain,risk_flags=['model_uncertain'] if uncertain else [],review_reason=v['reason'] if uncertain else None,component_max_scores={k:n/100 for k,n in maximum.items()},prompt_version=VERSION,scoring_mode='direct',discarded_annotations=hidden)
+    common.update(content_meta)
+    if content_meta:common['prompt_version']=ESSAY_VERSION
     if kind!='translation':return dict(common,score=None if cents is None else cents/100,components={k:None if n is None else n/100 for k,n in components.items()})
     return dict(common,suggested_score=None if cents is None else cents/100,suggested_score_cents=cents,max_score=d['total_score_cents']/100,confidence_level='low' if uncertain else 'high',criteria_results=[],**{k+'_score':None if n is None else n/100 for k,n in components.items()})
