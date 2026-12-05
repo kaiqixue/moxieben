@@ -60,6 +60,9 @@ def main():
                     raw['comments']=[dict(kind='content',requirement_id=optional,quote='I enjoy it.',explanation='选答未写。',suggestion='可自愿补充原因。')]
                     if mode=='optional_grammar':raw['scores']['language']=9
                     if mode=='missing_content_basis':raw.pop('content_assessment')
+                if mode=='natural_time':
+                    raw['scores']['content']=7
+                    raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='missing' if i==1 or r['role']=='optional' else 'met',kind='omission' if i==1 else 'none',deduction=3 if i==1 else 0,evidence='',reason='受控：仅缺必答开会时间，选答和否定禁写项不作遗漏。') for i,r in enumerate(d['content_requirements'])]
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')

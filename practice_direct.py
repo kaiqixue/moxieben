@@ -67,6 +67,7 @@ def prompt(q,d,text):
             'met对应none及0；必答missing对应omission及有理由的正扣分；partial须指出具体不足和扣分。'
             'inaccuracy/underdeveloped须提供短且逐字的学生原句evidence；missing可空。每处内容问题只分配给一项，不重复扣。'
             'optional没写或写得少，deduction一律0，不影响必答满分，不归入内容错误；没有独立必答问题则内容满分。'
+            '否定指令仍按原意判断：Do not include personal details要求不写个人信息，遵守不写即met，不当作内容遗漏；do not have to则表示不强制。'
             '内容不足必须依据具体的必答要求或独立内容证据，不能将选答缺失改称整体发展不足。'
             '老师已明确要求的要点和冻结的角色优先；真正无法判断的必答填unknown或status uncertain，不编分。'
             'comments可省略，每条另标kind=content/language/organization/suggestion、requirement_id；内容批注须关联实际要点，其他类型requirement_id为null。'

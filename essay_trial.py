@@ -40,10 +40,14 @@ def requirement_roles(q,d):
     import writing_grading
     points=writing_grading.config(q.get('writing_config'),'essay')['key_points'];roles={}
     names={'required':'required','optional':'optional','必答':'required','选答':'optional','可选':'optional'}
+    verb=r'(?:mention|explain|describe|include|add|discuss|write|invite)\b'
+    optional=(r'^(?:you may (?:also )?'+verb+r'|optionally[,，:]\s*|'
+        r'if you (?:like|wish|want(?: to)?)[,，]\s*(?:you (?:can|may|could) (?:also )?)?'+verb+r'|'
+        r"you (?:do not have to|don't have to|need not|needn't) "+verb+r')')
     for p in points:
         text=p['text'].strip();label=re.match(r'^(?:\[(required|optional|必答|选答)\]|(必答|选答|可选)[:：])\s*',text,re.I)
         if label:role=names[(label[1] or label[2]).lower()]
-        elif re.match(r'^(?:you may (?:also )?(?:mention|explain|describe|include|add|discuss|write|invite)\b|optionally[,，:]\s*)',text,re.I):
+        elif re.match(optional,text,re.I):
             mixed=r'\b(?:and|but) you (?:must|need to)\b|[;；]\s*(?:write|include|explain|describe|you must)\b'
             role='ambiguous' if re.search(mixed,text,re.I) else 'optional'
         elif re.search(r'(?:^|[;:,，]|\b(?:and|but)\s+)\s*you (?:may|might|could|can)\b|\bif (?:appropriate|relevant|useful)\b|^(?:perhaps|consider)\b',text,re.I):role='ambiguous'
@@ -58,7 +62,9 @@ def requirement_roles(q,d):
         if rid in overrides and overrides[rid]!=role:raise ValueError('同一要点的必答/选答规则冲突')
         overrides[rid]=role
     roles.update(overrides)
-    if 'ambiguous' in roles.values():raise ValueError('题目含不明确或混合要求，请用 [要点编号]: required/optional 明确必答或选答')
+    if 'ambiguous' in roles.values():
+        unclear='；'.join(p['text'] for p in points if roles[p['requirement_id']]=='ambiguous')
+        raise ValueError('题目含不明确或混合要求：'+unclear+'。请拆成独立句子，明确写出必须完成或自愿补充，再重新录入题目；本次未发送模型请求。')
     return roles
 
 def definition(q,instructions=''):
