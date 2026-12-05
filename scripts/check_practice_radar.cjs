@@ -2,7 +2,7 @@
 // Real persisted synthetic DTOs; GET-only overrides cover missing/invalid data.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE);
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const home=process.env.RADAR_HOME,base='http://127.0.0.1:54919';
+const home=process.env.RADAR_HOME,base=process.env.RADAR_BASE||'http://127.0.0.1:54919';
 const login=JSON.parse(fs.readFileSync(path.join(home,'../continuity-candidate/synthetic-login.json'),'utf8'));
 (async()=>{
   const browser=await chromium.launch({channel:'msedge',headless:true});
@@ -31,6 +31,10 @@ const login=JSON.parse(fs.readFileSync(path.join(home,'../continuity-candidate/s
     await page.locator('[name=email]').fill(login.email);await page.locator('[name=password]').fill(login.password);
     await page.locator('[type=submit]').click();await page.waitForURL(base+'/practice?id=1');
     await page.locator('.practice-radar svg').waitFor();await ratios([70,100,100]);checks.push('22/25: 7/10,10/10,5/5 normalized to 70/100/100');
+    assert(await page.locator('#practice-result').evaluate(el=>{
+      const ordered=[el.querySelector('.practice-score'),el.querySelector('.practice-result'),el.querySelector('.practice-radar'),el.querySelector('.practice-point-scores'),el.querySelector('.practice-guidance')];
+      return ordered.every(Boolean)&&ordered.slice(1).every((e,i)=>Boolean(ordered[i].compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING));
+    }));checks.push('Teacher flow: total, overall feedback, radar, reasons, priority improvement');
     await page.reload();await page.locator('.practice-radar svg').waitFor();await ratios([70,100,100]);checks.push('Refresh preserves saved result, no scoring request');
     await page.locator('.practice-radar').screenshot({path:path.join(home,'radar-desktop.png')});
     await page.screenshot({path:path.join(home,'page-desktop.png'),fullPage:true});
