@@ -304,7 +304,13 @@ class GradingJobs:
         while True:
             self.wake.wait()
             self.wake.clear()
-            self.drain()
+            try:
+                self.drain()
+            except Exception:
+                # Even persisting a failed job can fail during a storage outage.
+                # Keep this worker alive, but wait for an explicit kick rather
+                # than automatically retrying a potentially paid model request.
+                self.app.logger.error('后台任务状态未能保存，原记录保留；请核查存储后明确恢复。')
 
     def drain(self):
         while self.run_next():

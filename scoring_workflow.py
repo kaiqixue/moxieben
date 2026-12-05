@@ -4,6 +4,7 @@ The attempt ledger owns request snapshots and receipts. AI scoring facts remain 
 translation_ai_runs / review_events; teacher grades remain in reviews.
 """
 from copy import deepcopy
+from contextlib import nullcontext
 import json
 from uuid import uuid4
 
@@ -117,7 +118,9 @@ def register(app,db,row,stamp):
         revisions=[dict(page_id=r['id'],ocr_run_id=r['ocr_run_id'],image_revision=r['image'])
             for r in conn.execute("""SELECT p.id,p.image,(SELECT MAX(id) FROM ocr_runs WHERE page_id=p.id) AS ocr_run_id
               FROM pages p WHERE p.submission_id=? ORDER BY p.id""",(review['submission_id'],))]
-        result=build(q,review,standard,config if config is not None else settings.read_ai_review(db),
+        # Reuse the snapshot's connection: a second reader can wait behind a
+        # committing writer that is itself waiting for this read transaction.
+        result=build(q,review,standard,config if config is not None else settings.read_ai_review(lambda:nullcontext(conn)),
             prompt_version=translation_grading.V2_PROMPT_VERSION if kind=='translation' else writing_grading.V2_PROMPT_VERSION,
             ocr_revision=revisions)
         if kind=='translation':
