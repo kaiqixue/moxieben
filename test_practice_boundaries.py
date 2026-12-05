@@ -24,7 +24,7 @@ class BoundaryTests(unittest.TestCase):
                 context='Write an email and explain why you liked an activity.',answer='',writing_config={})
             d=direct.definition(q,'教师要求：内容发展可以简单，原因可理解即可；不要求高级词汇。')
             prompt=direct.prompt(q,d,'Student text')
-            self.assertIn('practice-direct-classroom-v2-boundaries',prompt)
+            self.assertIn(direct.PROMPT_REVISION,prompt)
             self.assertIn('不增加输出字段',prompt)
             if kind=='translation':
                 self.assertIn('词形错误只扣grammar',prompt)
@@ -39,7 +39,7 @@ class BoundaryTests(unittest.TestCase):
             snap=build(q,dict(transcript='Student text'),dict(scoring_standard_id='std',version=1,definition=d),
                 dict(model='mock'),prompt_version=__import__('translation_grading' if kind=='translation' else 'writing_grading').V2_PROMPT_VERSION)
             self.assertEqual(snap['prompt_hash'],hashlib.sha256(prompt.encode()).hexdigest())
-            self.assertEqual(d['source_metadata']['source_version'],direct.ESSAY_VERSION if kind=='essay' else direct.VERSION)
+            self.assertEqual(d['source_metadata']['source_version'],direct.ESSAY_VERSION if kind=='essay' else direct.TRANSLATION_VERSION)
 
     def test_all_eight_real_receipts_preserve_original_scores_and_errors(self):
         cases=json.loads(FIXTURE.read_text(encoding='utf-8'))
@@ -112,6 +112,7 @@ class BoundaryTests(unittest.TestCase):
                     p=self.post(root+'/prompt',dict(teacher_prompt='[p2]: required',revision=p['revision'])).json
                 p=self.post(root+'/text',dict(transcript=text,verified=True,revision=p['revision'])).json
                 raw=dict(scores=scores,reasons={k:'受控样例的独立分项理由' for k in scores},feedback='受控对照，不是新模型效果。',priority_action='核对本题任务要求。',comments=[])
+                if kind=='translation':raw['semantic_points']=[dict(source_quote=p['question']['source_text'],max_score=3,score=scores['semantic'],reason='受控语义点。')]
                 if kind=='essay':
                     rules=direct.content_requirements(p['question'],p['prompt_settings']['teacher_prompt'])
                     loss=10-scores['content'];required=[r['requirement_id'] for r in rules if r['role']=='required']

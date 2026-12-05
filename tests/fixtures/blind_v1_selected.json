@@ -1,0 +1,321 @@
+[
+  {
+    "case_id": 2,
+    "question": {
+      "answer": "",
+      "context": "Write an email to Alex inviting Alex to a campus repair workshop. State what participants will learn, give the time and place, and ask Alex to reply by Thursday.",
+      "id": 2,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 2,
+      "translation_requirements": "Write an email to Alex inviting Alex to a campus repair workshop. State what participants will learn, give the time and place, and ask Alex to reply by Thursday.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email to Alex inviting Alex to a campus repair workshop. State what participants will learn, give the time and place, and ask Alex to reply by Thursday.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "text": "Write an email to Alex inviting Alex to a campus repair workshop."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "text": "State what participants will learn, give the time and place, and ask Alex to reply by Thursday."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Alex,\n\nWould you like to join our campus repair workshop? We'll learn how to fix loose bicycle brakes. It starts at 3 p.m. on Saturday. Please let me know by Thursday if you can come.\n\nBest,\nLi Hua",
+    "raw_response": "{\"scores\":{\"language\":10.0,\"organization\":5.0},\"reasons\":{\"language\":\"语言表达正确，无明显语法或用词错误；短句和简单词汇不构成扣分。\",\"organization\":\"邮件结构完整，称呼、正文与结尾顺序自然，衔接清楚，无独立篇章问题。\"},\"content_assessment\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0,\"evidence\":\"Would you like to join our campus repair workshop?\",\"reason\":\"明确以邮件形式邀请Alex参加校园维修工作坊。\"},{\"requirement_id\":\"p2\",\"verdict\":\"partial\",\"kind\":\"omission\",\"deduction\":2.5,\"evidence\":\"We'll learn how to fix loose bicycle brakes. It starts at 3 p.m. on Saturday. Please let me know by Thursday if you can come.\",\"reason\":\"说明了学习内容、时间和回复截止，但未给出地点，任务要求中的'place'遗漏。\"}],\"feedback\":[{\"kind\":\"content\",\"requirement_id\":\"p2\",\"quote\":\"It starts at 3 p.m. on Saturday.\",\"explanation\":\"邮件给出了时间，但没有说明工作坊的地点。\",\"suggestion\":\"可补充地点，如：It starts at 3 p.m. on Saturday in Room 201.\"}],\"priority_action\":\"补充工作坊的地点信息，使时间和地点都完整。\"}",
+    "raw_sha256": "ea399cc5b27389f291fa9a049856eb7df7733678aa3fb5400b6f61c71a13ae13",
+    "attempt_state": "failed",
+    "attempt_error": "invalid_model_response"
+  },
+  {
+    "case_id": 6,
+    "question": {
+      "answer": "",
+      "context": "Write a formal email to the museum manager. Ask whether your class can visit on 14 March, say how many students will come, and ask how to book. Include a polite salutation and closing.",
+      "id": 6,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 6,
+      "translation_requirements": "Write a formal email to the museum manager. Ask whether your class can visit on 14 March, say how many students will come, and ask how to book. Include a polite salutation and closing.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write a formal email to the museum manager. Ask whether your class can visit on 14 March, say how many students will come, and ask how to book. Include a polite salutation and closing.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "text": "Write a formal email to the museum manager."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "text": "Ask whether your class can visit on 14 March, say how many students will come, and ask how to book."
+          },
+          {
+            "requirement_id": "p3",
+            "role": "required",
+            "text": "Include a polite salutation and closing."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "I am writing to ask whether our class could visit the museum on 14 March. There would be 26 students. Could you please tell us how to book a group visit?\n\nYours faithfully,\nLi Hua",
+    "raw_response": "{\"status\":\"uncertain\",\"reason\":\"无法确定信件对象是否明确针对博物馆经理：学生文本未出现收信人称呼或称呼语，仅有'Yours faithfully'结尾，无法判断是否满足'写给博物馆经理'的正式邮件要求。\"}",
+    "raw_sha256": "e43ed63f015be529f9a15c65fe7899333ed3f3d7be4337fabf18642ffbd545b6",
+    "attempt_state": "succeeded",
+    "attempt_error": ""
+  },
+  {
+    "case_id": 8,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 8,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "即使公交车晚点，她也没有取消和导师的会面。",
+      "task_id": 8,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 21,
+              "start": 0,
+              "text": "即使公交车晚点，她也没有取消和导师的会面。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 21,
+              "start": 0,
+              "text": "即使公交车晚点，她也没有取消和导师的会面。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 21,
+              "start": 0,
+              "text": "即使公交车晚点，她也没有取消和导师的会面。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "即使公交车晚点，她也没有取消和导师的会面。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "Even though the bus was running late, she cancelled her appointment with her supervisor.",
+    "raw_response": "{\"scores\":{\"expression\":1.0,\"grammar\":1.0,\"semantic\":0.0},\"reasons\":{\"expression\":\"英文表达自然，无独立于语义或语法的用词问题。\",\"grammar\":\"时态、主谓一致和动词形式均正确，无词形错误。\",\"semantic\":\"核心意义反译：原文“没有取消”被译为“cancelled”，意思相反；让步结构基本对应，但结果部分完全相反。\"},\"feedback\":\"语法和表达均正确，但句意与原文相反。原文说“她也没有取消会面”，译文却写成“she cancelled her appointment”，属于关键信息反译。\",\"priority_action\":\"把“cancelled”改为“did not cancel”，如：Even though the bus was running late, she did not cancel her appointment with her supervisor.\",\"comments\":[{\"quote\":\"she cancelled her appointment with her supervisor\",\"explanation\":\"原文是“没有取消”，译文却用了肯定形式cancelled，意义相反。\",\"suggestion\":\"改为she did not cancel her appointment with her supervisor。\"}]}",
+    "raw_sha256": "891edcf3492732be548aff30d80e9d9ec26898ddde2782052bd6f49e4a539301",
+    "attempt_state": "succeeded",
+    "attempt_error": ""
+  }
+]

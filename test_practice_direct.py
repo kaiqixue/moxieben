@@ -18,6 +18,7 @@ class DirectWorkflowTests(unittest.TestCase):
             if kind=='essay':
                 import practice_direct
                 raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='met',kind='none',deduction=0,evidence='',reason='受控必答已满足。') for r in practice_direct.content_requirements(p['question'],'')]
+            else:raw['semantic_points']=[dict(source_quote=question,max_score=3,score=3,reason='Mock全句含义准确。')]
             body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
             with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as model:
                 r=self.post(root+'/grade',dict(request_key='grade-'+kind,standard_mode='direct'));self.assertEqual(r.status_code,202,r.json)
@@ -67,7 +68,7 @@ class DirectWorkflowTests(unittest.TestCase):
                 r=parse(c);self.assertEqual(r.get('suggested_score_cents',round(r.get('score',0)*100)),expected)
             i=c['input'];q=dict(i['question'],writing_config=i['writing_config']);d=direct.definition(q,'')
             # Old band/semantic observations are not a new direct-score response.
-            with self.assertRaisesRegex(ValueError,'direct_scores_missing|content_assessment_missing'):direct.score(c['raw_response'],d,i['student_answer'])
+            with self.assertRaisesRegex(ValueError,'direct_scores_missing|content_assessment_missing|semantic_points_missing'):direct.score(c['raw_response'],d,i['student_answer'])
 
     def test_teacher_requirements_and_budgets_enter_prompt_and_empty_inputs_do_not_call(self):
         import practice_direct as direct

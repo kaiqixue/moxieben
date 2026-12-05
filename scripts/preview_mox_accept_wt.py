@@ -49,6 +49,8 @@ def main():
                 if 'We was happy.' in text:scores['language']*=.8
             elif text.startswith('Because'):scores['semantic']/=3
             raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
+            if d['task_type']=='translation' and d.get('protocol_version')=='practice-translation-meaning-points-v1':
+                raw['semantic_points']=[dict(source_quote=d['question'],max_score=d['budgets']['semantic'],score=scores['semantic'],reason='Mock单点，仅测传输和持久化。')]
             if d.get('content_requirements'):
                 required=[r['requirement_id'] for r in d['content_requirements'] if r['role']=='required']
                 loss=d['budgets']['content']-scores['content']
@@ -63,6 +65,16 @@ def main():
                 if mode=='natural_time':
                     raw['scores']['content']=7
                     raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='missing' if i==1 or r['role']=='optional' else 'met',kind='omission' if i==1 else 'none',deduction=3 if i==1 else 0,evidence='',reason='受控：仅缺必答开会时间，选答和否定禁写项不作遗漏。') for i,r in enumerate(d['content_requirements'])]
+            if mode.startswith('blind_'):
+                from test_blind_repair import CASES,translation_response
+                if mode=='blind_partial':raw=json.loads(CASES[0]['raw_response'])
+                elif mode=='blind_uncertain':raw=json.loads(CASES[1]['raw_response'])
+                elif mode=='blind_salutation':
+                    raw.update(scores=dict(language=10,organization=4),reasons=dict(language='语言正确。',organization='明确要求称呼但未写，只扣格式。'))
+                    raw['content_assessment']=[dict(requirement_id=r['requirement_id'],verdict='met',kind='none',deduction=0,evidence='',reason='构造对照：实质内容已完成；格式另评。') for r in d['content_requirements']]
+                else:
+                    awards,grammar={'blind_full':((.5,.5,1,1),1),'blind_reversal':((.5,.5,0,1),1),'blind_all_wrong':((0,0,0,0),1),'blind_grammar':((.5,.5,1,1),.8),'blind_both':((.5,.5,0,1),.8)}[mode]
+                    raw=translation_response(awards,grammar)
             if mode=='bad_comment':raw['comments']=[dict(quote='invented',explanation='hidden',suggestion='hidden')]
             if mode=='invalid_score':raw['scores'][next(iter(scores))]=999
             if mode=='unknown':raw=dict(status='uncertain',reason='合成：确实无法判断答案指向。')
