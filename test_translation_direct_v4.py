@@ -45,4 +45,19 @@ class DirectV4Tests(unittest.TestCase):
         self.assertEqual((result['semantic_score'],result['expression_score']),(3,.75))
         self.assertIn('grammar',result['pending_dimensions'])
 
+    def test_explicit_required_word_missing_never_returns_full_score(self):
+        q=dict(self.q,translation_requirements='必须用 despite');d=direct.definition(q,'必须用 despite')
+        result=direct.score(dict(judgments=dict(semantic='full',grammar='full',expression='full'),errors=[],feedback='合成',priority_action=''),d,'Although it rained, he walked to school.')
+        self.assertIsNone(result['suggested_score']);self.assertIn('expression',result['pending_dimensions'])
+        d=direct.definition(self.q,'')
+        self.assertEqual(direct.score(dict(judgments=dict(semantic='full',grammar='full',expression='full'),errors=[],feedback='合成',priority_action=''),d,'Although it rained, he walked to school.')['suggested_score'],5)
+
+    def test_semantic_omission_and_reversal_use_real_source_and_student_context(self):
+        for quote,reason,student in [('走路','遗漏步行方式','He went to school.'),('决定','否定反转','He did not decide to walk to school.')]:
+            e=dict(category='semantic',student_quote='He' if reason.startswith('遗漏') else 'did not decide',source_quote=quote,correction='补足正确含义',severity='major',explanation=reason)
+            raw=dict(judgments=dict(semantic='issue',grammar='full',expression='full'),errors=[e],feedback='合成',priority_action='核对含义')
+            result=direct.score(raw,self.standard,student)
+            self.assertEqual(result['semantic_score'],1.5);self.assertEqual(result['suggested_score'],3.5)
+            self.assertEqual(result['errors'][0]['original_segment'],quote)
+
 if __name__=='__main__':unittest.main()

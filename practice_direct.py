@@ -353,6 +353,10 @@ def _score_translation_errors_v4(value,d,text):
     for category,verdict in judgments.items():
         if verdict=='unknown' or (verdict=='issue')!=(category in categories):
             pending[category]='评分维度的判断与可核验证据不一致或无法判断'
+    requirements=d['policy'].get('requirements','')+'\n'+d['policy'].get('source_text','')
+    for word in re.findall(r'(?:必须|务必)\s*(?:使用|用)\s*[“\"\'`]?([A-Za-z]+)[”\"\'`]?',requirements):
+        if not re.search(r'(?<![A-Za-z])'+re.escape(word)+r'(?![A-Za-z])',text,re.I):
+            pending['expression']='题目明确要求使用指定词，但学生作答中未找到该词；请核对是否存在允许的词形变化。'
     losses=dict.fromkeys(maximum,0)
     for row in independent:
         budget=maximum[row['category']];divisor={'minor':4,'major':2,'critical':1}[row['severity']]
