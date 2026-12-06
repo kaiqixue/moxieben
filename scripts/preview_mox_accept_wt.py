@@ -9,26 +9,29 @@ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
 from test_mox_accept_wt import receipt,translation_receipt
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');p.add_argument('--linked-receipts',action='store_true');p.add_argument('--direct',action='store_true');p.add_argument('--account-settings',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--data',required=True);p.add_argument('--port',type=int,default=54901);p.add_argument('--receipts',action='store_true');p.add_argument('--linked-receipts',action='store_true');p.add_argument('--direct',action='store_true');p.add_argument('--account-settings',action='store_true');p.add_argument('--local-ocr',action='store_true',help='Synthetic preview only: cached CPU OCR, no cloud or downloads');a=p.parse_args()
     if a.port in (5000,5045,5088) or not 1024<a.port<65536:raise ValueError('Use an independent preview port')
     data=Path(a.data).resolve();data.mkdir(parents=True,exist_ok=True)
     marker=data/'synthetic-only.json'
     if any(data.iterdir()) and not marker.exists():raise ValueError('Refusing unmarked directory')
     marker.write_text('{"purpose":"Mox-Accept-WT-01 synthetic only"}',encoding='utf-8')
     os.environ['MOXIEBEN_TENANT_DIR']=str(data)
+    network={'attempts':0}
     def guard(event,args):
         if event=='sqlite3.connect' and str(args[0])!=':memory:':
             value=str(args[0]);target=Path(url2pathname(urlsplit(value).path)) if value.startswith('file:') else Path(value)
             if not target.resolve().is_relative_to(data):raise PermissionError('Synthetic database only')
-        if event=='socket.connect' and args[1][0] not in ('127.0.0.1','::1'):raise PermissionError('External network disabled')
+        if event=='socket.connect' and args[1][0] not in ('127.0.0.1','::1'):
+            network['attempts']+=1;raise PermissionError('External network disabled')
     sys.addaudithook(guard)
     from app import create_app
     from flask import jsonify,request
     import settings
     app=create_app(dict(TESTING=True,DATA_DIR=str(data),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=True,PRACTICE_DIRECT_ENABLED=a.direct,SESSION_COOKIE_NAME='mox_accept_wt',GRADING_JOBS_AUTOSTART=True))
-    stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto',ocr_requests=0,ocr_mode='success');lock=threading.Lock();release=threading.Event();release.set()
+    app.config['PRACTICE_LOCAL_OCR_PREVIEW']=a.local_ocr
+    stats=dict(model_requests=0,rules=0,writing=0,translation=0,mode='auto',ocr_requests=0,ocr_mode='local' if a.local_ocr else 'success',local_ocr_calls=0,cloud_ocr_calls=0);lock=threading.Lock();release=threading.Event();release.set()
     @app.get('/_qa/stats')
-    def status():return jsonify(dict(stats,worker_alive=bool(app.extensions['grading_jobs'].thread and app.extensions['grading_jobs'].thread.is_alive()),account_settings=a.account_settings,testing=app.testing))
+    def status():return jsonify(dict(stats,worker_alive=bool(app.extensions['grading_jobs'].thread and app.extensions['grading_jobs'].thread.is_alive()),account_settings=a.account_settings,testing=app.testing,external_network_attempts=network['attempts'],local_ocr_enabled=a.local_ocr))
     @app.post('/_qa/mode')
     def mode():stats['mode']=request.json['mode'];return jsonify(stats)
     @app.post('/_qa/gate')
@@ -43,10 +46,14 @@ def main():
             uid=conn.execute('SELECT id FROM users WHERE email=?',('accept@example.test',)).fetchone()[0]
             conn.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)',[(f'teacher:{uid}:provider','paddle_cloud'),(f'teacher:{uid}:paddle_token','' if stats['ocr_mode']=='unconfigured' else 'mock-only')])
         return jsonify(mode=stats['ocr_mode'])
-    def recognize(*args,**kwargs):
+    def recognize(_db,path,*args,**kwargs):
         stats['ocr_requests']+=1
         if stats['ocr_mode'] in ('failure','unconfigured'):raise ValueError('synthetic OCR failure')
         if stats['ocr_mode']=='unknown':raise TimeoutError('synthetic timeout')
+        if a.local_ocr and stats['ocr_mode']=='local':
+            from ocr_engine import recognize_offline
+            stats['local_ocr_calls']+=1
+            return recognize_offline(path)
         return dict(blocks=[dict(text=stats.get('ocr_text','Despite the cold weather, he chose to go to school on foot.'))])
     app.extensions['practice_endpoints']=set(app.extensions['practice_endpoints'])|{'status','mode','gate','ocr_mode'}
     def provider(req,**kwargs):
@@ -56,6 +63,7 @@ def main():
         if not release.wait(15):raise TimeoutError('Synthetic test gate was not released')
         if prompt.startswith('按普通英语课堂要求直接批改'):
             d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer'];scores=d['budgets'].copy();stats['translation' if d['task_type']=='translation' else 'writing']+=1
+            if a.local_ocr:stats['last_scored_text']=text
             if d['task_type']=='essay':
                 if 'I liked it because' not in text:scores['content']*=.6
                 if 'We was happy.' in text:scores['language']*=.8

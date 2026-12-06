@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   {% if practice_enabled %}<meta name="practice-enabled" content="enabled">{% endif %}
   {% if practice_mock %}<meta name="practice-mock" content="enabled">{% endif %}
+  {% if practice_mock and config.get('PRACTICE_LOCAL_OCR_PREVIEW') and not config.get('PRODUCTION_MODE') %}<meta name="practice-local-ocr" content="enabled">{% endif %}
   {% if scoring_v2_enabled %}<meta name="scoring-v2" content="enabled"><script src="{{ url_for('static', filename='scoring.js') }}" defer></script>{% endif %}
   <meta name="theme-color" content="#FAF9F7">
   <title>默写本 · 英语默写批改</title>
