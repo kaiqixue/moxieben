@@ -6,6 +6,23 @@ import test_practice_workspace as base
 FULL='Dear Sam, I joined a school fair. I enjoyed helping others. Best, Alex'
 class DirectWorkflowTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp;post=base.PracticeTests.post
+    def test_translation_pending_preserves_other_dimensions_without_repeat(self):
+        import settings
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        p=self.post('/api/practice',dict(request_key='pending-v4',kind='translation',points=5,source_text='他决定走路去学校。')).json
+        root='/api/practice/'+str(p['id'])
+        p=self.post(root+'/text',dict(transcript='He decided to works and go to schools.',verified=True,revision=p['revision'])).json
+        raw=dict(judgments=dict(semantic='full',grammar='issue',expression='issue'),errors=[
+            dict(category='grammar',student_quote='invented',source_quote='',correction='work',severity='minor',explanation='合成无效引文'),
+            dict(category='expression',student_quote='to schools',source_quote='',correction='to school',severity='minor',explanation='合成独立表达错误')],feedback='合成反馈',priority_action='查看语法')
+        body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as model:
+            self.assertEqual(self.post(root+'/grade',dict(request_key='pending-grade',standard_mode='direct')).status_code,202)
+            self.app.extensions['grading_jobs'].drain();p=self.a.get(root).json
+            self.assertIsNone(p['projection']['suggested_score_cents']);self.assertIsNone(p['projection']['teacher_final_score_cents'])
+            result=p['native']['ai_result'];self.assertEqual((result['semantic_score'],result['grammar_score'],result['expression_score']),(3,None,.75))
+            self.assertTrue(result['partial_result']);self.assertIn('grammar',result['pending_dimensions'])
+            self.a.get(root);self.assertEqual(model.call_count,1)
     def test_two_native_engines_one_call_no_reference_no_rule_preparation(self):
         import settings
         self.app.config['PRACTICE_DIRECT_ENABLED']=True

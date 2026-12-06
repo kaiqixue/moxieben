@@ -33,4 +33,16 @@ class DirectV4Tests(unittest.TestCase):
                 self.assertIsNone(result['suggested_score'])
                 self.assertFalse(result['can_adopt'])
 
+    def test_unchanged_correction_requires_review(self):
+        result=self.result([self.error('grammar','to works','to works')])
+        self.assertIsNone(result['suggested_score'])
+        self.assertIsNone(result['grammar_score'])
+
+    def test_bad_grammar_evidence_preserves_independent_dimensions(self):
+        result=self.result([self.error('grammar','invented','to work'),self.error('expression','to schools','to school')])
+        self.assertIsNone(result['suggested_score'])
+        self.assertIsNone(result['grammar_score'])
+        self.assertEqual((result['semantic_score'],result['expression_score']),(3,.75))
+        self.assertIn('grammar',result['pending_dimensions'])
+
 if __name__=='__main__':unittest.main()

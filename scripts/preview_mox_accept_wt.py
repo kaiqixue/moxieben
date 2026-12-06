@@ -69,6 +69,11 @@ def main():
                 if 'We was happy.' in text:scores['language']*=.8
             elif text.startswith('Because'):scores['semantic']/=3
             raw=dict(scores=scores,reasons={k:'受控回执：本维度独立评价。' for k in scores},feedback='合成文本的直接评分流程演练。',priority_action='补足任务要求，并保留准确的句子。',comments=[])
+            if d.get('protocol_version')=='practice-translation-errors-v4':
+                raw=dict(judgments={k:'full' for k in scores},errors=[],feedback='合成模拟回复。',priority_action='检查译文。')
+                if mode=='v4_pending':
+                    raw['judgments'].update(grammar='issue',expression='issue')
+                    raw['errors']=[dict(category='grammar',student_quote='invented',source_quote='',correction='work',severity='minor',explanation='合成错误引文'),dict(category='expression',student_quote='to schools',source_quote='',correction='to school',severity='minor',explanation='合成独立表达错误')]
             if d['task_type']=='translation' and d.get('protocol_version') in ('practice-translation-meaning-points-v1','practice-translation-meaning-points-v2','practice-translation-meaning-points-v3'):
                 raw['semantic_points']=[dict(source_quote=d['question'],max_score=d['budgets']['semantic'],score=scores['semantic'],basis_kind='equivalent' if scores['semantic']==d['budgets']['semantic'] else 'meaning_error',reason='Mock单点，仅测传输和持久化。')]
             if d.get('content_requirements'):

@@ -16,6 +16,14 @@ def response(d,missing=False,grammar=False):
     return dict(scores=dict(language=8 if grammar else 10,organization=5),reasons=dict(language='独立语法错误。' if grammar else '语言正确。',organization='邮件形式得体。'),content_assessment=rows,feedback='构造对照，不是真实模型或教师评分。',priority_action='补具体问题。' if missing else '保留准确表达。')
 
 class EssayAtomicTests(unittest.TestCase):
+    def test_reference_is_optional_and_does_not_change_program_scoring(self):
+        text=CASES[0]['student_answer'];scores=[]
+        for reference in ('', 'A different sample with different examples and wording.'):
+            q=question();q['answer']=reference;d=direct.definition(q)
+            self.assertIn('不因为措辞、例子或结构与范文不同扣分',direct.prompt(q,d,text))
+            scores.append((direct.score(response(d),d,text)['score'],direct.score(response(d,missing=True),d,text)['score'],direct.score(response(d,grammar=True),d,text)['components']['language']))
+        self.assertEqual(scores,[(25,23,8),(25,23,8)])
+
     def test_explicit_tasks_are_atomic_and_context_is_not_restatement_requirement(self):
         d=direct.definition(question());points=d['policy']['subcriteria']
         self.assertEqual([p['text'].rstrip('.') for p in points[1:]],[
