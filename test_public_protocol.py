@@ -26,7 +26,7 @@ class PublicProtocolTests(unittest.TestCase):
             self.assertLess(partial['suggested_score'],total);self.assertGreater(partial['semantic_score'],0)
 
     def test_new_model_reports_judgments_not_budget_arithmetic(self):
-        c=CASES[1];d=direct.definition(c['question']);raw=json.loads(c['raw_response'])
+        c=CASES[1];d=direct.definition(c['question']);d['source_metadata']['source_version']=direct.TRANSLATION_VERSION;raw=json.loads(c['raw_response'])
         raw['semantic_points']=[dict(source_quote=p['source_quote'],verdict='full',basis_kind='equivalent',reason=p['reason']) for p in raw['semantic_points']]
         self.assertEqual(direct.score(raw,d,c['student_answer'])['suggested_score'],5)
         raw['semantic_points'][0].update(verdict='none',basis_kind='meaning_error')
