@@ -61,7 +61,10 @@ def main():
         with lock:
             stats['model_requests']+=1;mode=stats['mode']
         if not release.wait(15):raise TimeoutError('Synthetic test gate was not released')
-        if prompt.startswith('你是高中英语教师，直接批改应用文'):
+        if prompt.startswith('你是高中英语教师，按以下项目试行细则'):
+            from test_essay_bands import reply
+            stats['writing']+=1;raw=reply()
+        elif prompt.startswith('你是高中英语教师，直接批改应用文'):
             stats['writing']+=1;raw=dict(deductions=[],feedback='受控模拟：任务完成',priority_action='无需修改',comments=[])
         elif prompt.startswith('你是高中英语教师。结合整张图片'):
             from test_translation_image import reply

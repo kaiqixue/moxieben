@@ -14,6 +14,7 @@ NATURAL_SCORE_VERSION='practice-natural-score-v1'
 TEACHER_TRANSLATION_LEGACY='teacher-translation-percent-v1'
 TEACHER_TRANSLATION_VERSION='teacher-translation-percent-v2'
 ESSAY_TEXT_VERSION='practice-essay-text-v1'
+ESSAY_BANDS_VERSION='practice-essay-bands-v2'
 ESSAY_VERSIONS=(ESSAY_VERSION,'practice-essay-content-basis-v2','practice-essay-content-basis-v1')
 TRANSLATION_VERSIONS=(TRANSLATION_VERSION,'practice-translation-meaning-points-v2','practice-translation-meaning-points-v1')
 LABELS=dict(content='内容',language='语言',organization='组织与文体',semantic='意义',completeness='完整性',grammar='语言准确性',expression='用词与表达')
@@ -27,7 +28,7 @@ def _config(q):
     value=q.get('writing_config') or {}
     return json.loads(value) if isinstance(value,str) else value
 
-def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,NATURAL_SCORE_VERSION,ESSAY_TEXT_VERSION,TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY,TRANSLATION_ERRORS_VERSION,*ESSAY_VERSIONS,*TRANSLATION_VERSIONS)
+def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,NATURAL_SCORE_VERSION,ESSAY_TEXT_VERSION,ESSAY_BANDS_VERSION,TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY,TRANSLATION_ERRORS_VERSION,*ESSAY_VERSIONS,*TRANSLATION_VERSIONS)
 
 def _required_translation_word(q,instructions):
     source=q.get('source_text','') or ''
@@ -96,10 +97,12 @@ def definition(q,instructions=''):
         labels=dict(semantic='语义完整性与准确性',grammar='语法与语言规范性',completeness='指定词汇运用',expression='表达地道性与适配性')
         d['policy']['criteria']=[dict(id=k,dimension=k,description=labels[k],max_points_cents=v,allowed_levels=dict(full=v,none=0),source_span=dict(start=0,end=len(q['source_text']),text=q['source_text']),equivalent_expressions=[],knowledge_points=[],dedup_notes='同一根因只在一个主维度扣分。') for k,v in d['dimensions'].items() if v]
         d['policy']['special_cases']=['同一错误只归属一个主维度，不重复扣分。','拼写、标点、大小写计入语法，不另设扣分。','核心语义完全相反时总分不超过满分40%。','参考译文只作示例，接受合理同义表达。']
+    if kind=='essay':__import__('essay_bands').configure(d,q,instructions)
     return validate_for_publish(d)
 
 def prompt(q,d,text):
     kind=d['question_type'];budgets={k:v/100 for k,v in d['dimensions'].items() if v}
+    if d['source_metadata']['source_version']==ESSAY_BANDS_VERSION:return __import__('essay_bands').prompt(q,d,text)
     if d['source_metadata']['source_version']==ESSAY_TEXT_VERSION:return __import__('essay_text').prompt(q,d,text)
     if d['source_metadata']['source_version'] in (TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY):
         data=dict(task_type='translation',question=q.get('source_text'),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],question_requirements=q.get('translation_requirements',''),specified_word=d['source_metadata'].get('notes',''),budgets=budgets,student_answer=text)
@@ -439,6 +442,7 @@ def score(raw,d,text):
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
     v,parse_meta=_direct_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
+    if d['source_metadata'].get('source_version')==ESSAY_BANDS_VERSION:return __import__('essay_bands').score(v,d,text)
     if d['source_metadata'].get('source_version')==ESSAY_TEXT_VERSION and v.get('status')!='uncertain':v,content_meta=__import__('essay_text').normalize(v,d,text)
     if d['source_metadata'].get('source_version')==TRANSLATION_ERRORS_VERSION:
         return _score_translation_errors_v4(v,d,text)
@@ -483,6 +487,8 @@ def score(raw,d,text):
             a,b,quote=resolve_quote(item.get('quote'),text,whitespace=True)
             if not all(isinstance(item.get(k),str) for k in ('explanation','suggestion')):raise ValueError('optional_comment')
             e=dict(id='comment_'+str(len(errors)),quote=quote,start=a,end=b,explanation=item['explanation'],suggestion=item['suggestion'])
+            for field in ('basic','advanced'):
+                if isinstance(item.get(field),str) and len(item[field])<=2000:e[field]=item[field]
             if kind=='translation':e.update(student_segment=quote,error_type='expression',suggested_correction=e['suggestion'])
             errors.append(e)
         except (ValueError,TypeError,AttributeError):hidden+=1

@@ -1,0 +1,85 @@
+import copy,unittest,io,json
+from unittest.mock import patch
+import practice_direct as direct
+import essay_bands as bands
+import scoring_contract as contract
+import settings,test_practice_workspace as base
+
+QUESTION='Write an email to Sam. Describe a school activity, explain why you enjoyed it, and invite Sam next time.'
+TEXT='Dear Sam, We was happy at the book fair. '+('We helped younger readers choose suitable books. '*19)+' Best, Alex'
+def question():return dict(kind='essay',scoring_mode='strict',points=25,context=QUESTION,answer='',writing_config={})
+def reply():
+    return dict(components={k:dict(band_id='b1',score=n,reason='完成任务且质量好',issues=[]) for k,n in [('content',10),('language',10),('organization',5)]},status='normal',feedback='合成评语',priority_action='先检查作答',comments=[],radar={k:90 for k in bands.RADAR})
+class EssayBandTests(unittest.TestCase):
+    def setUp(self):self.d=direct.definition(question(),'')
+    def score(self,v=None,text=TEXT):return direct.score(v or reply(),self.d,text)
+    def test_version_freezes_real_bands_and_half_point_precision(self):
+        self.assertEqual(self.d['source_metadata']['source_version'],bands.VERSION)
+        self.assertEqual(len(self.d['score_bands']['content']),5)
+        v=reply();v['components']['language'].update(band_id='b2',score=8.5)
+        self.assertEqual(self.score(v)['score'],23.5)
+        v['components']['language']['score']=8.25
+        with self.assertRaises(ValueError):self.score(v)
+        v['components']['language'].update(band_id='b1',score=8.5)
+        with self.assertRaises(ValueError):self.score(v)
+    def test_program_word_adjustment_is_separate_and_storage_is_exact(self):
+        for n,penalty in [(79,2),(99,2),(100,1),(119,1),(120,0),(150,0),(151,1),(180,1),(181,2)]:
+            with self.subTest(n=n):
+                r=self.score(text=' '.join(['word']*n))
+                self.assertEqual(r['word_count'],n);self.assertEqual(r['score'],25-penalty)
+                self.assertEqual(r['components'],dict(content=10,language=10,organization=5))
+                self.assertEqual(r['total_adjustment_cents'],-penalty*100)
+                contract.result_for_storage('essay',r,25)
+    def test_explicit_word_range_overrides_default(self):
+        q=question();q['context']+=' Write 80–100 words.';d=direct.definition(q,'')
+        self.assertEqual(d['policy']['word_min'],80)
+        self.assertEqual(direct.score(reply(),d,' '.join(['word']*90))['score'],25)
+    def test_grammar_and_omission_stay_in_own_dimensions(self):
+        v=reply();v['components']['content'].update(band_id='b3',score=6,issues=[dict(kind='task_omission',task_quote='invite Sam next time',explanation='没有邀请')]);v['components']['language'].update(band_id='b2',score=8,issues=[dict(kind='grammar',quote='We was happy',correction='We were happy',explanation='主谓一致')])
+        r=self.score(v);self.assertEqual(r['components'],dict(content=6,language=8,organization=5))
+        self.assertEqual(r['score'],19)
+        v['components']['organization'].update(band_id='b2',score=3,issues=copy.deepcopy(v['components']['language']['issues']))
+        r=self.score(v);self.assertIsNone(r['score']);self.assertEqual(r['components']['content'],6);self.assertEqual(r['components']['language'],8);self.assertIsNone(r['components']['organization'])
+    def test_bad_optional_comments_and_radar_do_not_block_scores(self):
+        v=reply();v.update(comments=[dict(quote='invented',explanation='bad',suggestion='bad')],radar={'grammar':True})
+        r=self.score(v);self.assertEqual(r['score'],25);self.assertEqual(r['discarded_annotations'],1);self.assertEqual(r['radar_indicators'],{})
+    def test_format_and_optional_fragment_never_count_as_organization_or_required(self):
+        v=reply();v['components']['content'].update(score=9.5,issues=[dict(kind='format',explanation='缺称呼')])
+        self.assertEqual(self.score(v)['components'],dict(content=9.5,language=10,organization=5))
+        q=question();q['context']='Write an email about an activity. You may also explain why you liked it.'
+        v['components']['content'].update(score=8,band_id='b2',issues=[dict(kind='task_omission',task_quote='explain why you liked it',explanation='未写选答')])
+        r=direct.score(v,direct.definition(q,''),TEXT);self.assertIsNone(r['score']);self.assertIn('选答',r['pending_dimensions']['content'])
+    def test_opposite_cap_and_short_text_are_explicit(self):
+        v=reply();v['status']='opposite';r=self.score(v)
+        self.assertLessEqual(r['score'],5);self.assertLessEqual(r['components']['content'],2)
+        r=self.score(text=' '.join(['word']*50));self.assertEqual(r['components']['content'],2);self.assertEqual(r['score'],15)
+        self.assertTrue(r['short_text_additional_downgrade_deferred'])
+    def test_unverified_copy_and_uncertainty_never_fabricate_zero(self):
+        v=reply();v['status']='copied';self.assertIsNone(self.score(v)['score'])
+        v['status']='uncertain';self.assertIsNone(self.score(v)['score'])
+    def test_total_adjustment_cannot_be_forged_on_old_results(self):
+        r=dict(score=24,components=dict(content=10,language=10,organization=5),total_adjustment_cents=-100)
+        with self.assertRaises(contract.ContractError):contract.result_for_storage('essay',r,25)
+class EssayBandWorkflowTests(unittest.TestCase):
+    setUp=base.PracticeTests.setUp
+    post=base.PracticeTests.post
+    def test_once_persists_adjustment_radar_and_refresh_without_writing_formal_grade(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        p=self.post('/api/practice',dict(request_key='bands',kind='essay',points=25,requirements=QUESTION)).json
+        root='/api/practice/'+str(p['id'])
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open') as provider:
+            self.assertNotEqual(self.post(root+'/grade',dict(request_key='empty')).status_code,202);self.assertEqual(provider.call_count,0)
+            p=self.post(root+'/text',dict(transcript=' '.join(['word']*110),verified=True,revision=p['revision'])).json
+            provider.return_value=io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(reply())))] )).encode())
+            self.assertEqual(self.post(root+'/grade',dict(request_key='first')).status_code,202)
+            self.app.extensions['grading_jobs'].drain();p=self.a.get(root).json
+            self.assertEqual(p['projection']['suggested_score_cents'],2400,p.get('validation_failure'))
+            self.assertEqual(p['projection']['component_scores_cents'],dict(content=1000,language=1000,organization=500))
+            self.assertEqual(p['projection']['total_adjustment_cents'],-100)
+            contract.validate_projection(p['projection'])
+            self.assertEqual(len(p['native']['ai_result']['radar_indicators']),7)
+            self.assertIsNone(p['projection']['teacher_final_score_cents']);self.a.get(root);self.assertEqual(provider.call_count,1)
+            new=self.post(root+'/reuse',dict(request_key='next',revision=p['revision'])).json
+            self.assertIsNone(new['projection']['suggested_score_cents']);self.assertEqual(new['transcript'],'')
+            self.assertEqual(new['binding']['standard'],p['binding']['standard'])
+if __name__=='__main__':unittest.main()

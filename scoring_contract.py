@@ -210,6 +210,18 @@ def _score(value, maximum, reasons):
         return None
 
 
+def _total_adjustment(result,kind,reasons):
+    if 'total_adjustment_cents' not in result:return 0
+    value=result['total_adjustment_cents'];entries=result.get('total_adjustments')
+    valid=(kind=='essay' and result.get('prompt_version')=='practice-essay-bands-v2'
+        and type(value) is int and value<=0 and isinstance(entries,list) and len(entries)<=2
+        and all(isinstance(e,dict) and e.get('rule') in ('word_count','special_cap')
+            and type(e.get('delta_cents')) is int and e['delta_cents']<=0 and isinstance(e.get('reason'),str) for e in entries))
+    if not valid or len({e['rule'] for e in entries})!=len(entries) or sum(e['delta_cents'] for e in entries)!=value:
+        _add(reasons,'component_total_mismatch');return 0
+    return value
+
+
 def _scores(result, kind, maximum, reasons, budgets=None):
     total = _score(result.get('suggested_score' if kind == 'translation' else 'score'), maximum, reasons)
     dimensions = tuple(budgets) if budgets is not None else TRANSLATION_DIMENSIONS if kind == 'translation' else (
@@ -221,7 +233,8 @@ def _scores(result, kind, maximum, reasons, budgets=None):
     components = {key: _score(native[key], cents_to_points(budgets[key]) if budgets is not None else maximum, reasons) for key in dimensions}
     if any(value is None for value in components.values()):
         return None, None
-    if total is not None and sum(components.values()) != total:
+    adjustment=_total_adjustment(result,kind,reasons)
+    if total is not None and sum(components.values())+adjustment != total:
         _add(reasons, 'component_total_mismatch')
         return None, None
     return total, components if total is not None else None
@@ -590,6 +603,7 @@ def _project(engine, question, review, *, run=None, event=None, request_event=No
             projected['applicability'] = 'valid'
             projected['suggested_score_cents'] = score
             projected['component_scores_cents'] = components
+            if result.get('prompt_version')=='practice-essay-bands-v2':projected['total_adjustment_cents']=_total_adjustment(result,kind,reasons)
     _teacher(projected, review, confirmation, kind, question.get('points'))
     _validate_shape(projected)
     return projected
@@ -653,9 +667,11 @@ def _validate_shape(value):
     for components, total in (('component_scores_cents', 'suggested_score_cents'),
                               ('teacher_component_scores_cents', 'teacher_final_score_cents')):
         mapping = value.get(components)
+        adjustment=value.get('total_adjustment_cents',0) if components=='component_scores_cents' else 0
+        if type(adjustment) is not int or adjustment>0:raise ContractError('component_total_mismatch')
         if mapping is not None and (not isinstance(mapping, dict) or set(mapping) != set(dimensions)
                 or value[total] is None or any(type(v) is not int or v < 0 for v in mapping.values())
-                or sum(mapping.values()) != value[total]):
+                or sum(mapping.values())+adjustment != value[total]):
             raise ContractError('component_total_mismatch')
         if mapping is not None and budgets is not None and any(mapping[k] > budgets[k] for k in mapping):
             raise ContractError('score_out_of_range')
@@ -684,7 +700,7 @@ def validate_projection(value):
         expected = _project(**legacy)
     except (TypeError, KeyError):
         raise ContractError('projection_roundtrip_mismatch') from None
-    fields = tuple(REQUIRED_FIELDS) + ('teacher_component_scores_cents', 'max_points_cents', 'snapshots', 'scoring_dimensions')
+    fields = tuple(REQUIRED_FIELDS) + ('teacher_component_scores_cents', 'max_points_cents', 'snapshots', 'scoring_dimensions','total_adjustment_cents')
     if any(value.get(field) != expected.get(field) for field in fields):
         raise ContractError('projection_roundtrip_mismatch')
     return value

@@ -10,6 +10,7 @@ class EssayTextTests(unittest.TestCase):
     def setUp(self):
         self.q=dict(kind='essay',scoring_mode='strict',points=25,context=QUESTION,answer='',writing_config={})
         self.d=direct.definition(self.q,'')
+        self.d['source_metadata']['source_version']=direct.ESSAY_TEXT_VERSION
     def score(self,items,text=ANSWER):return direct.score(dict(deductions=items,feedback='合成评价',priority_action='先改一处',comments=[]),self.d,text)
     def grammar(self,dimension='language'):
         return dict(dimension=dimension,kind='grammar',percent=10,quote='We was happy',correction='We were happy',reason='主谓一致')
@@ -26,6 +27,7 @@ class EssayTextTests(unittest.TestCase):
     def test_optional_omission_is_feedback_only(self):
         self.q['context']='Write an email about a school activity. You may also explain why you enjoyed it.'
         d=direct.definition(self.q,'')
+        d['source_metadata']['source_version']=direct.ESSAY_TEXT_VERSION
         item=dict(self.omission(),task_quote='You may also explain why you enjoyed it.',required=False)
         self.assertEqual(direct.score(dict(deductions=[item]),d,ANSWER)['score'],25)
     def test_bad_optional_annotation_does_not_hide_scores(self):
@@ -39,12 +41,17 @@ class EssayTextTests(unittest.TestCase):
         for bad in (-1,101,True):
             with self.subTest(bad=bad),self.assertRaises(ValueError):self.score([dict(self.grammar(),percent=bad)])
         self.q['answer']='A completely different sample activity.'
-        self.assertEqual(direct.score(dict(deductions=[]),direct.definition(self.q,''),ANSWER)['score'],25)
+        d=direct.definition(self.q,'');d['source_metadata']['source_version']=direct.ESSAY_TEXT_VERSION
+        self.assertEqual(direct.score(dict(deductions=[]),d,ANSWER)['score'],25)
 class EssayWorkflowTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp
     post=base.PracticeTests.post
     def test_four_variants_same_question_one_request_each_and_history_preserved(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        original=direct.definition
+        def legacy_definition(*a,**kw):
+            d=original(*a,**kw);d['source_metadata']['source_version']=direct.ESSAY_TEXT_VERSION;return d
+        patched=patch('practice_direct.definition',side_effect=legacy_definition);patched.start();self.addCleanup(patched.stop)
         p=self.post('/api/practice',dict(request_key='essay-full',kind='essay',points=25,requirements=QUESTION)).json
         cases=EssayTextTests();cases.setUp();items=[[],[cases.omission()],[cases.grammar()],[cases.omission(),cases.grammar()]]
         with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')):
