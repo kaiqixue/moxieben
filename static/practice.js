@@ -5,7 +5,7 @@ const Practice=(()=>{
   let gradeError=null,imageBusy=false;
   const labels={translation:'中译英（整句）',summary:'概要写作',essay:'应用文写作',summary_cloze:'概要填空'};
   const dims={semantic:'语义',completeness:'完整性',grammar:'语法',expression:'概括与表达',content:'内容',language:'语言',organization:'组织'};
-  const dimensionLabel=d=>current?.binding?.standard?.definition?.source_metadata?.source_version==='teacher-translation-percent-v1'?({semantic:'语义完整性与准确性',grammar:'语法与语言规范性',completeness:'指定词汇运用',expression:'表达地道性与适配性'}[d]||dims[d]||d):(dims[d]||d);
+  const dimensionLabel=d=>['teacher-translation-percent-v1','teacher-translation-percent-v2'].includes(current?.binding?.standard?.definition?.source_metadata?.source_version)?({semantic:'语义完整性与准确性',grammar:'语法与语言规范性',completeness:'指定词汇运用',expression:'表达地道性与适配性'}[d]||dims[d]||d):(dims[d]||d);
   const key=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`,money=n=>n==null?'—':numberText(n/100);
   function identifyOrdinaryTask(text){
     if(/(?:英译中|翻译成中文|译成中文|译为中文|翻成中文|translate[\s\S]{0,30}into\s+chinese|选择(?:题|正确|答案)|单项选择|multiple.choice|summary|概要|填空)/i.test(text))return 'unsupported';

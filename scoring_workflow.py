@@ -31,6 +31,7 @@ def validation_failure(error):
     known.update({'spelling_variant_not_error':('spelling_variant_not_error','模型把可接受的英美拼写变体当作语言错误，未采纳该低档建议。原回复已保存，请复核，不会自动重调。')})
     known.update({
         'direct_score_invalid':('direct_score_invalid','模型给出了越界或非法分数，原回复已保存；未生成建议分，不会自动重试。'),
+        'direct_score_unit_invalid':('direct_score_unit_invalid','模型未明确标明百分比单位，已保存回复；为避免误算暂不生成建议分，不会自动重试。'),
         'direct_total_mismatch':('direct_total_mismatch','模型总分与分项合计不一致，原回复已保存；未生成建议分，不会自动重试。'),
         'direct_scores_missing':('direct_scores_missing','模型未返回完整的评分分项，原回复已保存；未用默认分代替，不会自动重试。'),
         'semantic_points_missing':('semantic_points_missing','模型未列出独立语义点，无法确认已译对信息的保留分。回复已保存，不会自动重试。'),

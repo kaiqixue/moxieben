@@ -36,13 +36,13 @@ class NaturalWorkflowTests(unittest.TestCase):
     post=base.PracticeTests.post
     def test_translation_and_essay_once_persist_without_formal_score(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
-        cases=[('translation','他去了学校。','He went to school.',5,dict(semantic=2,grammar=1.75,expression=.75),450),('essay','Write an email about your school.','Dear Sam, welcome to my school.',25,dict(content=8,language=9,organization=4),2100)]
+        cases=[('translation','他去了学校。','He went to school.',5,dict(semantic=85.1,grammar=92.1,expression=100),450),('essay','Write an email about your school.','Dear Sam, welcome to my school.',25,dict(content=8,language=9,organization=4),2100)]
         for kind,question,answer,total,scores,expected in cases:
             with self.subTest(kind=kind):
                 p=self.post('/api/practice',dict(request_key=kind,kind=kind,points=total,source_text=question if kind=='translation' else '',requirements=question if kind=='essay' else '')).json
                 root='/api/practice/'+str(p['id']);p=self.post(root+'/text',dict(transcript=answer,verified=True,revision=p['revision'])).json
                 value=dict(scores=scores,feedback='合成建议',priority_action='检查',comments=[])
-                if kind=='translation':value.update(core_reversal=False,unreadable=False)
+                if kind=='translation':value.update(score_unit='percent',core_reversal=False,unreadable=False)
                 body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))] )).encode()
                 with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as provider:
                     self.assertEqual(self.post(root+'/grade',dict(request_key='grade-'+kind,standard_mode='direct')).status_code,202)

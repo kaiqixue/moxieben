@@ -63,7 +63,7 @@ class BatchWorkflowTests(unittest.TestCase):
     def test_five_direct_suggestions_are_saved_with_one_request_each(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         url,d=self.draft();body=dict(revision=d['revision'],request_key='natural-five',row_ids=[r['row_id'] for r in d['rows']])
-        raw=dict(scores=dict(semantic=2,grammar=1.75,expression=.75),reasons=dict(semantic='基本准确',grammar='语言正确',expression='表达准确'),core_reversal=False,unreadable=False,feedback='合成建议',priority_action='核对语义',comments=[])
+        raw=dict(score_unit='percent',scores=dict(semantic=85.1,grammar=92.1,expression=100),reasons=dict(semantic='基本准确',grammar='语言正确',expression='表达准确'),core_reversal=False,unreadable=False,feedback='合成建议',priority_action='核对语义',comments=[])
         response=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))] )).encode()
         with patch('settings._open',side_effect=lambda *a,**kw:io.BytesIO(response)) as model:
             self.assertEqual(self.post(url+'/grade',body).status_code,202)

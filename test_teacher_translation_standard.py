@@ -21,12 +21,23 @@ class TeacherTranslationStandardTests(unittest.TestCase):
         self.assertEqual(dims,dict(semantic=245,grammar=210,completeness=140,expression=105))
         q['points']=3.33
         self.assertEqual(sum(direct.definition(q,'')['dimensions'].values()),333)
+    def test_percentage_protocol_uses_fixed_unit_for_any_total(self):
+        for total,expected in [(5,474),(10,946),(7,662)]:
+            q=self.question();q['points']=total;d=direct.definition(q,'')
+            raw=dict(score_unit='percent',scores=dict(semantic=94,grammar=95,completeness=100,expression=88),core_reversal=False,unreadable=False)
+            with self.subTest(total=total):self.assertEqual(direct.score(raw,d,'Despite the cold, he walked to school.')['suggested_score_cents'],expected)
+    def test_percentage_protocol_rejects_missing_or_invalid_unit(self):
+        d=direct.definition(self.question(),'')
+        raw=dict(scores=dict(semantic=94,grammar=95,completeness=100,expression=88),core_reversal=False,unreadable=False)
+        with self.assertRaises(ValueError):direct.score(raw,d,'Despite the cold, he walked to school.')
+        for invalid in (-1,101,True):
+            with self.subTest(value=invalid),self.assertRaises(ValueError):direct.score(dict(raw,score_unit='percent',scores=dict(raw['scores'],grammar=invalid)),d,'Despite the cold, he walked to school.')
     def test_valid_components_and_optional_bad_annotation(self):
-        d=direct.definition(self.question(),'');raw=dict(scores=dict(semantic=1.4,grammar=1.5,completeness=1,expression=.75),core_reversal=False,unreadable=False,feedback='基本准确',comments=[dict(quote='fake',explanation='bad',suggestion='bad')])
+        d=direct.definition(self.question(),'');raw=dict(score_unit='percent',scores=dict(semantic=80,grammar=100,completeness=100,expression=100),core_reversal=False,unreadable=False,feedback='基本准确',comments=[dict(quote='fake',explanation='bad',suggestion='bad')])
         out=direct.score(raw,d,'Despite the cold, he walked to school.')
         self.assertEqual(out['suggested_score'],4.65);self.assertEqual(out['discarded_annotations'],1)
     def test_core_reversal_cap_and_component_sum(self):
-        d=direct.definition(self.question(),'');raw=dict(scores=dict(semantic=.4,grammar=1.5,completeness=1,expression=.75),core_reversal=True,unreadable=False,feedback='反译',comments=[])
+        d=direct.definition(self.question(),'');raw=dict(score_unit='percent',scores=dict(semantic=20,grammar=100,completeness=100,expression=100),core_reversal=True,unreadable=False,feedback='反译',comments=[])
         out=direct.score(raw,d,'Despite the cold, he did not walk to school.')
         self.assertEqual(out['suggested_score'],2);self.assertEqual(sum(round(out[k+'_score']*100) for k in ('semantic','grammar','completeness','expression')),200)
         self.assertTrue(out['score_cap_applied'])
@@ -36,7 +47,7 @@ class TeacherTranslationStandardTests(unittest.TestCase):
         self.assertEqual(direct.score(raw,d,'He went to school.')['suggested_score'],3.5)
     def test_unreadable_and_exact_source_copy_caps(self):
         q=self.question();d=direct.definition(q,'')
-        raw=dict(scores=dict(semantic=1.75,grammar=1.5,completeness=1,expression=.75),core_reversal=False,unreadable=True)
+        raw=dict(score_unit='percent',scores=dict(semantic=100,grammar=100,completeness=100,expression=100),core_reversal=False,unreadable=True)
         self.assertEqual(direct.score(raw,d,'???')['suggested_score'],.5)
         raw['unreadable']=False
         self.assertEqual(direct.score(raw,d,q['source_text'])['suggested_score'],0)
@@ -48,7 +59,7 @@ class TeacherTranslationWorkflowTests(unittest.TestCase):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         p=self.post('/api/practice',dict(request_key='teacher-rubric',kind='translation',points=5,source_text='尽管天气冷，他步行去了学校。（despite）')).json
         root='/api/practice/'+str(p['id']);p=self.post(root+'/text',dict(transcript='Despite the cold, he walked to school.',verified=True,revision=p['revision'])).json
-        value=dict(scores=dict(semantic=1.4,grammar=1.5,completeness=1,expression=.75),reasons=dict(semantic='轻微差异',grammar='正确',completeness='正确',expression='自然'),core_reversal=False,unreadable=False,feedback='合成建议',comments=[])
+        value=dict(score_unit='percent',scores=dict(semantic=80,grammar=100,completeness=100,expression=100),reasons=dict(semantic='轻微差异',grammar='正确',completeness='正确',expression='自然'),core_reversal=False,unreadable=False,feedback='合成建议',comments=[])
         body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))])).encode()
         with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as model:
             self.assertEqual(self.post(root+'/grade',dict(request_key='teacher-grade',standard_mode='direct')).status_code,202)
