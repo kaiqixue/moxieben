@@ -61,7 +61,10 @@ def main():
         with lock:
             stats['model_requests']+=1;mode=stats['mode']
         if not release.wait(15):raise TimeoutError('Synthetic test gate was not released')
-        if prompt.startswith('按普通英语课堂要求直接批改'):
+        if prompt.startswith('你是高中英语教师，请按教师课堂候选标准直接评分'):
+            d=json.loads(prompt.split('数据：',1)[1]);stats['translation']+=1
+            raw=dict(scores=d['budgets'],reasons={k:'合成样例评价。' for k in d['budgets']},core_reversal=False,unreadable=False,feedback='合成模拟结果。',priority_action='检查译文。',comments=[])
+        elif prompt.startswith('按普通英语课堂要求直接批改'):
             d=json.loads(prompt.split('数据：',1)[1]);text=d['student_answer'];scores=d['budgets'].copy();stats['translation' if d['task_type']=='translation' else 'writing']+=1
             if a.local_ocr:stats['last_scored_text']=text
             if d['task_type']=='essay':

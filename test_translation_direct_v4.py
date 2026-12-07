@@ -7,6 +7,7 @@ class DirectV4Tests(unittest.TestCase):
         self.q=dict(kind='sentence',scoring_mode='translation',points=5,source_text='他决定走路去学校。',answer='',translation_requirements='',variants='[]')
         self.standard=direct.definition(self.q,'')
         self.standard['source_metadata']['source_version']=direct.TRANSLATION_ERRORS_VERSION
+        self.standard['dimensions']=dict(semantic=300,grammar=100,completeness=0,expression=100)
         self.answer='He decided to works and go to schools.'
 
     def error(self, category, quote, correction):
@@ -47,10 +48,10 @@ class DirectV4Tests(unittest.TestCase):
         self.assertIn('grammar',result['pending_dimensions'])
 
     def test_explicit_required_word_missing_never_returns_full_score(self):
-        q=dict(self.q,translation_requirements='必须用 despite');d=direct.definition(q,'必须用 despite');d['source_metadata']['source_version']=direct.TRANSLATION_ERRORS_VERSION
+        q=dict(self.q,translation_requirements='必须用 despite');d=direct.definition(q,'必须用 despite');d['source_metadata']['source_version']=direct.TRANSLATION_ERRORS_VERSION;d['dimensions']=dict(self.standard['dimensions'])
         result=direct.score(dict(judgments=dict(semantic='full',grammar='full',expression='full'),errors=[],feedback='合成',priority_action=''),d,'Although it rained, he walked to school.')
         self.assertIsNone(result['suggested_score']);self.assertIn('expression',result['pending_dimensions'])
-        d=direct.definition(self.q,'');d['source_metadata']['source_version']=direct.TRANSLATION_ERRORS_VERSION
+        d=direct.definition(self.q,'');d['source_metadata']['source_version']=direct.TRANSLATION_ERRORS_VERSION;d['dimensions']=dict(self.standard['dimensions'])
         self.assertEqual(direct.score(dict(judgments=dict(semantic='full',grammar='full',expression='full'),errors=[],feedback='合成',priority_action=''),d,'Although it rained, he walked to school.')['suggested_score'],5)
 
     def test_semantic_omission_and_reversal_use_real_source_and_student_context(self):
