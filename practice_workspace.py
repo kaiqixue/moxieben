@@ -347,7 +347,12 @@ def register(app,db,row,stamp,uploads,decode_photo):
             if q['scoring_mode']=='translation' or q['kind'] not in ('essay','summary'):abort(409,description='本地作文复核不适用于本题型')
             review=dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(p['submission_id'],p['question_id'])).fetchone())
             a=conn.execute('SELECT * FROM scoring_attempts WHERE owner_teacher_id=? AND submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',(g.teacher_id,p['submission_id'],p['question_id'])).fetchone()
-            if not a or a['id']!=value.get('attempt_id') or a['native_engine']!='writing' or a['state']!='failed' or a['error_code']!='invalid_model_response':abort(409,description='没有可本地复核的当前作文回执')
+            partial=None
+            if a and a['state']=='succeeded':
+                prior_result=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='writing_ai_result' AND json_extract(snapshot,'$.request_id')=? ORDER BY id DESC LIMIT 1",(p['submission_id'],p['question_id'],a['id'])).fetchone()
+                partial=json.loads(prior_result['snapshot']).get('result',{}) if prior_result else {}
+            band_partial=partial and partial.get('prompt_version')=='practice-essay-bands-v2' and (partial.get('partial_result') or partial.get('receipt_recheck'))
+            if not a or a['id']!=value.get('attempt_id') or a['native_engine']!='writing' or not (a['state']=='failed' and a['error_code']=='invalid_model_response' or band_partial):abort(409,description='没有可本地复核的当前作文回执')
             if review['confirmed'] or type(value.get('revision')) is not int or value['revision']!=p['revision']:abort(409,description='教师成绩或试批版本已改变，未作任何修改')
             if value.get('expected_input_hash')!=a['input_hash'] or app.extensions['scoring_current_hash'](conn,q,review)!=a['input_hash']:abort(409,description='评分输入已变化，不能把旧回复用于当前答案')
             receipt=conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(a['id'],)).fetchone()
@@ -361,14 +366,14 @@ def register(app,db,row,stamp,uploads,decode_photo):
                 except (ValueError,TypeError,KeyError) as error:
                     from scoring_workflow import validation_failure
                     abort(409,description=validation_failure(error)['message'])
-                audit=dict(method='literal-unique-offset-v1',attempt_id=a['id'],receipt_id=receipt['id'],original_native_event_id=a['native_id'],original_state=a['state'])
+                audit=dict(method='essay-band-protocol-v2' if result.get('prompt_version')=='practice-essay-bands-v2' else 'literal-unique-offset-v1',attempt_id=a['id'],receipt_id=receipt['id'],original_native_event_id=a['native_id'],original_state=a['state'])
                 result['receipt_recheck']=audit
-                if result.get('score') is None:result['review_reason']='已从原回复恢复分项评价和原文批注；模型仍明确标注不确定，暂不生成可采纳总分，请教师复核。'
+                if result.get('score') is None:result['review_reason']=result.get('review_reason') or '已从原回复恢复分项评价和原文批注；仍有无法可靠判断的项目，请结合具体原因核查。'
                 event=dict(action='writing_ai_result',request_id=a['id'],input_hash=a['input_hash'],model=context['model_identifier'],
                     prompt_version=context['prompt_version'],result=result,error=None,scoring_context=context,score_attempt_id=a['id'],
                     scoring_contract=dict(schema_version='score-v2-1',execution_state='succeeded'),usage=json.loads(receipt['usage_json']),receipt_recheck=audit)
                 conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',(p['submission_id'],p['question_id'],stamp(),json.dumps(event,ensure_ascii=False,allow_nan=False)))
-                # The failed paid attempt and receipt are immutable; append only a derived local result.
+                # The original attempt and receipt are immutable; append only a derived local result.
         return jsonify(dto(pid))
 
     @app.post('/api/practice/<int:pid>/image')

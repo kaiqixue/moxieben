@@ -61,6 +61,7 @@ def prompt(q,d,text):
         '每维返回band_id、score（实际分数，不是百分比）、reason（亮点和不足）、issues（解释该维不足，不含扣分数）。'
         'issues每项kind只能为task_omission/content_error/development/format/grammar/vocabulary/variety/cohesion/structure，'
         '附explanation；任务遗漏附题面逐字task_quote，不要求引用不存在的作答；语言错误附短的逐字quote及实际correction；其它问题尽量附quote。'
+        '词汇丰富度评价可以引用实际用词而不提供correction；只有确属用词错误才纠错。正确表达的可选润色放comments，不能冒充错误。'
         '同一问题不能复制到多个维度；漏邀请、理由等是内容，不能称作结尾不完整再扣组织。'
         '选答没有完成不是错误。没有具体错误的正确表达不要当作纠错；润色另放comments。'
         '不得自行执行字数扣分、严重情况封顶或字数不足降档，程序处理。'
@@ -106,8 +107,10 @@ def score(value,d,text):
                     identity=('task',quote)
                 elif kind in ('grammar','vocabulary'):
                     a,b,quote=resolve_quote(issue.get('quote'),text,whitespace=True);fix=issue.get('correction')
-                    if not isinstance(fix,str) or not fix.strip() or fix.strip()==quote.strip():raise ValueError('语言更正未改变原文或缺失')
-                    identity=('edit',text[:a]+fix+text[b:])
+                    if kind=='vocabulary' and not fix:identity=('vocabulary_quality',quote,issue['explanation'])
+                    else:
+                        if not isinstance(fix,str) or not fix.strip() or fix.strip()==quote.strip():raise ValueError('语言更正未改变原文或缺失')
+                        identity=('edit',text[:a]+fix+text[b:])
                 else:
                     quote=issue.get('quote','')
                     if quote:resolve_quote(quote,text,whitespace=True)

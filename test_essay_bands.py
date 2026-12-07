@@ -43,6 +43,9 @@ class EssayBandTests(unittest.TestCase):
     def test_bad_optional_comments_and_radar_do_not_block_scores(self):
         v=reply();v.update(comments=[dict(quote='invented',explanation='bad',suggestion='bad')],radar={'grammar':True})
         r=self.score(v);self.assertEqual(r['score'],25);self.assertEqual(r['discarded_annotations'],1);self.assertEqual(r['radar_indicators'],{})
+    def test_vocabulary_quality_note_does_not_require_a_grammar_correction(self):
+        v=reply();v['components']['language'].update(score=9.5,issues=[dict(kind='vocabulary',quote='book fair',explanation='实际词汇质量评价，不是语法纠错')])
+        self.assertEqual(self.score(v)['score'],24.5)
     def test_format_and_optional_fragment_never_count_as_organization_or_required(self):
         v=reply();v['components']['content'].update(score=9.5,issues=[dict(kind='format',explanation='缺称呼')])
         self.assertEqual(self.score(v)['components'],dict(content=9.5,language=10,organization=5))
@@ -63,6 +66,21 @@ class EssayBandTests(unittest.TestCase):
 class EssayBandWorkflowTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp
     post=base.PracticeTests.post
+    def test_partial_band_receipt_can_be_rechecked_locally_once_without_recharging(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        p=self.post('/api/practice',dict(request_key='local-band',kind='essay',points=25,requirements=QUESTION)).json;root='/api/practice/'+str(p['id'])
+        p=self.post(root+'/text',dict(transcript=TEXT,verified=True,revision=p['revision'])).json
+        real=bands.score
+        def old_partial(*a):
+            r=real(*a);r.update(score=None,can_adopt=False,partial_result=True,needs_teacher_review=True,review_reason='旧版本把词汇评价当成语法纠错');r['components']['language']=None;return r
+        body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(reply())))] )).encode()
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as provider:
+            with patch('essay_bands.score',side_effect=old_partial):
+                self.assertEqual(self.post(root+'/grade',dict(request_key='initial')).status_code,202);self.app.extensions['grading_jobs'].drain()
+            p=self.a.get(root).json;a=p['history'][0];request=dict(attempt_id=a['id'],expected_input_hash=a['input_hash'],revision=p['revision'])
+            r=self.post(root+'/recheck-writing-result',request);self.assertEqual(r.status_code,200,r.json)
+            self.assertEqual(r.json['projection']['suggested_score_cents'],2500);self.assertIsNone(r.json['projection']['teacher_final_score_cents'])
+            self.assertEqual(self.post(root+'/recheck-writing-result',request).status_code,200);self.assertEqual(provider.call_count,1)
     def test_once_persists_adjustment_radar_and_refresh_without_writing_formal_grade(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         p=self.post('/api/practice',dict(request_key='bands',kind='essay',points=25,requirements=QUESTION)).json
