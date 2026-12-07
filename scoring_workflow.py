@@ -134,6 +134,12 @@ def register(app,db,row,stamp):
             ocr_revision=revisions)
         if kind=='translation':
             result['model_parameters'].update(max_tokens=4000,timeout_seconds=60)
+            image_event=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='practice_image_transcription' ORDER BY id DESC LIMIT 1",(review['submission_id'],q['id'])).fetchone()
+            origin=json.loads(image_event[0]) if image_event else None
+            if origin and not review['teacher_edited'] and origin['student_answer']==review['transcript']:
+                result.update(prompt_version=origin['prompt_version'],prompt_hash=origin['prompt_hash'],image_input=origin['image_input'])
+                result['verification']['source']='image_model'
+                result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
         return result
 
     def current_hash(conn,q,review):
@@ -568,7 +574,24 @@ def register(app,db,row,stamp):
         return jsonify(saved=True)
 
 
-    app.extensions.update(scoring_job_step=step,scoring_enqueue=enqueue,
+    def accept_image_receipt(sid,qid,key,raw,usage):
+        """Server-only adoption of one row from a saved page reply, through the native scorer."""
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE');_,q,review=unit(conn,sid,qid)
+            if review['confirmed']:raise ValueError('教师成绩已确认，图片建议未覆盖')
+            existing=conn.execute('SELECT id FROM scoring_attempts WHERE id=? AND owner_teacher_id=?',(key,g.teacher_id)).fetchone()
+            if not existing:
+                context=snapshot(conn,q,review)
+                if context['verification'].get('source')!='image_model':raise ValueError('图片作答来源无法核验')
+                conn.execute("INSERT INTO scoring_attempts(id,owner_teacher_id,submission_id,question_id,input_hash,input_snapshot,state,created_at) VALUES(?,?,?,?,?,?,'pending',?)",(key,g.teacher_id,sid,qid,fingerprint(context),canonical(context),stamp()))
+                attempt=dict(conn.execute('SELECT * FROM scoring_attempts WHERE id=?',(key,)).fetchone())
+                new_native(conn,attempt,context,q,review)
+                conn.execute('INSERT INTO scoring_receipts(attempt_id,raw_response,usage_json,created_at) VALUES(?,?,?,?)',(key,raw,canonical(usage),stamp()))
+            receipt=dict(conn.execute('SELECT * FROM scoring_receipts WHERE attempt_id=? ORDER BY id DESC LIMIT 1',(key,)).fetchone())
+        finish(key,receipt)
+        return key
+
+    app.extensions.update(scoring_accept_image_receipt=accept_image_receipt,scoring_job_step=step,scoring_enqueue=enqueue,
         scoring_current_hash=current_hash,scoring_selected_standard=bound_standard,
         scoring_snapshot=snapshot,scoring_active_attempts=active_attempts,scoring_confirmed_feedback=feedback)
     app.extensions['scoring_endpoints'].update(set(app.view_functions)-before)

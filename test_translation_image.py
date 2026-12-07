@@ -1,0 +1,80 @@
+"""Synthetic single-page direct grading. No actual images or provider calls."""
+import io,json,re,unittest
+from unittest.mock import patch
+from PIL import Image
+import test_practice_workspace as base
+import settings
+
+def reply():
+    return dict(items=[dict(number=i,source_text=f'尽管下雨，他仍然步行去学校。第{i}题。（despite）',student_answer='Despite the rain, he walk to school.',status='readable',score_unit='percent',scores=dict(semantic=100,grammar=80,completeness=100,expression=100),reasons=dict(semantic='意义准确',grammar='walk应为walks',completeness='指定词正确',expression='表达自然'),core_reversal=False,unreadable=False,feedback='有一处动词错误',priority_action='将walk改为walks',comments=[]) for i in (1,2,3)])
+
+class TranslationImageTests(unittest.TestCase):
+    setUp=base.PracticeTests.setUp
+    post=base.PracticeTests.post
+    def upload(self,key='direct-page',client=None,extra=None):
+        client=client or self.a
+        token=re.search('name="csrf-token" content="([^"]+)"',client.get('/').text)[1]
+        b=io.BytesIO();Image.new('RGB',(80,40),'white').save(b,'PNG');b.seek(0)
+        data=dict(image=(b,'synthetic.png'),request_key=key,points='5',requirements='接受合理改写');data.update(extra or {})
+        return client.post('/api/practice/translation-image',data=data,headers={'X-CSRF-Token':token})
+    def provider(self,value):
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))],usage=dict(total_tokens=30))).encode())
+    def test_one_image_one_call_three_scores_saved_and_no_formal_grades(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(reply())) as model,patch('settings.recognize_selected') as ocr:
+            r=self.upload();self.assertEqual(r.status_code,202,r.json);iid=r.json['id']
+            self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(iid)).json
+            self.assertEqual(out['state'],'succeeded',out)
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470]*3)
+            self.assertEqual(model.call_count,1);ocr.assert_not_called()
+            sent=json.loads(model.call_args.args[0].data)['messages'][0]['content'];self.assertTrue(any(x['type']=='image_url' for x in sent))
+            for u in out['items']:
+                p=self.a.get('/api/practice/'+str(u['practice_id'])).json
+                self.assertEqual(p['projection']['suggested_score_cents'],470,p)
+                self.assertIsNone(p['projection']['teacher_final_score_cents'])
+                self.assertFalse(p['transcript_verified'],'Machine reading must not claim human verification')
+            self.a.get('/api/practice/translation-image/'+str(iid));self.upload();self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,1)
+            self.assertEqual(self.b.get('/api/practice/translation-image/'+str(iid)).status_code,404)
+    def test_bad_one_item_does_not_hide_other_scores_and_keeps_receipt(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        value=reply();value['items'][1]['scores']['grammar']=900
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)) as model:
+            r=self.upload();self.assertEqual(r.status_code,202,r.json);self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470,None,470]);self.assertEqual(model.call_count,1)
+            with self.app.extensions['grading_jobs'].db() as db:self.assertIn('900',db.execute('select result from practice_question_imports where id=?',(r.json['id'],)).fetchone()[0])
+    def test_uncertain_request_is_never_automatically_resent(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=TimeoutError()) as model:
+            r=self.upload();self.assertEqual(r.status_code,202,r.json);self.app.extensions['grading_jobs'].drain()
+            self.assertEqual(self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json['state'],'unknown')
+            self.upload();self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,1)
+    def test_missing_image_or_points_is_rejected_without_model(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings._open') as model:
+            self.assertEqual(self.upload(extra=dict(points='0')).status_code,400)
+            model.assert_not_called()
+    def test_duplicate_number_or_unreadable_row_never_fabricates_score(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        value=reply();value['items'][1]['number']=1;value['items'][2]['status']='unreadable'
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)) as model:
+            r=self.upload();self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[None]*3)
+            self.assertTrue(all(u.get('error') for u in out['items']));self.assertEqual(model.call_count,1)
+    def test_saved_reply_replay_has_no_second_call_or_standard_version(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(reply())) as model:
+            r=self.upload();iid=r.json['id'];self.app.extensions['grading_jobs'].drain()
+            with self.app.extensions['grading_jobs'].db() as db:
+                before=db.execute('select count(*) from scoring_attempts').fetchone()[0]
+                db.execute("update practice_question_imports set state='requesting' where id=?",(iid,))
+                db.execute("update grading_jobs set state='queued' where id=?",(r.json['job_id'],))
+            self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(iid)).json
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470]*3)
+            with self.app.extensions['grading_jobs'].db() as db:self.assertEqual(db.execute('select count(*) from scoring_attempts').fetchone()[0],before)
+            self.assertEqual(model.call_count,1)
+
+if __name__=='__main__':unittest.main()

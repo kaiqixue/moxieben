@@ -36,7 +36,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
           request_key TEXT NOT NULL,image_hash TEXT NOT NULL,image TEXT NOT NULL,
           state TEXT NOT NULL,result TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,
           UNIQUE(owner_id,request_key));''')
-        conn.execute("UPDATE practice_question_imports SET state='unknown' WHERE state='requesting'")
+        conn.execute("UPDATE practice_question_imports SET state='unknown' WHERE state='requesting' AND (COALESCE(json_extract(result,'$.purpose'),'')!='translation_image' OR json_extract(result,'$.raw_response') IS NULL)")
 
     def call(path,value=None,method='POST',data=None):
         # Reuse the same server-only identity boundary as grading_jobs.
@@ -444,5 +444,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
     practice_prompt.register(app,db,row,stamp,owned=owned,idle=idle,payload=payload,call=call,dto=dto,serialized=serialized)
     import practice_batch
     practice_batch.register(app,db,row,stamp,call=call,dto=dto,payload=payload,serialized=serialized)
+    import practice_image
+    practice_image.register(app,db,row,stamp,uploads,decode_photo,call=call,dto=dto)
     app.extensions['practice_endpoints']=set(app.view_functions)-before
     app.extensions['grading_jobs'].kick()

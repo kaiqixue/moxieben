@@ -370,7 +370,9 @@ class GradingJobs:
                         for sid in json.loads(job['grade_ids']):
                             self.row(conn, 'submissions', sid)
                 self.save(job, state='running')
-                if job['stage'] == 'practice_batch':
+                if job['stage'] == 'practice_image':
+                    self.app.extensions['practice_image_step'](self,job)
+                elif job['stage'] == 'practice_batch':
                     self.app.extensions['practice_batch_step'](self,job)
                 elif job['stage'] == 'practice_standard':
                     self.app.extensions['practice_standard_job_step'](self,job)

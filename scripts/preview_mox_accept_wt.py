@@ -61,7 +61,10 @@ def main():
         with lock:
             stats['model_requests']+=1;mode=stats['mode']
         if not release.wait(15):raise TimeoutError('Synthetic test gate was not released')
-        if prompt.startswith('你是高中英语教师，请按教师课堂候选标准直接评分'):
+        if prompt.startswith('你是高中英语教师。结合整张图片'):
+            from test_translation_image import reply
+            stats['translation']+=1;raw=reply()
+        elif prompt.startswith('你是高中英语教师，请按教师课堂候选标准直接评分'):
             d=json.loads(prompt.split('数据：',1)[1]);stats['translation']+=1
             raw=dict(score_unit='percent',scores={k:100 for k in d['budgets']},reasons={k:'合成样例评价。' for k in d['budgets']},core_reversal=False,unreadable=False,feedback='合成模拟结果。',priority_action='检查译文。',comments=[])
         elif prompt.startswith('按普通英语课堂要求直接批改'):
