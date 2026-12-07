@@ -59,6 +59,21 @@ class BatchWorkflowTests(unittest.TestCase):
             self.assertEqual(model.call_count,10)
             self.assertEqual(self.post(url+'/grade',body).status_code,202)
             self.a.get(url);self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,10)
+
+    def test_five_direct_suggestions_are_saved_with_one_request_each(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        url,d=self.draft();body=dict(revision=d['revision'],request_key='natural-five',row_ids=[r['row_id'] for r in d['rows']])
+        raw=dict(scores=dict(semantic=2.5,grammar=1,expression=1),reasons=dict(semantic='基本准确',grammar='语言正确',expression='表达准确'),feedback='合成建议',priority_action='核对语义',comments=[])
+        response=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))] )).encode()
+        with patch('settings._open',side_effect=lambda *a,**kw:io.BytesIO(response)) as model:
+            self.assertEqual(self.post(url+'/grade',body).status_code,202)
+            self.app.extensions['grading_jobs'].drain();result=self.a.get(url).json
+            self.assertEqual((result['job']['completed'],result['job']['total']),(5,5))
+            self.assertEqual([x['projection']['suggested_score_cents'] for x in result['results']],[450]*5)
+            self.assertTrue(all(x['projection']['teacher_final_score_cents'] is None for x in result['results']))
+            self.a.get(url);self.assertEqual(model.call_count,5)
+            self.assertEqual(self.post(url+'/grade',body).status_code,202)
+            self.a.get(url);self.app.extensions['grading_jobs'].drain();self.assertEqual(model.call_count,5)
     def test_pending_mapping_can_be_confirmed_permissions_revisions_and_images_checked(self):
         m=materials();m['answers']='1. One.\n3. Three.\nUnnumbered answer.'
         url,d=self.draft(m=m)
