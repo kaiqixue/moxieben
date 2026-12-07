@@ -52,9 +52,51 @@ class EssayBandTests(unittest.TestCase):
         q=question();q['context']='Write an email about an activity. You may also explain why you liked it.'
         v['components']['content'].update(score=8,band_id='b2',issues=[dict(kind='task_omission',task_quote='explain why you liked it',explanation='未写选答')])
         r=direct.score(v,direct.definition(q,''),TEXT);self.assertIsNone(r['score']);self.assertIn('选答',r['pending_dimensions']['content'])
-    def test_opposite_cap_and_short_text_are_explicit(self):
-        v=reply();v['status']='opposite';r=self.score(v)
-        self.assertLessEqual(r['score'],5);self.assertLessEqual(r['components']['content'],2)
+    def test_severe_status_alone_cannot_override_completed_open_task(self):
+        q=question();q['context']='Write 120–150 words arguing for or against a school phone ban. Give two reasons and propose a compromise.'
+        text=('I oppose a complete school phone ban. Phones help students contact their families when plans change, '
+              'and they also provide useful learning tools. For example, we can check unfamiliar words or photograph '
+              'instructions after asking a teacher. These benefits do not mean that we should use phones throughout '
+              'every lesson. Notifications can distract students, and recording classmates without permission is unfair. '
+              'A sensible compromise would be to keep phones in our bags during teaching, while allowing their use '
+              'for approved activities and urgent calls. Teachers could explain the rules clearly and discuss repeated '
+              'problems with families. This approach would protect concentration without removing helpful technology. '
+              'Students would learn to make responsible choices instead of simply obeying a total ban every school day.')
+        from writing_grading import word_count
+        self.assertEqual(word_count(text),122)
+        d=direct.definition(q,'');v=reply()
+        self.assertEqual(direct.score(v,d,text)['score'],25)
+        for status in ('off_topic','opposite'):
+            v['status']=status;r=direct.score(v,d,text)
+            self.assertIsNone(r['score']);self.assertFalse(r['can_adopt'])
+            self.assertEqual(r['components'],dict(content=10,language=10,organization=5))
+            self.assertEqual(r['total_adjustments'],[])
+            self.assertIn('overall',r['pending_dimensions'])
+            contract.result_for_storage('essay',r,25)
+            v['components']['content']['issues']=[dict(kind='content_error',task_quote=q['context'],quote='I oppose a complete school phone ban.',explanation='合成错误标记，与满档判断矛盾')]
+            self.assertIsNone(direct.score(v,d,text)['score'])
+            v['components']['content']['issues']=[]
+    def test_severe_status_requires_consistent_content_band_and_locatable_basis(self):
+        v=reply();v['components']['content'].update(band_id='b5',score=1,reason='合成：全文偏离明确任务',issues=[])
+        for status in ('off_topic','opposite'):
+            v['status']=status
+            self.assertIsNone(self.score(v)['score'])
+            v['components']['content']['issues']=[dict(kind='content_error',task_quote='invented task',quote='We was happy',explanation='合成错误依据')]
+            self.assertIsNone(self.score(v)['score'])
+            v['components']['content']['issues']=[dict(kind='content_error',task_quote=QUESTION,quote='invented student sentence',explanation='合成伪引文')]
+            self.assertIsNone(self.score(v)['score'])
+            v['components']['content']['issues']=[]
+    def test_supported_severe_status_and_short_text_keep_existing_rules(self):
+        for status,limit in [('off_topic',0),('opposite',5)]:
+            q=question();q['context']='Write an email inviting Sam to a reading activity.'
+            text='Sam, I refuse to invite you to any reading activity. '+('This letter tells you to stay away. '*18)
+            if status=='off_topic':text='This article explains how mountains form. '+('Pressure moves rocks deep below the surface. '*18)
+            v=reply();v['status']=status
+            v['components']['content'].update(band_id='b5',score=1,reason='合成：全文与明确任务不符',issues=[dict(kind='content_error',task_quote=q['context'],quote=text.split('. ')[0]+'.',explanation='合成：所写内容未完成题面交际任务')])
+            r=direct.score(v,direct.definition(q,''),text)
+            self.assertEqual(r['score'],limit);contract.result_for_storage('essay',r,25)
+            v['comments']=[dict(quote='invented optional comment',explanation='bad',suggestion='bad')]
+            self.assertEqual(direct.score(v,direct.definition(q,''),text)['score'],limit)
         r=self.score(text=' '.join(['word']*50));self.assertEqual(r['components']['content'],2);self.assertEqual(r['score'],15)
         self.assertTrue(r['short_text_additional_downgrade_deferred'])
     def test_unverified_copy_and_uncertainty_never_fabricate_zero(self):
@@ -66,6 +108,23 @@ class EssayBandTests(unittest.TestCase):
 class EssayBandWorkflowTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp
     post=base.PracticeTests.post
+    def test_contradictory_severe_flag_persists_without_false_zero_or_recharge(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        p=self.post('/api/practice',dict(request_key='severe-guard',kind='essay',points=25,requirements=QUESTION)).json
+        root='/api/practice/'+str(p['id'])
+        self.post(root+'/text',dict(transcript=TEXT,verified=True,revision=p['revision']))
+        v=reply();v['status']='off_topic'
+        body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(v)))] )).encode()
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as provider:
+            self.assertEqual(self.post(root+'/grade',dict(request_key='initial')).status_code,202)
+            self.app.extensions['grading_jobs'].drain()
+            for _ in range(2):
+                p=self.a.get(root).json
+                self.assertIsNone(p['projection']['suggested_score_cents'])
+                self.assertIsNone(p['projection']['teacher_final_score_cents'])
+                self.assertEqual(p['native']['ai_result']['components'],dict(content=10,language=10,organization=5))
+                self.assertIn('严重',p['native']['ai_result']['review_reason'])
+            self.assertEqual(provider.call_count,1)
     def test_partial_band_receipt_can_be_rechecked_locally_once_without_recharging(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         p=self.post('/api/practice',dict(request_key='local-band',kind='essay',points=25,requirements=QUESTION)).json;root='/api/practice/'+str(p['id'])

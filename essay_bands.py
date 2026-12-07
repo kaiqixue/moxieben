@@ -65,6 +65,9 @@ def prompt(q,d,text):
         '同一问题不能复制到多个维度；漏邀请、理由等是内容，不能称作结尾不完整再扣组织。'
         '选答没有完成不是错误。没有具体错误的正确表达不要当作纠错；润色另放comments。'
         '不得自行执行字数扣分、严重情况封顶或字数不足降档，程序处理。'
+        'off_topic/opposite只用于全文完全偏题或违反明确交际任务，必须与内容第五档一致；'
+        '在内容issues中用content_error提供逐字task_quote、逐字quote和explanation说明全文依据。'
+        '开放题允许的赞成或反对立场都可完成任务，不能因选择反方标opposite；局部遗漏也不是全文反任务。'
         '返回JSON：{"components":{"content":{"band_id":"b1","score":9.5,"reason":"中文亮点和不足","issues":[]},'
         '"language":{"band_id":"b1","score":9.5,"reason":"中文亮点和不足","issues":[]},'
         '"organization":{"band_id":"b1","score":4.5,"reason":"中文亮点和不足","issues":[]}},'
@@ -131,7 +134,22 @@ def score(value,d,text):
     if status=='copied' and compact(text)!=compact(d['policy']['task_prompt']):pending['content']='没有可核对的抄袭来源，不能确认全文抄袭'
     if status in ('uncertain','unreadable'):pending['overall']=value.get('feedback') or '模型无法可靠判断'
     count=result['word_count'];low,high=result['word_range'];result['short_text_additional_downgrade_deferred']=count<80
-    if count<low/2 or status=='opposite':
+    if status in ('off_topic','opposite'):
+        # A status tag cannot override contradictory dimension judgments. Reuse
+        # content issues; locatable text supports audit, not semantic proof.
+        try:
+            content=value['components']['content']
+            if 'content' in pending or content['band_id']!='b5' or scores['content'] is None or scores['content']>d['dimensions']['content']*.2/100:
+                raise ValueError('严重标记与内容档位或分项依据矛盾')
+            evidence=[i for i in content['issues'] if i.get('kind')=='content_error']
+            if not evidence:raise ValueError('严重标记缺少明确的题面与作答依据')
+            for issue in evidence:
+                resolve_quote(issue.get('task_quote'),task,whitespace=True)
+                resolve_quote(issue.get('quote'),text,whitespace=True)
+                if not issue.get('explanation','').strip():raise ValueError('严重标记缺少解释')
+        except (ValueError,TypeError,AttributeError) as exc:
+            pending['overall']=f'严重跑题/反任务判断待核：{exc}；不自动清零或封顶，保留可核对分项。'
+    if count<low/2 or (status=='opposite' and not pending):
         cap=d['dimensions']['content']*20//100;cap=cap//50*50
         result['components']['content']=min(result['components']['content'],cap/100)
         result['component_reviews']['content'].update(score_cents=round(result['components']['content']*100),band_id='b5',reason='按试行规则：严重字数不足或核心含义完全相反，内容归五档。'+result['component_reviews']['content']['reason'])
