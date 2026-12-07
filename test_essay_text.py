@@ -31,6 +31,10 @@ class EssayTextTests(unittest.TestCase):
     def test_bad_optional_annotation_does_not_hide_scores(self):
         r=direct.score(dict(deductions=[],comments=[dict(quote='invented',explanation='bad',suggestion='bad')]),self.d,ANSWER)
         self.assertEqual(r['score'],25);self.assertEqual(r['discarded_annotations'],1)
+    def test_display_uses_one_annotation_for_same_edit_with_different_quote_sizes(self):
+        comment=dict(quote='We was happy at the school fair.',explanation='主谓一致',suggestion='We were happy at the school fair.')
+        r=direct.score(dict(deductions=[self.grammar()],comments=[comment]),self.d,ANSWER)
+        self.assertEqual(r['score'],24);self.assertEqual(len(r['errors']),1)
     def test_illegal_deduction_rejected_and_reference_not_a_requirement(self):
         for bad in (-1,101,True):
             with self.subTest(bad=bad),self.assertRaises(ValueError):self.score([dict(self.grammar(),percent=bad)])

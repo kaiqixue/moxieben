@@ -13,6 +13,9 @@ def prompt(q,d,text):
         '不要机械要求倒装、高级词、过去式经历或固定句数，除非本题明确要求。'
         '只列一份扣分清单，不分别另报分数。完整正确可空清单。每条问题只扣一次；遗漏只扣内容，语法只扣语言，称呼格式只扣组织。'
         '不能把同一遗漏又说成语言不丰富或篇幅短而扣其他维度。可选要求没有完成不扣，只作建议。'
+        '邀请、解释原因、描述活动等题目要求没有完成，一律kind=task_omission且dimension=content；即使遗漏发生在结尾，也不是organization。'
+        'organization只能评价已经写出的信息之间的段落安排或衔接；不能因缺少邀请、原因或期待回复而代扣组织分。'
+        '先逐项核对题目必答任务。确认有遗漏时必须列入内容扣分清单，不能只在总评中说遗漏。理由可以间接表达，不强制because句式。'
         '只返回JSON：{"deductions":[{"dimension":"content|language|organization","kind":"task_omission|content_error|grammar|vocabulary|organization|format",'
         '"percent":10,"task_quote":"内容扣分对应题目中逐字短片段，其他可空","quote":"语言问题的学生原文短片段，其他可空",'
         '"correction":"语言问题的局部更正，其他可空","reason":"独立扣分原因","required":true}],'
@@ -62,7 +65,15 @@ def normalize(value,d,text):
     v=deepcopy(value);v['scores']={k:float(max(Decimal(0),100-loss)) for k,loss in losses.items()}
     v['score_unit']='percent';v['reasons']={k:'；'.join(reasons[k]) or '本维度未发现独立扣分问题。' for k in losses}
     comments=v.get('comments') if isinstance(v.get('comments'),list) else []
+    comment_edits=set()
+    for comment in comments:
+        try:
+            a,b,_=resolve_quote(comment.get('quote'),text,whitespace=True)
+            if isinstance(comment.get('suggestion'),str):comment_edits.add(text[:a]+comment['suggestion']+text[b:])
+        except (ValueError,TypeError,AttributeError):pass
     for item in accepted:
-        if item.get('quote') and item.get('correction') and not any(isinstance(c,dict) and c.get('quote')==item['quote'] for c in comments):comments.append(dict(quote=item['quote'],explanation=item['reason'],suggestion=item['correction']))
+        if item.get('quote') and item.get('correction'):
+            a,b,_=resolve_quote(item['quote'],text,whitespace=True)
+            if text[:a]+item['correction']+text[b:] not in comment_edits:comments.append(dict(quote=item['quote'],explanation=item['reason'],suggestion=item['correction']))
     v['comments']=comments
     return v,dict(deductions=accepted,score_adjustments=adjustments,optional_feedback=[dict(text='可选改进',reason=s,verdict='optional') for s in optional])
