@@ -27,7 +27,7 @@ class NaturalScoreTests(unittest.TestCase):
 
     def test_essay_reference_optional(self):
         q=dict(kind='essay',scoring_mode='strict',points=25,context='Write an email about your school.',answer='',writing_config={})
-        d=direct.definition(q,'');self.assertEqual(d['source_metadata']['source_version'],direct.NATURAL_SCORE_VERSION)
+        d=direct.definition(q,'');d['source_metadata']['source_version']=direct.NATURAL_SCORE_VERSION
         raw=dict(scores=dict(content=8,language=9,organization=4),feedback='符合要求',priority_action='补充细节')
         self.assertEqual(direct.score(raw,d,'Dear Sam, welcome to my school.')['score'],21)
 
@@ -43,6 +43,7 @@ class NaturalWorkflowTests(unittest.TestCase):
                 root='/api/practice/'+str(p['id']);p=self.post(root+'/text',dict(transcript=answer,verified=True,revision=p['revision'])).json
                 value=dict(scores=scores,feedback='合成建议',priority_action='检查',comments=[])
                 if kind=='translation':value.update(score_unit='percent',core_reversal=False,unreadable=False)
+                else:value=dict(deductions=[dict(dimension='content',kind='task_omission',percent=40,task_quote='about your school',reason='合成对照：内容不足')],feedback='合成建议');expected=2100
                 body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))] )).encode()
                 with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as provider:
                     self.assertEqual(self.post(root+'/grade',dict(request_key='grade-'+kind,standard_mode='direct')).status_code,202)

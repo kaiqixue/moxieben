@@ -28,6 +28,8 @@ def prompt_mock_open(request,**kwargs):
             coverage=[dict(requirement_id=p['requirement_id'],verdict='met',evidence=text) for p in data['key_points']],
             feedback='合成课堂档位流程控制。',priority_action='保留活动细节并核对交际目的。',comments=[],review_reason='')
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
+    if prompt.startswith('你是高中英语教师，直接批改应用文'):
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(dict(deductions=[],feedback='合成模拟',priority_action='无需修改',comments=[]))))])).encode())
     if prompt.startswith('为高中英语课堂试批准备评分标准，版本：'+WRITING_VERSION):
         import re
         data=json.loads(prompt.split('题目数据：',1)[1]);definition=data['draft'];q=data['question']

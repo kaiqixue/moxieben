@@ -72,11 +72,12 @@ def validate(value):
             raise ValueError('正式来源链接须为无凭据的HTTPS地址')
     policy=value['policy']
     if not isinstance(policy,dict) or set(policy)-{
-            'requirements','special_cases','criteria','source_text','template','slots',
+            'requirements','special_cases','criteria','source_text','template','slots','task_prompt',
             'word_min','word_max','word_penalty_cents','copying_limit','copying_penalty_cents','subcriteria'}:
         raise ValueError('评分规则字段无效')
     if not isinstance(policy.get('requirements',''),str) or len(policy.get('requirements',''))>10000:
         raise ValueError('评分要求无效')
+    if not isinstance(policy.get('task_prompt',''),str) or len(policy.get('task_prompt',''))>4000:raise ValueError('写作题目无效')
     for field in ('word_min','word_max','word_penalty_cents','copying_penalty_cents'):
         if policy.get(field) is not None:
             integer(policy[field])
