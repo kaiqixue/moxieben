@@ -55,6 +55,19 @@ class TranslationImageTests(unittest.TestCase):
         with patch('settings._open') as model:
             self.assertEqual(self.upload(extra=dict(points='0')).status_code,400)
             model.assert_not_called()
+    def test_local_budget_block_is_a_clear_failure_not_unknown(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=settings.ModelResponseError('local_call_budget_exhausted')):
+            r=self.upload();self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json
+            self.assertEqual(out['state'],'failed');self.assertIn('本次未发送',out['error'])
+    def test_cap_display_keeps_original_dimensions_with_explanation(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        value=reply();value['items'][0].update(core_reversal=True,scores=dict(semantic=0,grammar=100,completeness=100,expression=100))
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)):
+            r=self.upload();self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json['items'][0]
+            self.assertEqual(out['suggested_score_cents'],200);self.assertEqual(out['component_reviews']['grammar']['score_cents'],150);self.assertIn('上限',out['score_cap_reason'])
     def test_duplicate_number_or_unreadable_row_never_fabricates_score(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         value=reply();value['items'][1]['number']=1;value['items'][2]['status']='unreadable'

@@ -45,6 +45,9 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 item['validation_failure']=p.get('validation_failure')
                 result=p['native'].get('ai_result') or {}
                 item.update(component_reviews=result.get('component_reviews',{}),errors=result.get('errors',[]),priority_action=(result.get('next_steps') or [''])[0])
+                if result.get('score_cap_applied'):
+                    item['score_cap_reason']=result['score_cap_reason']
+                    item['component_reviews']={k:dict(v,score_cents=result['uncapped_component_scores_cents'][k]) for k,v in item['component_reviews'].items()}
             out.append(item)
         return dict(id=iid,state=r['state'],items=out,image_url='/api/practice/import-images/'+str(iid),error=data.get('error'),job_id=data.get('job_id'),can_resume=bool(job and job['state'] in ('interrupted','failed') and 'raw_response' in data and r['state']=='requesting'),prompt_version=VERSION,model=data.get('model'),usage=data.get('usage','unavailable'),note='图片自动判读，建议不计入正式成绩；可对照原图纠正。')
     @app.get('/api/practice/translation-images')
@@ -108,6 +111,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 uncertain=isinstance(error,(TimeoutError,ConnectionError)) or any(t in str(error) for t in ('超时','无法连接'))
                 definite=not uncertain and (isinstance(error,(settings.ModelResponseError,ValueError)) or isinstance(error,getattr(settings,'LocalCallBlocked',type(None))))
                 data['error']='图片服务未完成请求，请检查图片能力或配置；原图已保留。' if definite else '图片请求结果未知，原图已保留，不会自动重发。'
+                if str(error)=='local_call_budget_exhausted':data['error']='本地试批调用次数已用完，本次未发送到模型；原图已保存。'
                 with db() as conn:conn.execute('UPDATE practice_question_imports SET state=?,result=? WHERE id=?',('failed' if definite else 'unknown',canonical(data),iid))
                 worker.save(job,state='done',completed=1,message=data['error']);return
             # Preserve the complete provider reply before any parsing or per-question validation.
