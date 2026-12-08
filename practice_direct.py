@@ -438,7 +438,7 @@ def _score_translation_errors_v4(value,d,text):
         discarded_annotations=discarded,prompt_version=TRANSLATION_ERRORS_VERSION,scoring_mode='direct')
 
 
-def score(raw,d,text):
+def score(raw,d,text,*,all_comments=False):
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
     v,parse_meta=_direct_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
@@ -482,7 +482,7 @@ def score(raw,d,text):
         reasons={k:reasons.get(k,item.get('reason') if isinstance(item,dict) else None) for k,item in cells.items()}
         reviews={k:dict(score_cents=n,reason=reasons[k] if isinstance(reasons.get(k),str) else '模型未提供本项说明。') for k,n in components.items() if maximum[k]}
     comments=v.get('comments');errors=[];hidden=parse_meta.get('discarded_tail_comments',0)
-    for item in comments[:10] if isinstance(comments,list) else []:
+    for item in (comments if all_comments and kind=='essay' else comments[:10]) if isinstance(comments,list) else []:
         try:
             a,b,quote=resolve_quote(item.get('quote'),text,whitespace=True)
             if not all(isinstance(item.get(k),str) for k in ('explanation','suggestion')):raise ValueError('optional_comment')

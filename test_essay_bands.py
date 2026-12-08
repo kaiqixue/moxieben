@@ -67,8 +67,24 @@ class EssayBandTests(unittest.TestCase):
         self.assertEqual(data['student_answer'],TEXT)
         self.assertEqual(data['reference'],q['answer'])
         self.assertEqual(data['teacher_requirements'],'内容要紧扣题目')
-        self.assertEqual(data['prompt_revision'],'essay-holistic-neutral-v1')
+        self.assertEqual(data['prompt_revision'],'essay-holistic-teacher-v3')
         self.assertEqual(data['rules'],d['policy']['special_cases'])
+        for phrase in ('AI建议评分','不为凑齐评语编造问题','必要的信息关系','score允许为null','尚未配置等级映射'):
+            self.assertIn(phrase,p)
+    def test_sentence_annotations_after_ten_are_kept_and_bad_optional_item_does_not_block(self):
+        text=' '.join(f'In scene {i}, we was ready.' for i in range(14))
+        v=reply();v['comments']=[dict(quote=f'In scene {i}, we was ready.',explanation='合成主谓一致纠错',suggestion=f'In scene {i}, we were ready.',advanced='') for i in range(14)]
+        v['comments'].insert(4,dict(quote='invented',explanation='bad',suggestion='hidden'))
+        r=self.score(v,text=text)
+        self.assertEqual(len(r['errors']),14)
+        self.assertTrue(any('scene 13,' in e['quote'] for e in r['errors']))
+        self.assertEqual(r['discarded_annotations'],1)
+        # Comments never participate in band arithmetic (word adjustment apart).
+        clean=copy.deepcopy(v);clean['comments']=[]
+        self.assertEqual(r['score'],self.score(clean,text=text)['score'])
+        legacy=copy.deepcopy(self.d);legacy['source_metadata']['source_version']=direct.NATURAL_SCORE_VERSION
+        old=dict(scores=dict(content=10,language=10,organization=5),comments=[e for e in v['comments'] if e['quote']!='invented'])
+        self.assertEqual(len(direct.score(old,legacy,text)['errors']),10)
     def test_duplicate_optional_edits_count_once_without_changing_band_score(self):
         v=reply();v['components']['language'].update(band_id='b2',score=7,reason='多处小错但全文可读，有句式变化')
         v['comments']=[
@@ -182,6 +198,24 @@ class EssayBandTests(unittest.TestCase):
 class EssayBandWorkflowTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp
     post=base.PracticeTests.post
+    def test_full_sentence_comments_persist_and_refresh_never_recharges(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        p=self.post('/api/practice',dict(request_key='sentence-comments',kind='essay',points=25,requirements=QUESTION)).json
+        root='/api/practice/'+str(p['id'])
+        text=' '.join(f'In scene {i}, we was ready.' for i in range(14))
+        self.post(root+'/text',dict(transcript=text,verified=True,revision=p['revision']))
+        v=reply();v['comments']=[dict(quote=f'In scene {i}, we was ready.',explanation='合成纠错',suggestion=f'In scene {i}, we were ready.',advanced='') for i in range(14)]
+        v['comments'].append(dict(quote='invented optional quote',explanation='bad',suggestion='hidden'))
+        body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(v)))] )).encode()
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as provider:
+            self.assertEqual(self.post(root+'/grade',dict(request_key='initial')).status_code,202)
+            self.app.extensions['grading_jobs'].drain()
+            for _ in range(2):
+                p=self.a.get(root).json
+                self.assertEqual(len(p['native']['ai_result']['errors']),14)
+                self.assertIsNotNone(p['projection']['suggested_score_cents'])
+                self.assertIsNone(p['projection']['teacher_final_score_cents'])
+            self.assertEqual(provider.call_count,1)
     def test_contradictory_severe_flag_persists_without_false_zero_or_recharge(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         p=self.post('/api/practice',dict(request_key='severe-guard',kind='essay',points=25,requirements=QUESTION)).json
