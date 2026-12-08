@@ -17,8 +17,8 @@ DESCRIPTIONS={
  'language':[
   '语言支离破碎，拼写错误密集，零星单词可辨，无法读懂。',
   '词汇匮乏、错误密集，简单句堆砌，无有效变化，严重影响可读性。',
-  '词汇有限，重复或误用较多；句式变化少，复合句正确率低，存在影响理解的核心语法问题或明显中式表达。',
-  '词汇能较充分表意；有句式变化，能正确使用复合句；虽有基础小错但整体表意通顺，表达基本得体。错误数量仅供参考，不累计扣分或据次数直接降档。',
+  '基本表意清楚或可辨，但基础结构问题在不同句子中多处反复出现，语言控制不够稳定；或词汇句式有限、误用较多，部分句子影响理解。不能因全文仍可读就自动升入二档。',
+  '词汇能较充分表意，有有效句式变化；基础结构总体稳定，问题以偶发或局部小错为主，表达基本得体。须综合准确性、可读性与表达质量，通顺不是单独升档依据，不按错误条数给分。',
   '词汇准确丰富、搭配自然；恰当熟练运用高中核心句式，表达多样得体；偶发笔误不影响整体质量，不以错误次数机械定档。'],
  'organization':[
   '完全不成篇，无组织结构。',
@@ -31,9 +31,9 @@ RULES=[
  '同一根因只影响一个主维度。遗漏/错译/内容不足只影响内容；语法/词汇问题只影响语言；纯衔接及篇章安排影响组织。按本次教师细则，应用文格式错误归内容，影响0.5–1分，不再扣组织。',
  '内容以题目实际必答任务为准。可选项不参与扣分。参考作文只是示例，不匹配其活动、措辞、例子或结构。',
  '要点齐全不等于内容满分。另看支撑细节、发展充分性、经历与个人反思/论点与论据的实际联系；完整但发展笼统通常比较二档，具体充分且贴合文体才比较一档。短应用文不强求心理描写、哲理升华或冗长细节。',
- '语言先判断整体可读性、影响理解的程度、准确性及恰当的句式词汇变化，再与相邻档比较。多处基础小错但表意通顺、有有效复合句的作文不能仅因错误条数压到严重难读档；真正妨碍理解时仍可低档，不设小错保底分。',
+ '语言同时判断整体可读性、影响理解的程度和基础结构的控制稳定性，再与相邻档比较。能读懂不是进入较高档位的充分条件；区分偶发笔误与在不同句子中反复出现的基础结构问题，按分布、严重性和整体表达定档，不按错误数量倒扣或设置小错保底分。',
  '有分段不等于组织满分。分别看信息推进、段间和句间关系是否自然；结构完整但过渡较生硬比较组织二档，自然连贯才能比较一档。连接词数量、难度不是得分代理，朴素衔接可高分，堆高级连接词而关系不当不能高分。',
- '语言不影响理解时不过度压低分数。句式丰富须恰当，不强制每篇包含所有从句、倒装、强调；不唯高级词论。重复拼写/标点不因重复次数累计处罚，合理英美拼写差异不扣。',
+ '句式变化须看实际使用是否基本正确且服务表达，尝试复杂句式不能自动抵消基础错误；句式简单也不等于基础不稳，仍须独立看准确性与表达范围，不强制特定从句、倒装或高级词。重复拼写/标点不累计处罚，合理英美拼写差异不扣。',
  '夹叙夹议看叙事细节、过去时是否适合语境、经历与反思关联；应用文看交际目的、信息、语气和格式；议论文看论点、论据和层级。升华及过去时不强加给其它文体。',
  '词汇以高中学习需求为参考，四六级/雅思词仅供恰当表达判断，不自动加分。3500词库及1200L不作为已验证的测量或硬性分数门槛。',
  '字数由程序计算并从总分调整。模型分项为调整前原分，不因同一字数偏离又压语言/组织；内容本身确实不足仍按内容质量判断。',
@@ -44,7 +44,7 @@ RULES=[
 def configure(d,q,instructions):
     from writing_grading import config
     if any(n<=0 or n%50 for n in d['dimensions'].values()):raise ValueError('本作文分档标准以0.5分计分，请使用25分或可按半分划分的完整维度预算')
-    d['source_metadata'].update(source_version=VERSION,notes='holistic-quality-20261208;prompt=essay-holistic-teacher-v3',scope='用户提供的高中作文项目试行细则，非已核实官方标准；待教师终审')
+    d['source_metadata'].update(source_version=VERSION,notes='holistic-quality-20261208;prompt=essay-holistic-teacher-v3.1-language-control',scope='用户提供的高中作文项目试行细则，非已核实官方标准；待教师终审')
     d['policy'].update(task_prompt=q.get('context',''),special_cases=deepcopy(RULES))
     cfg=config(q.get('writing_config'),'essay');low,high=cfg['word_min'],cfg['word_max']
     # ponytail: only explicit numeric word ranges; novel wording remains model context, not guessed limits.
@@ -61,7 +61,7 @@ def configure(d,q,instructions):
 
 def prompt(q,d,text):
     instruction=Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
-    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision='essay-holistic-teacher-v3',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],student_answer=text),ensure_ascii=False)
+    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision='essay-holistic-teacher-v3.1-language-control',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],student_answer=text),ensure_ascii=False)
 
 def score(value,d,text):
     import practice_direct as direct

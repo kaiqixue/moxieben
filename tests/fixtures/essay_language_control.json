@@ -1,0 +1,22 @@
+{
+  "purpose": "Synthetic qualitative calibration candidates, not teacher-confirmed marks or real student records",
+  "question": "Write an article about a practical school activity. Describe a challenge, explain how you dealt with it, and say what you learned. Write 120–150 words.",
+  "teacher_confirmation_required": true,
+  "cases": [
+    {
+      "case_id": "LC01",
+      "student_answer": "Last spring, our class started a small vegetable garden behind the library. I was responsible for water the plants, but I soon discovered that some leaves was turning yellow. At first, I thought the plants needed more water, so I watered them every afternoon. Unfortunately, they became weaker instead of stronger. With my biology teacher's explain, I realised that the soil was already too wet. My classmates helped me make a simple watering chart, and we checked the soil before adding any water. After several weeks, the plants recovered. This activity taught me that solving a problem requires careful observation, not just hard work. I also became more patience when results did not appear immediately. Although our harvest was small, I felt proud because we had learned to make decisions together.",
+      "expected_language_behavior": "意思可辨；介词后形式、主谓一致及词性问题分布在不同句子，不能仅凭可读性和复合句自动判二档。综合基础结构稳定性定档，不按次数倒扣。"
+    },
+    {
+      "case_id": "LC02",
+      "student_answer": "Last spring, our class started a small vegetable garden behind the library. I was responsible for watering the plants, but I soon discovered that some leaves were turning yellow. At first, I thought the plants needed more water, so I watered them every afternoon. Unfortunately, they became weaker instead of stronger. With my biology teacher's explanation, I realised that the soil was already too wet. My classmates helped me make a simple watering chart, and we checked the soil before adding any water. After several weeks, the plants recovered. This activity taught me that solving a problem requires careful observation, not just hard work. I also became more patient when results did not appear imediately. Although our harvest was small, I felt proud because we had learned to make decisions together.",
+      "expected_language_behavior": "基础结构总体稳定，有恰当句式变化；imediately为孤立拼写错误，应与多处基础结构不稳区分，不能因单处笔误压到严重难读档。"
+    },
+    {
+      "case_id": "LC03",
+      "student_answer": "Last spring, our class started a garden behind the library. We planted vegetables there. I watered the plants every afternoon. Some leaves soon turned yellow. I gave the plants more water. They became weaker. I asked my biology teacher for help. She checked the soil. It was already too wet. I talked to my classmates about the problem. We made a watering chart together. We checked the soil every morning. We used the chart for several weeks. The plants slowly recovered. Our harvest was small. I was still proud of our work. I learned to observe a problem before taking action. Hard work was useful. Careful observation was also important. I became more patient. I hope to work in the garden again next spring.",
+      "expected_language_behavior": "句式以简单句为主但基础语法基本准确；准确性应获认可，句式范围另评价。不能把简单句直接等同基础结构不稳，也不能因此自动给语言满分。"
+    }
+  ]
+}

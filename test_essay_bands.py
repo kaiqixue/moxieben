@@ -67,10 +67,38 @@ class EssayBandTests(unittest.TestCase):
         self.assertEqual(data['student_answer'],TEXT)
         self.assertEqual(data['reference'],q['answer'])
         self.assertEqual(data['teacher_requirements'],'内容要紧扣题目')
-        self.assertEqual(data['prompt_revision'],'essay-holistic-teacher-v3')
+        self.assertEqual(data['prompt_revision'],'essay-holistic-teacher-v3.1-language-control')
         self.assertEqual(data['rules'],d['policy']['special_cases'])
         for phrase in ('AI建议评分','不为凑齐评语编造问题','必要的信息关系','score允许为null','尚未配置等级映射'):
             self.assertIn(phrase,p)
+    def test_language_bands_distinguish_readability_and_control_without_moving_budgets(self):
+        by_id={b['id']:b for b in self.d['score_bands']['language']}
+        self.assertIn('基础结构总体稳定',by_id['b2']['description'])
+        self.assertIn('基本表意清楚或可辨',by_id['b3']['description'])
+        self.assertIn('多处反复出现',by_id['b3']['description'])
+        self.assertEqual(self.d['dimensions'],dict(content=1000,language=1000,organization=500))
+        self.assertEqual([(b['id'],b['min_score_cents'],b['max_score_cents']) for b in self.d['score_bands']['language']],
+                         [('b5',0,299),('b4',300,499),('b3',500,699),('b2',700,899),('b1',900,1000)])
+        p=direct.prompt(question(),self.d,TEXT)
+        self.assertIn('能读懂不是进入较高档位的充分条件',p)
+        self.assertIn('尝试复杂句式不能自动抵消基础错误',p)
+    def test_three_language_controls_keep_other_dimensions_and_frozen_definition(self):
+        from pathlib import Path
+        from writing_grading import word_count
+        fixture=json.loads((Path(__file__).parent/'tests/fixtures/essay_language_control.json').read_text(encoding='utf8'))
+        q=question();q['context']=fixture['question'];d=direct.definition(q,'');frozen=copy.deepcopy(d)
+        # These are controlled protocol replies, not measured model judgments.
+        for case,n,band in zip(fixture['cases'],[6.5,8,7.5],['b3','b2','b2']):
+            with self.subTest(case_id=case['case_id']):
+                text=case['student_answer'];self.assertTrue(120<=word_count(text)<=150)
+                v=reply();v['components']['content'].update(score=8,band_id='b2');v['components']['organization'].update(score=3.5,band_id='b2')
+                v['components']['language'].update(score=n,band_id=band,reason=case['expected_language_behavior'])
+                r=direct.score(v,d,text);self.assertEqual(r['components'],dict(content=8,language=n,organization=3.5))
+                self.assertEqual(r['score'],11.5+n);contract.result_for_storage('essay',r,25)
+                payload=json.loads(direct.prompt(q,d,text).split('\n数据：',1)[1])
+                self.assertEqual(payload['student_answer'],text)
+                self.assertNotIn('expected_language_behavior',payload)
+        self.assertEqual(d,frozen)
     def test_sentence_annotations_after_ten_are_kept_and_bad_optional_item_does_not_block(self):
         text=' '.join(f'In scene {i}, we was ready.' for i in range(14))
         v=reply();v['comments']=[dict(quote=f'In scene {i}, we was ready.',explanation='合成主谓一致纠错',suggestion=f'In scene {i}, we were ready.',advanced='') for i in range(14)]
