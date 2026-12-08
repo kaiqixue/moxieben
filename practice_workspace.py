@@ -171,7 +171,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
         value=payload(('request_key','kind','points','source_text','reference','requirements','source_passage','key_points','template'))
         return create(value)
 
-    def create(value,reuse=None):
+    def create(value,reuse=None,initial_text=None):
         key=value.get('request_key');kind=value.get('kind')
         if not isinstance(key,str) or not 1<=len(key)<=160 or kind not in standards.KINDS:abort(400,description='请选择题型并提供请求编号')
         try:
@@ -216,8 +216,12 @@ def register(app,db,row,stamp,uploads,decode_photo):
                 if reuse:
                     source=owned(conn,value['reuse_from'])
                     app.extensions['practice_prompt_reuse'](conn,source,owned(conn,pid))
+        if not existing and initial_text is not None:
+            new=dto(pid)
+            call(f'/api/practice/{pid}/text',dict(transcript=initial_text,verified=True,revision=new['revision']))
         return jsonify(dto(pid)),201
 
+    @app.post('/api/practice/<int:pid>/upgrade')
     @app.post('/api/practice/<int:pid>/reuse')
     @serialized
     def practice_reuse(pid):
@@ -226,6 +230,12 @@ def register(app,db,row,stamp,uploads,decode_photo):
             p=owned(conn,pid);idle(conn,p)
             if type(value.get('revision')) is not int or value['revision']!=p['revision']:abort(409,description='题目或标准已改变，请刷新后复用')
             q=dict(row(conn,'questions',p['question_id']))
+        upgrade=request.path.endswith('/upgrade')
+        if upgrade and q['kind']!='essay':abort(400,description='新版规则对照仅适用于文字作文')
+        if upgrade:
+            source=dto(pid)
+            if source['image_id'] or not source['transcript_verified'] or not source['transcript'].strip():abort(409,description='请先保存并核对文字作答后创建对照')
+            q.update(scoring_standard_id=None,scoring_standard_version=None,scoring_standard_revision=0)
         kind='translation' if q['scoring_mode']=='translation' else q['kind']
         config=writing_grading.config(q['writing_config'],kind) if kind!='translation' else {}
         material=dict(request_key=value.get('request_key'),kind=kind,points=q['points'],source_text=q['source_text'],
@@ -233,7 +243,8 @@ def register(app,db,row,stamp,uploads,decode_photo):
             source_passage=config.get('source_passage',''),template=q['context'] if kind=='summary_cloze' else '',
             key_points=[r['text'] for r in config.get('key_points',[])],reuse_from=pid,
             standard_id=q['scoring_standard_id'],standard_version=q['scoring_standard_version'])
-        return create(material,q)
+        material['upgrade_rules']=upgrade
+        return create(material,q,source['transcript'] if upgrade else None)
 
     @app.get('/api/practice/<int:pid>')
     def practice_get(pid):return jsonify(dto(pid))

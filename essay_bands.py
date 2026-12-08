@@ -1,11 +1,12 @@
 """Teacher essay bands: one judgement per dimension, not per-error arithmetic."""
-import json,re
+import json,re,hashlib
 from copy import deepcopy
 from decimal import Decimal
 from pathlib import Path
 from scoring_quotes import resolve_quote
 
 VERSION='practice-essay-bands-v2'
+PROMPT_REVISION='essay-stage1-20261209-v1'
 RADAR=dict(relevance='切题度',development='内容充实度',vocabulary='词汇丰富度',grammar='语法准确性',variety='句式多样性',coherence='逻辑连贯性',structure='结构清晰度')
 DESCRIPTIONS={
  'content':[
@@ -41,27 +42,54 @@ RULES=[
  '档位半分连续化：10分维度2.5/4.5/6.5/8.5分别属于下方档位上浮；5分维度0.5/1.5/2.5/3.5同理。属于项目试行口径，待老师终审。',
  '不足80词的额外整体降档暂缓（用户已确认），仍执行明确字数调整；严重不足低于题面下限50%时内容不高于五档。']
 
-def configure(d,q,instructions):
+def word_policy(q,instructions):
+    """Only explicit limits are executable; unsupported numeric wording is never guessed."""
     from writing_grading import config
-    if any(n<=0 or n%50 for n in d['dimensions'].values()):raise ValueError('本作文分档标准以0.5分计分，请使用25分或可按半分划分的完整维度预算')
-    d['source_metadata'].update(source_version=VERSION,notes='holistic-quality-20261208;prompt=essay-holistic-teacher-v3.1-language-control',scope='用户提供的高中作文项目试行细则，非已核实官方标准；待教师终审')
-    d['policy'].update(task_prompt=q.get('context',''),special_cases=deepcopy(RULES))
     cfg=config(q.get('writing_config'),'essay');low,high=cfg['word_min'],cfg['word_max']
-    # ponytail: only explicit numeric word ranges; novel wording remains model context, not guessed limits.
+    if low is None and high is None:low,high=120,150
+    enabled=True;unit=r'(?:words?\b|词)'
+    patterns=[(r'(\d{1,4})\s*[-–—~～至到]\s*(\d{1,4})\s*'+unit,'range'),
+              (r'(?:at\s+least|不少于|至少)\s*(\d{1,4})\s*'+unit,'min'),
+              (r'(?:no\s+more\s+than|at\s+most|不超过|至多)\s*(\d{1,4})\s*'+unit,'max')]
     for source in (q.get('context',''),instructions):
-        ranges=re.findall(r'(\d{1,4})\s*[-–—~～至到]\s*(\d{1,4})\s*(?:words?\b|词)',source,re.I)
-        if ranges:low,high=map(int,ranges[-1])
-    low,high=low or 120,high or 150
-    if not 1<=low<=high<=10000:raise ValueError('作文字数区间无效')
-    d['policy'].update(word_min=low,word_max=high)
+        remaining=source;mins=set();maxs=set()
+        for pattern,kind in patterns:
+            for m in re.finditer(pattern,source,re.I):
+                if kind in ('range','min'):mins.add(int(m[1]))
+                if kind=='range':maxs.add(int(m[2]))
+                if kind=='max':maxs.add(int(m[1]))
+            remaining=re.sub(pattern,' ',remaining,flags=re.I)
+        if re.search(r'\d+\s*'+unit,remaining,re.I):raise ValueError('词数要求尚不能可靠解释，请写明区间、至少/至多，或明确不按字数扣分；未调用模型')
+        if len(mins)>1 or len(maxs)>1:raise ValueError('同一处词数要求存在冲突，请统一后评分')
+        if mins or maxs:low=next(iter(mins),None);high=next(iter(maxs),None)
+        waiver=r'不按字数扣分|不扣字数(?:分)?|字数不扣分|do\s+not\s+deduct\s+(?:points?\s+)?for\s+word\s+count'
+        waived=bool(re.search(waiver,source,re.I));rest=re.sub(waiver,' ',source,flags=re.I)
+        required=bool(re.search(r'按字数扣分|deduct\s+(?:points?\s+)?for\s+word\s+count',rest,re.I))
+        if waived and required:raise ValueError('字数免扣与扣分要求冲突，请统一后评分')
+        if waived:enabled=False
+        elif required:enabled=True
+    if (any(n is not None and not 1<=n<=10000 for n in (low,high))
+        or low is not None and high is not None and low>high):raise ValueError('作文字数区间无效或冲突')
+    return low,high,enabled
+
+def configure(d,q,instructions):
+    if any(n<=0 or n%50 for n in d['dimensions'].values()):raise ValueError('本作文分档标准以0.5分计分，请使用25分或可按半分划分的完整维度预算')
+    d['source_metadata'].update(source_version=VERSION,notes='holistic-quality-20261208;prompt='+PROMPT_REVISION,scope='用户提供的高中作文项目试行细则，非已核实官方标准；待教师终审')
+    d['policy'].update(task_prompt=q.get('context',''),special_cases=deepcopy(RULES))
+    low,high,enabled=word_policy(q,instructions)
+    instruction=Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
+    d['policy'].update(word_min=low,word_max=high,word_count_penalty_enabled=enabled,
+        essay_prompt_template=dict(revision=PROMPT_REVISION,text=instruction,sha256=hashlib.sha256(instruction.encode()).hexdigest()))
     for dim,n in d['dimensions'].items():
         starts=[0]+[(n*p+99)//100 for p in ((20,40,60,80) if dim=='organization' else (30,50,70,90))]+[n+1]
         d['score_bands'][dim]=[dict(id='b'+str(5-i),min_score_cents=starts[i],max_score_cents=starts[i+1]-1,description=DESCRIPTIONS[dim][i]) for i in range(5)]
     return d
 
 def prompt(q,d,text):
-    instruction=Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
-    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision='essay-holistic-teacher-v3.1-language-control',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],student_answer=text),ensure_ascii=False)
+    template=d['policy'].get('essay_prompt_template')
+    instruction=template['text'] if template else Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
+    revision=template['revision'] if template else PROMPT_REVISION+'-legacy-unfrozen'
+    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision=revision,template_binding='frozen' if template else 'legacy-unfrozen',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],word_count_penalty_enabled=d['policy'].get('word_count_penalty_enabled',True),student_answer=text),ensure_ascii=False)
 
 def score(value,d,text):
     import practice_direct as direct
@@ -69,10 +97,11 @@ def score(value,d,text):
     if not isinstance(value.get('components'),dict) or set(value['components'])!=set(d['dimensions']):raise ValueError('作文分档结果缺少内容、语言或组织')
     status=value.get('status','normal')
     if status not in ('normal','off_topic','opposite','copied','unreadable','uncertain'):raise ValueError('作文特殊情形无效')
-    scores={};reviews={};pending={};seen={};comments=value.get('comments',[])
+    scores={};reviews={};pending={};seen={};verified=[];task_feedback=[];comments=value.get('comments',[])
     primary=dict(task_omission='content',content_error='content',development='content',format='content',grammar='language',vocabulary='language',variety='language',cohesion='organization',structure='organization')
     task=d['policy']['task_prompt']+'\n'+d['policy']['requirements']
-    for dim,budget in d['dimensions'].items():
+    for dim in sorted(d['dimensions'],key=lambda k:k=='organization'):
+        budget=d['dimensions'][dim]
         item=value['components'][dim]
         if not isinstance(item,dict) or not isinstance(item.get('reason'),str) or not item['reason'].strip():raise ValueError('作文分档缺少理由')
         n=item.get('score')
@@ -102,15 +131,21 @@ def score(value,d,text):
                         identity=('edit',text[:a]+fix+text[b:])
                 else:
                     quote=issue.get('quote','')
-                    if quote:resolve_quote(quote,text,whitespace=True)
-                    identity=(kind,quote,issue['explanation'])
-                if identity in seen and seen[identity]!=dim:raise ValueError('同一依据被重复用于分档')
+                    if quote:a,b,quote=resolve_quote(quote,text,whitespace=True)
+                    fix=issue.get('correction')
+                    if quote and isinstance(fix,str) and fix.strip() and fix.strip()!=quote.strip():identity=('edit',text[:a]+fix+text[b:])
+                    else:identity=(kind,quote,issue['explanation'])
+                if n<budget/100 and identity in seen and seen[identity]!=dim:raise ValueError('同一更正已归属其他主维度，不能重复用于降低本维分数')
                 if n<budget/100:seen[identity]=dim
+                if kind in ('grammar','vocabulary') and issue.get('correction'):
+                    verified.append(dict(quote=quote,explanation=issue['explanation'],suggestion=issue['correction']))
+                elif kind in ('task_omission','content_error','development','format'):
+                    task_feedback.append(dict(kind=kind,task_quote=issue.get('task_quote',''),quote=issue.get('quote',''),explanation=issue['explanation']))
             except (ValueError,TypeError,AttributeError) as exc:pending[dim]=str(exc)
         if issues and all(isinstance(i,dict) and i.get('kind')=='format' for i in issues) and budget/100-n not in (.5,1):pending[dim]='仅格式问题按本细则只能影响内容0.5–1分'
         reviews[dim]=dict(score_cents=None if dim in pending else round(n*100),band_id=item['band_id'],reason=pending.get(dim,item['reason']))
     # Existing direct scorer validates all optional annotations and owns the shared result shape.
-    normalized=dict(scores={k:0 if n is None else n for k,n in scores.items()},reasons={k:reviews.get(k,{}).get('reason','需确认') for k in scores},feedback=value.get('feedback'),priority_action=value.get('priority_action'),comments=comments)
+    normalized=dict(scores={k:0 if n is None else n for k,n in scores.items()},reasons={k:reviews.get(k,{}).get('reason','需确认') for k in scores},feedback=value.get('feedback'),priority_action=value.get('priority_action'),comments=verified+(comments if isinstance(comments,list) else []))
     legacy=deepcopy(d);legacy['source_metadata']['source_version']=direct.NATURAL_SCORE_VERSION
     result=direct.score(normalized,legacy,text,all_comments=True)
     # Same complete edited text proves two different citation spans describe
@@ -120,14 +155,16 @@ def score(value,d,text):
         edited=text[:error['start']]+error['suggestion']+text[error['end']:]
         if edited in edits:duplicates+=1;continue
         edits.add(edited);unique.append(error)
-    result.update(errors=unique,duplicate_annotations=duplicates)
+    result.update(errors=unique,duplicate_annotations=duplicates,task_feedback=task_feedback)
     result.update(prompt_version=VERSION,component_reviews=reviews,radar_indicators={},word_count=word_count(text),word_range=[d['policy']['word_min'],d['policy']['word_max']],total_adjustment_cents=0,total_adjustments=[],rubric_scope=d['source_metadata']['scope'])
+    template=d['policy'].get('essay_prompt_template');enabled=d['policy'].get('word_count_penalty_enabled',True)
+    result.update(prompt_revision=template['revision'] if template else 'legacy-unfrozen',template_binding='frozen' if template else 'legacy-unfrozen',word_count_penalty_enabled=enabled)
     radar=value.get('radar')
     if isinstance(radar,dict) and set(radar)==set(RADAR) and all(type(v) in (int,float) and 0<=v<=100 for v in radar.values()):result['radar_indicators']=radar
     compact=lambda s:' '.join(s.split()).strip()
     if status=='copied' and compact(text)!=compact(d['policy']['task_prompt']):pending['content']='没有可核对的抄袭来源，不能确认全文抄袭'
     if status in ('uncertain','unreadable'):pending['overall']=value.get('feedback') or '模型无法可靠判断'
-    count=result['word_count'];low,high=result['word_range'];result['short_text_additional_downgrade_deferred']=count<80
+    count=result['word_count'];low,high=result['word_range'];result['short_text_additional_downgrade_deferred']=enabled and count<80
     if status in ('off_topic','opposite'):
         # A status tag cannot override contradictory dimension judgments. Reuse
         # content issues; locatable text supports audit, not semantic proof.
@@ -147,7 +184,7 @@ def score(value,d,text):
                 if not issue.get('explanation','').strip():raise ValueError('严重标记缺少解释')
         except (ValueError,TypeError,AttributeError) as exc:
             pending['overall']=f'严重跑题/反任务判断待核：{exc}；不自动清零或封顶，保留可核对分项。'
-    if count<low/2 or (status=='opposite' and not pending):
+    if (enabled and low is not None and count<low/2) or (status=='opposite' and not pending):
         cap=d['dimensions']['content']*20//100;cap=cap//50*50
         result['components']['content']=min(result['components']['content'],cap/100)
         result['component_reviews']['content'].update(score_cents=round(result['components']['content']*100),band_id='b5',reason='按试行规则：严重字数不足或核心含义完全相反，内容归五档。'+result['component_reviews']['content']['reason'])
@@ -157,9 +194,12 @@ def score(value,d,text):
             if dim in result['components']:result['components'][dim]=None;result['component_reviews'][dim]=dict(score_cents=None,band_id=None,reason=pending[dim])
         return result
     base=sum(round(n*100) for n in result['components'].values());net=base
-    penalty=0 if low<=count<=high else 100 if max(0,low-20)<=count<=high+30 else 200
+    within=(low is None or count>=low) and (high is None or count<=high)
+    near=(low is None or count>=max(0,low-20)) and (high is None or count<=high+30)
+    penalty=0 if not enabled or within else 100 if near else 200
     if penalty:
-        amount=min(net,penalty);net-=amount;result['total_adjustments'].append(dict(rule='word_count',delta_cents=-amount,reason=f'{count}词，要求{low}–{high}词，字数调整'))
+        required=f'{low}–{high}词' if low is not None and high is not None else f'至少{low}词' if low is not None else f'至多{high}词'
+        amount=min(net,penalty);net-=amount;result['total_adjustments'].append(dict(rule='word_count',delta_cents=-amount,reason=f'{count}词，要求{required}，字数调整'))
     if status in ('off_topic','copied','opposite'):
         cap=500 if status=='opposite' else 0
         if net>cap:result['total_adjustments'].append(dict(rule='special_cap',delta_cents=cap-net,reason='核心含义相反总分不超过5分' if cap else '完全无关或可证实的全文抄录为0分'));net=min(net,cap)

@@ -67,7 +67,7 @@ class EssayBandTests(unittest.TestCase):
         self.assertEqual(data['student_answer'],TEXT)
         self.assertEqual(data['reference'],q['answer'])
         self.assertEqual(data['teacher_requirements'],'内容要紧扣题目')
-        self.assertEqual(data['prompt_revision'],'essay-holistic-teacher-v3.1-language-control')
+        self.assertEqual(data['prompt_revision'],bands.PROMPT_REVISION)
         self.assertEqual(data['rules'],d['policy']['special_cases'])
         for phrase in ('AI建议评分','不为凑齐评语编造问题','必要的信息关系','score允许为null','尚未配置等级映射'):
             self.assertIn(phrase,p)

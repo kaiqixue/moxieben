@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import math
+import hashlib
 import re
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -73,11 +74,19 @@ def validate(value):
     policy=value['policy']
     if not isinstance(policy,dict) or set(policy)-{
             'requirements','special_cases','criteria','source_text','template','slots','task_prompt',
-            'word_min','word_max','word_penalty_cents','copying_limit','copying_penalty_cents','subcriteria'}:
+            'word_min','word_max','word_penalty_cents','copying_limit','copying_penalty_cents','subcriteria',
+            'word_count_penalty_enabled','essay_prompt_template'}:
         raise ValueError('评分规则字段无效')
     if not isinstance(policy.get('requirements',''),str) or len(policy.get('requirements',''))>10000:
         raise ValueError('评分要求无效')
     if not isinstance(policy.get('task_prompt',''),str) or len(policy.get('task_prompt',''))>4000:raise ValueError('写作题目无效')
+    if 'word_count_penalty_enabled' in policy and (value['question_type']!='essay' or type(policy['word_count_penalty_enabled']) is not bool):raise ValueError('作文字数处罚开关无效')
+    if 'essay_prompt_template' in policy:
+        template=policy['essay_prompt_template']
+        if (value['question_type']!='essay' or not isinstance(template,dict) or set(template)!={'revision','text','sha256'}
+            or not isinstance(template['revision'],str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',template['revision'])
+            or not isinstance(template['text'],str) or not 1<=len(template['text'])<=40000
+            or template['sha256']!=hashlib.sha256(template['text'].encode()).hexdigest()):raise ValueError('作文提示词冻结信息无效')
     for field in ('word_min','word_max','word_penalty_cents','copying_penalty_cents'):
         if policy.get(field) is not None:
             integer(policy[field])

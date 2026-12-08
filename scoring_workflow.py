@@ -411,8 +411,9 @@ def register(app,db,row,stamp):
                 raw=model(prompt,response_metadata=usage,config=config) if model is app.extensions['translation_default_model'] else model(prompt)
             else:
                 question=dict(context['question'],writing_config=context['writing_config'])
-                raw=settings._chat(config,None,writing_grading.prompt_v2(question,context['scoring_standard'],
-                    context['student_answer'],context.get('slot_answers')),8192,timeout=90,response_metadata=usage,scoring=True)
+                prompt=context.get('rendered_prompt') or writing_grading.prompt_v2(question,context['scoring_standard'],
+                    context['student_answer'],context.get('slot_answers'))
+                raw=settings._chat(config,None,prompt,8192,timeout=90,response_metadata=usage,scoring=True)
             if config['api_key'] and config['api_key'] in raw:
                 raw=raw.replace(config['api_key'],'[REDACTED]');error='sensitive_model_response'
         except settings.ModelResponseError:

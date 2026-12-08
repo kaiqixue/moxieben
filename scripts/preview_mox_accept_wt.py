@@ -64,6 +64,16 @@ def main():
         if prompt.startswith('你是高中英语教师，按以下项目试行细则'):
             from test_essay_bands import reply
             stats['writing']+=1;raw=reply()
+            if mode.startswith('stage1_'):
+                text=json.loads(prompt.split('\n数据：',1)[1])['student_answer']
+                quote='We was happy.'
+                if mode in ('stage1_grammar','stage1_duplicate','stage1_bad_optional','stage1_bad_required'):
+                    issue=dict(kind='grammar',quote='invented necessary quote' if mode=='stage1_bad_required' else quote,correction='We were happy.',explanation='硬性错误：受控主谓一致示例；不用于证明模型评分质量。')
+                    raw['components']['language'].update(score=8,band_id='b2',reason='受控档位8分；有可定位语言问题，整体表意清楚。',issues=[issue])
+                    if mode=='stage1_duplicate':raw['components']['organization'].update(score=3,band_id='b2',issues=[dict(issue,kind='cohesion')])
+                    if mode=='stage1_bad_optional':raw['comments']=[dict(quote='invented optional quote',explanation='无效展示批注',suggestion='hidden')]
+                if mode=='stage1_omission':raw['components']['content'].update(score=6,band_id='b3',issues=[dict(kind='task_omission',task_quote='invite Sam next time',explanation='受控遗漏：补充邀请；不编造不存在的学生原句。')])
+                if mode=='stage1_timeout':raise TimeoutError('synthetic failure; never retry automatically')
         elif prompt.startswith('你是高中英语教师，直接批改应用文'):
             stats['writing']+=1;raw=dict(deductions=[],feedback='受控模拟：任务完成',priority_action='无需修改',comments=[])
         elif prompt.startswith('你是高中英语教师。结合整张图片'):
