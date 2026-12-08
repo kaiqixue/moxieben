@@ -47,7 +47,7 @@ class EssayBandTests(unittest.TestCase):
         v=reply();v['components']['language'].update(score=9.5,issues=[dict(kind='vocabulary',quote='book fair',explanation='实际词汇质量评价，不是语法纠错')])
         self.assertEqual(self.score(v)['score'],24.5)
     def test_holistic_calibration_is_frozen_and_prompt_has_no_per_error_penalty(self):
-        self.assertEqual(self.d['source_metadata']['notes'],'holistic-quality-20261208')
+        self.assertIn('holistic-quality-20261208',self.d['source_metadata']['notes'])
         rules=' '.join(self.d['policy']['special_cases'])
         for phrase in ('要点齐全不等于内容满分','影响理解的程度','有分段不等于组织满分','连接词数量'):
             self.assertIn(phrase,rules)
@@ -55,6 +55,20 @@ class EssayBandTests(unittest.TestCase):
         self.assertIn('与相邻档比较',p)
         self.assertNotIn('"deductions"',p)
         self.assertNotIn('每错',p)
+    def test_neutral_prompt_has_no_prefilled_marks_bands_or_radar(self):
+        import re
+        q=question();q['answer']='A different reference activity, not a required template.'
+        d=direct.definition(q,'内容要紧扣题目')
+        p=direct.prompt(q,d,TEXT)
+        self.assertFalse(re.search(r'"score"\s*:\s*\d',p))
+        self.assertFalse(re.search(r'"band_id"\s*:\s*"b[1-5]"',p))
+        self.assertFalse(re.search(r'"(?:relevance|development|vocabulary|grammar|variety|coherence|structure)"\s*:\s*90',p))
+        data=json.loads(p.split('\n数据：',1)[1])
+        self.assertEqual(data['student_answer'],TEXT)
+        self.assertEqual(data['reference'],q['answer'])
+        self.assertEqual(data['teacher_requirements'],'内容要紧扣题目')
+        self.assertEqual(data['prompt_revision'],'essay-holistic-neutral-v1')
+        self.assertEqual(data['rules'],d['policy']['special_cases'])
     def test_duplicate_optional_edits_count_once_without_changing_band_score(self):
         v=reply();v['components']['language'].update(band_id='b2',score=7,reason='多处小错但全文可读，有句式变化')
         v['comments']=[
