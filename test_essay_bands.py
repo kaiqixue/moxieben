@@ -46,6 +46,37 @@ class EssayBandTests(unittest.TestCase):
     def test_vocabulary_quality_note_does_not_require_a_grammar_correction(self):
         v=reply();v['components']['language'].update(score=9.5,issues=[dict(kind='vocabulary',quote='book fair',explanation='实际词汇质量评价，不是语法纠错')])
         self.assertEqual(self.score(v)['score'],24.5)
+    def test_holistic_calibration_is_frozen_and_prompt_has_no_per_error_penalty(self):
+        self.assertEqual(self.d['source_metadata']['notes'],'holistic-quality-20261208')
+        rules=' '.join(self.d['policy']['special_cases'])
+        for phrase in ('要点齐全不等于内容满分','影响理解的程度','有分段不等于组织满分','连接词数量'):
+            self.assertIn(phrase,rules)
+        p=direct.prompt(question(),self.d,TEXT)
+        self.assertIn('与相邻档比较',p)
+        self.assertNotIn('"deductions"',p)
+        self.assertNotIn('每错',p)
+    def test_duplicate_optional_edits_count_once_without_changing_band_score(self):
+        v=reply();v['components']['language'].update(band_id='b2',score=7,reason='多处小错但全文可读，有句式变化')
+        v['comments']=[
+            dict(quote='We was happy',explanation='主谓一致',suggestion='We were happy'),
+            dict(quote='We was happy at the book fair.',explanation='同一处主谓一致，引用范围不同',suggestion='We were happy at the book fair.'),
+            dict(quote='book fair',explanation='另一处独立用词建议',suggestion='reading event'),
+            dict(quote='invented',explanation='坏可选批注',suggestion='hidden')]
+        r=self.score(v)
+        self.assertEqual(r['score'],22)
+        self.assertEqual(len(r['errors']),2)
+        self.assertEqual(r['duplicate_annotations'],1)
+        self.assertEqual(r['discarded_annotations'],1)
+    def test_approved_half_point_calibration_does_not_become_a_fixed_score(self):
+        # Controlled judgments: verify transport/arithmetic, not model quality.
+        for content,language,organization in [(7.5,7,3),(9.5,9,4.5),(7.5,5.5,3),(6,9,4)]:
+            with self.subTest(scores=(content,language,organization)):
+                v=reply()
+                for dim,n in [('content',content),('language',language),('organization',organization)]:
+                    band=next(b for b in self.d['score_bands'][dim] if b['min_score_cents']<=n*100<=b['max_score_cents'])
+                    v['components'][dim].update(score=n,band_id=band['id'])
+                r=self.score(v);self.assertEqual(r['score'],content+language+organization)
+                contract.result_for_storage('essay',r,25)
     def test_format_and_optional_fragment_never_count_as_organization_or_required(self):
         v=reply();v['components']['content'].update(score=9.5,issues=[dict(kind='format',explanation='缺称呼')])
         self.assertEqual(self.score(v)['components'],dict(content=9.5,language=10,organization=5))
