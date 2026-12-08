@@ -138,6 +138,10 @@ def score(value,d,text):
         # A status tag cannot override contradictory dimension judgments. Reuse
         # content issues; locatable text supports audit, not semantic proof.
         try:
+            # ponytail: explicit choice phrases only; unrecognized formulations
+            # still require model/teacher semantic review, not a stance parser.
+            if re.search(r'\b(?:for\s+or\s+against|agree\s+or\s+disagree|support\s+or\s+oppose)\b',task,re.I):
+                raise ValueError('题目明确允许双向立场；当前不能可靠授权严重封顶，须由教师确认，不能把反方直接当反任务')
             content=value['components']['content']
             if 'content' in pending or content['band_id']!='b5' or scores['content'] is None or scores['content']>d['dimensions']['content']*.2/100:
                 raise ValueError('严重标记与内容档位或分项依据矛盾')

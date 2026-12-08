@@ -86,6 +86,35 @@ class EssayBandTests(unittest.TestCase):
             v['components']['content']['issues']=[dict(kind='content_error',task_quote=QUESTION,quote='invented student sentence',explanation='合成伪引文')]
             self.assertIsNone(self.score(v)['score'])
             v['components']['content']['issues']=[]
+    def test_open_stance_cannot_authorize_severe_cap_from_real_quotes(self):
+        q=question();q['context']='Write 120-150 words arguing for or against a school phone ban. Give two reasons and propose a compromise.'
+        text=('I oppose a complete phone ban at school. Phones help students contact their families when plans change, '
+              'and they also provide learning tools. For example, we can check unfamiliar words or photograph '
+              'instructions after asking a teacher. These benefits do not mean that we should use phones throughout '
+              'every lesson. Notifications can distract students, and recording classmates without permission is unfair. '
+              'A sensible compromise would be to keep phones in our bags during teaching, while allowing their use '
+              'for approved activities and urgent calls. Teachers could explain the rules clearly and discuss repeated '
+              'problems with families. This approach would protect concentration without removing helpful technology. '
+              'Students would learn to make responsible choices instead of simply obeying a total ban each school day.')
+        from writing_grading import word_count
+        self.assertEqual(word_count(text),122)
+        d=direct.definition(q,'');v=reply()
+        self.assertEqual(direct.score(v,d,text)['score'],25)
+        v['components']['content'].update(band_id='b5',score=1,reason='应支持禁令但作答反对',issues=[dict(kind='content_error',task_quote='arguing for or against a school phone ban',quote='I oppose a complete phone ban at school.',explanation='应支持禁令但作答反对')])
+        for status in ('off_topic','opposite'):
+            v['status']=status;r=direct.score(v,d,text)
+            self.assertIsNone(r['score']);self.assertFalse(r['can_adopt'])
+            self.assertEqual(r['components'],dict(content=1,language=10,organization=5))
+            self.assertEqual(r['total_adjustments'],[])
+            self.assertIn('双向立场',r['pending_dimensions']['overall'])
+            contract.result_for_storage('essay',r,25)
+        # Even a genuinely unrelated answer to this open task needs confirmation
+        # for the exceptional cap; this narrow guard does not infer meaning.
+        v['status']='off_topic'
+        v['components']['content']['issues'][0].update(quote='This article explains how mountains form.',explanation='合成：文章只描述地质，不涉及手机禁令')
+        unrelated='This article explains how mountains form. '+('Pressure moves rocks deep below the surface. '*18)
+        r=direct.score(v,d,unrelated)
+        self.assertIsNone(r['score']);self.assertIn('双向立场',r['pending_dimensions']['overall'])
     def test_supported_severe_status_and_short_text_keep_existing_rules(self):
         for status,limit in [('off_topic',0),('opposite',5)]:
             q=question();q['context']='Write an email inviting Sam to a reading activity.'
