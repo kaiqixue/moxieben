@@ -34,3 +34,13 @@
 ## 运行边界
 
 测试后仅更新55060的essay_bands.py及essay_prompt_teacher_v3.md，保留原账号、设置、历史和调用计数。新建作文冻结新版语言说明；旧题仍绑定旧细则，“同题批改另一份答案”会复用旧标准，不能作为新标准测试入口。不自动重评历史题，不调用收费模型或OCR，不动5000/5045，不推送。
+
+## 实际交付结果
+
+源码提交 `c794c89b69ff85d49097de44a28115df86524a02`。74项回归通过（47.188秒），从该提交干净导出后24项作文测试通过（9.204秒）；额外比较源码确认content、organization档位描述逐字未改。
+
+55060已装入上述两个文件。实际回退目录：`C:/Users/cqhep/mox-rule-audit-20261205/percent-unit-live-30d65fb/before-language-control-20261208-225826/`，含原模块、提示词、SOURCE/purpose、启动配置、计数和数据库备份。回退模块与提示词时同步SOURCE/purpose即可，不需要回滚数据库。
+
+更新后HTTP200、运行源码指纹校验通过；在实际源码中生成新题标准确认二、三档的新说明及修订号已生效。users/settings/practice_sessions/scoring_attempts/scoring_receipts/review_events/grading_jobs行值摘要更新前后完全相同，调用计数相同，本轮新模型调用0次。详情：运行目录 `language-control-update.json`。
+
+尚未进行新的真实模型评分。三份合成对照及受控分数只能证明输入、规则、计算和存储符合约定，不证明真实模型已稳定区分语言水平；下一步真实质量验收应使用新建题并保留原回执，不把期望分发送给模型。
