@@ -280,7 +280,8 @@ const Practice=(()=>{
     const field=$('#practice-answer')?.closest('label');
     if(field) field.hidden=!host.hidden&&!host.dataset.editing;
     if(host.hidden) return;
-    const expanded=host.dataset.expanded==='true',paperHeight=host.querySelector('.practice-paper-text')?.style.height||'';
+    const oldPaper=host.querySelector('.practice-paper-text'),paperScroll=oldPaper?.scrollTop||0;
+    const expanded=host.dataset.expanded==='true',paperHeight=oldPaper?.style.height||'';
     host.classList.toggle('paper-expanded',expanded);
     const chars=Array.from(current.transcript), ordered=rows.map((r,i)=>({...r,i})).sort((a,b)=>a.start-b.start);
     let end=0,body='';
@@ -291,11 +292,36 @@ const Practice=(()=>{
     }
     host.innerHTML='<button type="button" class="btn small" data-paper-edit>编辑作答</button> <button type="button" class="btn small" data-paper-view>'+ (preview?'查看原文批注':'查看修改预览')+'</button> <button type="button" class="btn small" data-paper-expand aria-expanded="'+expanded+'">'+(expanded?'收起全文':'展开全文')+'</button><div class="practice-paper-text">'+body+escapeHTML(chars.slice(end).join(''))+'</div>';
     if(paperHeight)host.querySelector('.practice-paper-text').style.height=paperHeight;
+    host.querySelector('.practice-paper-text').scrollTop=paperScroll;
     for(const b of $$('[data-apply]')){
       const i=Number(b.dataset.apply),r=rows[i];
       b.textContent=applied.has(i)?'已采纳 · 撤销':'采纳修改';
       b.disabled=!applied.has(i)&&[...applied].some(j=>rows[j].start<r.end&&r.start<rows[j].end);
     }
+    if(correctionView.active!=null)focusCorrection(correctionView.active);
+  }
+  function scrollOriginalInPaper(ink){
+    const paper=ink?.closest('.practice-paper-text');
+    if(!paper||getComputedStyle(paper).overflowY==='visible'||paper.scrollHeight<=paper.clientHeight)return;
+    const rect=ink.getBoundingClientRect(),view=paper.getBoundingClientRect();
+    if(rect.top>=view.top&&rect.bottom<=view.bottom)return;
+    paper.scrollTo({top:Math.max(0,paper.scrollTop+rect.top-view.top-paper.clientHeight/2+rect.height/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  }
+  function focusCorrection(index){
+    const list=$('#practice-result .practice-corrections');if(!list)return;
+    let dock=$('#practice-result .practice-focused-correction');
+    const previous=dock?.querySelector('[data-correction]');
+    if(previous){const next=[...list.querySelectorAll('[data-correction]')].find(el=>Number(el.dataset.correction)>Number(previous.dataset.correction));list.insertBefore(previous,next||null);}
+    const active=index==null?null:Number(index);
+    if(active!=null&&(!Number.isInteger(active)||!correctionView.rows[active]))return;
+    correctionView.active=active;
+    if(active==null)dock?.remove();
+    else{
+      if(!dock){dock=document.createElement('section');dock.className='practice-focused-correction';dock.setAttribute('role','region');dock.setAttribute('aria-label','当前修改');dock.innerHTML='<div class="practice-focus-heading"><strong aria-live="polite"></strong><button type="button" class="btn small" data-close-correction aria-label="关闭当前修改">关闭</button></div>';const anchor=$('#practice-result .practice-summary')||list;anchor.before(dock);}
+      dock.querySelector('strong').textContent='当前修改 · 第 '+(active+1)+' / '+correctionView.rows.length+' 处';
+      dock.append($(`[data-correction="${active}"]`));dock.scrollTop=0;
+    }
+    for(const el of $$('[data-ink],[data-correction]')){const chosen=active!=null&&(el.dataset.ink??el.dataset.correction)===String(active);el.classList.toggle('is-selected',chosen);if(el.hasAttribute('data-ink')){if(chosen)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current');}}
   }
   function highlightCorrection(i){
     for(const el of $$('[data-ink],[data-correction]'))el.classList.toggle('linked',i!=null&&(el.dataset.ink??el.dataset.correction)===i);
@@ -308,8 +334,9 @@ const Practice=(()=>{
     });
   }
   document.addEventListener('click',e=>{
-    const b=e.target.closest?.('[data-paper-edit],[data-paper-view],[data-paper-expand],[data-apply],[data-ink],[data-locate]');
+    const b=e.target.closest?.('[data-paper-edit],[data-paper-view],[data-paper-expand],[data-close-correction],[data-apply],[data-ink],[data-locate]');
     if(!b||!correctionView) return;
+    if(b.hasAttribute('data-close-correction')){const active=correctionView.active;focusCorrection(null);($(`[data-ink="${active}"]`)||$('[data-paper-view]'))?.focus({preventScroll:true});return;}
     if(b.hasAttribute('data-paper-expand')){const host=$('#practice-annotated-paper');host.dataset.expanded=String(host.dataset.expanded!=='true');correctionPaper();$('[data-paper-expand]').focus({preventScroll:true});return;}
     if(b.hasAttribute('data-paper-edit')){const field=$('#practice-answer');$('#practice-annotated-paper').dataset.editing='true';field.closest('label').hidden=false;field.focus();return;}
     if(b.hasAttribute('data-paper-view')){
@@ -322,9 +349,8 @@ const Practice=(()=>{
     }
     const i=b.dataset.ink??b.dataset.locate;
     if(b.hasAttribute('data-locate')&&correctionView.preview){correctionView.preview=false;correctionPaper();}
-    const target=b.hasAttribute('data-ink')?$(`[data-correction="${i}"] [data-locate]`):$(`[data-ink="${i}"]`);
-    target?.focus({preventScroll:true});
-    target?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    focusCorrection(i);
+    if(b.hasAttribute('data-locate')){const ink=$(`[data-ink="${i}"]`);ink?.focus({preventScroll:true});scrollOriginalInPaper(ink);}
     highlightCorrection(i);
   });
   function scoreBars(projection){

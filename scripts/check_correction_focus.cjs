@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('static/practice.js','utf8');
+const start=source.indexOf('  function scrollOriginalInPaper('),end=source.indexOf('  function focusCorrection(',start);
+assert.ok(start>=0&&end>start,'internal-only locator must replace page scrolling');
+let calls=[];const paper={clientHeight:200,scrollHeight:1000,scrollTop:70,getBoundingClientRect:()=>({top:300,bottom:500}),scrollTo:o=>calls.push(o)};
+const ink={closest:()=>paper,getBoundingClientRect:()=>({top:600,bottom:620,height:20})};
+const ctx={getComputedStyle:()=>({overflowY:'auto'}),matchMedia:()=>({matches:true})};vm.createContext(ctx);vm.runInContext(source.slice(start,end),ctx);
+ctx.scrollOriginalInPaper(ink);assert.equal(calls.length,1);assert.equal(calls[0].top,280);assert.equal(calls[0].behavior,'instant');
+calls=[];ctx.getComputedStyle=()=>({overflowY:'visible'});ctx.scrollOriginalInPaper(ink);assert.equal(calls.length,0);
+ctx.getComputedStyle=()=>({overflowY:'auto'});ink.getBoundingClientRect=()=>({top:330,bottom:350,height:20});ctx.scrollOriginalInPaper(ink);assert.equal(calls.length,0);
+ctx.scrollOriginalInPaper(null);assert.equal(calls.length,0);
+console.log('6 internal-location checks passed');
