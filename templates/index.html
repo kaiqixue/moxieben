@@ -24,7 +24,7 @@
   <script src="{{ url_for('static', filename='classes.js') }}" defer></script>
   <script src="{{ url_for('static', filename='task-create.js') }}" defer></script>
   <script src="{{ url_for('static', filename='practice-batch.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='practice.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='practice.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
   <script src="{{ url_for('static', filename='practice-image.js') }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
@@ -60,6 +60,9 @@
         {% endif %}
       </div>
     </header>
+    {% if practice_enabled and config.get('PRACTICE_RELEASE') %}
+    <p class="page-footer" role="status">当前版本 {{ config['PRACTICE_RELEASE'] }} · {{ '模拟流程演练' if practice_mock else config.get('PRACTICE_MODE_LABEL', '评分服务') }} · AI建议不写入正式成绩</p>
+    {% endif %}
     <main id="main" tabindex="-1"><div class="loading" role="status" aria-live="polite"><p>正在打开工作台…</p><div class="skeleton" aria-hidden="true"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span></div></div></main>
     <footer class="page-footer">默写本 · 每一份认真，都值得被看见</footer>
   </div>

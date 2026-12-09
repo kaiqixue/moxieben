@@ -6,7 +6,7 @@ from pathlib import Path
 from scoring_quotes import resolve_quote
 
 VERSION='practice-essay-bands-v2'
-PROMPT_REVISION='essay-stage1-20261209-v1'
+PROMPT_REVISION='essay-unified-20261209-v2'
 RADAR=dict(relevance='切题度',development='内容充实度',vocabulary='词汇丰富度',grammar='语法准确性',variety='句式多样性',coherence='逻辑连贯性',structure='结构清晰度')
 DESCRIPTIONS={
  'content':[

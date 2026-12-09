@@ -366,13 +366,17 @@ def _semantic_scores(value,d):
     if unresolved:v.update(status='uncertain',reason=('模型未区分部分扣分来自意义偏差、语法还是润色。' if any(u['reason_code']=='semantic_basis_missing' for u in unresolved) else '模型无法确定部分语义点的实际意思。')+'暂不生成总分；已保留语法和表达的模型分项，原判断已保存，不会自动重试。')
     return v,dict(semantic_points=items,semantic_adjustments=adjustments,semantic_budget_normalized=normalized,unresolved_semantic_points=unresolved,partial_valid_dimensions=['grammar','expression'] if unresolved else [])
 
-def _direct_json(raw):
-    """Only discard a separately closed optional-comments tail; never repair score fields."""
+def _direct_json(raw,*,essay_bands=False):
+    """Discard only a separately closed optional tail; never repair score fields."""
     from translation_grading import parse_json
     try:return parse_json(raw),{}
     except ValueError as error:
         if not isinstance(raw,str) or not isinstance(error.__cause__,json.JSONDecodeError) or error.__cause__.msg!='Extra data':raise
         text=raw.lstrip();_,end=json.JSONDecoder().raw_decode(text);body=parse_json(text[:end]);tail=text[end:].strip()
+        if essay_bands and isinstance(body,dict) and 'radar' not in body and re.match(r'^,\s*"radar"\s*:',tail):
+            suffix=parse_json('{'+tail[1:])
+            if set(suffix)!={'radar'}:raise error
+            return body,dict(discarded_optional_json_tail='radar')
         if not isinstance(body,dict) or 'comments' in body or not re.match(r'^,\s*"comments"\s*:',tail):raise error
         suffix=parse_json('{'+tail[1:])
         if set(suffix)!={'comments'} or not isinstance(suffix['comments'],list):raise error
@@ -441,8 +445,10 @@ def _score_translation_errors_v4(value,d,text):
 def score(raw,d,text,*,all_comments=False):
     from scoring_quotes import resolve_quote
     if not text.strip():raise ValueError('缺少作答')
-    v,parse_meta=_direct_json(raw);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
-    if d['source_metadata'].get('source_version')==ESSAY_BANDS_VERSION:return __import__('essay_bands').score(v,d,text)
+    is_bands=d['source_metadata'].get('source_version')==ESSAY_BANDS_VERSION
+    v,parse_meta=_direct_json(raw,essay_bands=is_bands);maximum=d['dimensions'];kind=d['question_type'];content_meta={}
+    if is_bands:
+        result=__import__('essay_bands').score(v,d,text);result.update(parse_meta);return result
     if d['source_metadata'].get('source_version')==ESSAY_TEXT_VERSION and v.get('status')!='uncertain':v,content_meta=__import__('essay_text').normalize(v,d,text)
     if d['source_metadata'].get('source_version')==TRANSLATION_ERRORS_VERSION:
         return _score_translation_errors_v4(v,d,text)
