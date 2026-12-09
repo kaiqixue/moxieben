@@ -280,6 +280,8 @@ const Practice=(()=>{
     const field=$('#practice-answer')?.closest('label');
     if(field) field.hidden=!host.hidden&&!host.dataset.editing;
     if(host.hidden) return;
+    const expanded=host.dataset.expanded==='true',paperHeight=host.querySelector('.practice-paper-text')?.style.height||'';
+    host.classList.toggle('paper-expanded',expanded);
     const chars=Array.from(current.transcript), ordered=rows.map((r,i)=>({...r,i})).sort((a,b)=>a.start-b.start);
     let end=0,body='';
     for(const r of ordered){
@@ -287,7 +289,8 @@ const Practice=(()=>{
       body+=escapeHTML(chars.slice(end,r.start).join(''))+'<button type="button" class="practice-ink'+(preview?' applied':'')+'" data-ink="'+r.i+'">'+escapeHTML(preview?r.fix:r.quote)+'</button>';
       end=r.end;
     }
-    host.innerHTML='<button type="button" class="btn small" data-paper-edit>编辑作答</button> <button type="button" class="btn small" data-paper-view>'+ (preview?'查看原文批注':'查看修改预览')+'</button><div class="practice-paper-text">'+body+escapeHTML(chars.slice(end).join(''))+'</div>';
+    host.innerHTML='<button type="button" class="btn small" data-paper-edit>编辑作答</button> <button type="button" class="btn small" data-paper-view>'+ (preview?'查看原文批注':'查看修改预览')+'</button> <button type="button" class="btn small" data-paper-expand aria-expanded="'+expanded+'">'+(expanded?'收起全文':'展开全文')+'</button><div class="practice-paper-text">'+body+escapeHTML(chars.slice(end).join(''))+'</div>';
+    if(paperHeight)host.querySelector('.practice-paper-text').style.height=paperHeight;
     for(const b of $$('[data-apply]')){
       const i=Number(b.dataset.apply),r=rows[i];
       b.textContent=applied.has(i)?'已采纳 · 撤销':'采纳修改';
@@ -305,8 +308,9 @@ const Practice=(()=>{
     });
   }
   document.addEventListener('click',e=>{
-    const b=e.target.closest?.('[data-paper-edit],[data-paper-view],[data-apply],[data-ink],[data-locate]');
+    const b=e.target.closest?.('[data-paper-edit],[data-paper-view],[data-paper-expand],[data-apply],[data-ink],[data-locate]');
     if(!b||!correctionView) return;
+    if(b.hasAttribute('data-paper-expand')){const host=$('#practice-annotated-paper');host.dataset.expanded=String(host.dataset.expanded!=='true');correctionPaper();$('[data-paper-expand]').focus({preventScroll:true});return;}
     if(b.hasAttribute('data-paper-edit')){const field=$('#practice-answer');$('#practice-annotated-paper').dataset.editing='true';field.closest('label').hidden=false;field.focus();return;}
     if(b.hasAttribute('data-paper-view')){
       correctionView.preview=!correctionView.preview;correctionPaper();$('[data-paper-view]').focus();return;

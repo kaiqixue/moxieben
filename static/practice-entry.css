@@ -105,7 +105,7 @@
 .workbench-page .practice-correction.linked { box-shadow: 0 0 0 1px #8875e8; background: #faf9ff; }
 .workbench-page .practice-correction ins { background: #ecfdf5; color: #047857; }
 .workbench-page .practice-correction del { background: #fff1f2; color: #e11d48; }
-.workbench-page .practice-paper-text { border: 0; padding: 12px; max-height: 26vh; overflow-y: auto; }
+.workbench-page .practice-paper-text { border: 0; padding: 12px; height: 26vh; min-height: 140px; max-height: none; overflow-y: auto; resize: vertical; }
 .entry-scan { pointer-events: none; display: none; position: absolute; z-index: 2; left: 0; right: 0; height: 56px; background: linear-gradient(transparent,#5643cc22); border-bottom: 2px solid #5643cc88; }
 .entry-scanning .entry-scan { display: block; animation: entry-sweep 1.2s ease-in-out both; }
 @keyframes entry-sweep { from { top: -60px; opacity: 0; } 20% { opacity: 1; } to { top: 100%; opacity: 0; } }
@@ -142,3 +142,5 @@
 .workbench-page .batch-parse-row .primary{width:100%;min-height:44px;background:#5643cc;border-color:#5643cc;border-radius:12px}
 .workbench-page .batch-options{display:flex;gap:10px;flex-wrap:wrap}
 @media(max-width:999px){.workbench-page .batch-workspace{grid-template-columns:minmax(0,1fr)}}
+
+.workbench-page .paper-expanded .practice-paper-text { height:auto !important; overflow:visible; resize:none; }

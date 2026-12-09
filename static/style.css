@@ -765,3 +765,22 @@ main{padding:0}
   .workbench-overview .btn,.workbench-recent-row .btn{min-height:44px}
   .workbench-recent-row{padding-inline:10px}
 }
+
+/* Compact navigation remains usable instead of disappearing. */
+.sidebar .nav-icon{width:20px;height:20px;flex-shrink:0;pointer-events:none}
+.sidebar .nav-item .nav-label{font-size:inherit;line-height:inherit}
+@media screen and (min-width:681px){
+ body.sidebar-collapsed{--sidebar-width:72px}
+ .sidebar-collapsed .sidebar{display:flex;width:72px;padding:24px 10px;overflow:visible}
+ .sidebar-collapsed .app-shell{margin-left:72px}
+ .sidebar-collapsed .sidebar-toggle{left:50px}
+ .sidebar-collapsed .topbar{padding-left:32px}
+ .sidebar-collapsed .brand{justify-content:center}
+ .sidebar-collapsed .brand-icon{flex-shrink:0}
+ .sidebar-collapsed .brand>span:not(.brand-icon),.sidebar-collapsed .workspace-label,.sidebar-collapsed .sidebar-note,.sidebar-collapsed .sidebar-footer{display:none}
+ .sidebar-collapsed .sidebar nav{margin-top:36px}
+ .sidebar-collapsed .sidebar nav>.nav-item,.sidebar-collapsed .nav-more>summary{justify-content:center;padding:12px;min-height:44px;gap:0}
+ .sidebar-collapsed .sidebar nav>.nav-item .nav-label,.sidebar-collapsed .nav-more>summary .nav-label,.sidebar-collapsed .nav-more>summary::after{display:none}
+ .sidebar-collapsed .nav-menu{position:absolute;left:calc(100% + 16px);top:0;min-width:190px;padding:8px;background:var(--surface-panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);z-index:8}
+ .sidebar-collapsed .nav-menu .nav-label{display:inline}
+}

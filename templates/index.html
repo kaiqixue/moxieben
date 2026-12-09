@@ -33,17 +33,17 @@
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <aside class="sidebar">
-    <a class="brand" href="/" data-nav><span class="brand-icon" aria-hidden="true">M<span>✓</span></span><span>默写本<small>ENGLISH DICTATION</small></span></a>
+    <a class="brand" href="/" data-nav aria-label="默写本工作台" title="工作台"><span class="brand-icon" aria-hidden="true">M<span>✓</span></span><span>默写本<small>ENGLISH DICTATION</small></span></a>
     <div class="workspace-label">教师工作台</div>
     <nav aria-label="主要导航">
-      <a class="nav-item active" href="/" data-nav>工作台</a>
-      <a class="nav-item" href="/assignments" data-nav>作业管理</a>
-      <a class="nav-item" href="/practice" data-nav>单独批改</a>
-      <a class="nav-item" href="/classes" data-nav>班级与学生</a>
-      <details class="nav-more"><summary class="nav-item">更多</summary><div class="nav-menu">
-        <a class="nav-item" href="/ai-settings" data-nav>AI 服务设置</a>
-        {% if settings_available %}<a class="nav-item" href="/settings" data-nav>OCR 服务设置</a>{% endif %}
-        <button class="nav-item" id="guide-button">操作指南</button>
+      <a class="nav-item active" href="/" data-nav aria-label="工作台" title="工作台"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7M5 9v12h14V9M9 21v-7h6v7"/></svg><span class="nav-label">工作台</span></a>
+      <a class="nav-item" href="/assignments" data-nav aria-label="作业管理" title="作业管理"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v4H7zM5 5H3v16h18V5h-2M7 12h10M7 16h7"/></svg><span class="nav-label">作业管理</span></a>
+      <a class="nav-item" href="/practice" data-nav aria-label="单独批改" title="单独批改"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 5 5M4 20l4-1L21 6l-5-5L3 14zM3 22h18"/></svg><span class="nav-label">单独批改</span></a>
+      <a class="nav-item" href="/classes" data-nav aria-label="班级与学生" title="班级与学生"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="nav-label">班级与学生</span></a>
+      <details class="nav-more"><summary class="nav-item" aria-label="更多" title="更多"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h.01M12 12h.01M20 12h.01"/></svg><span class="nav-label">更多</span></summary><div class="nav-menu">
+        <a class="nav-item" href="/ai-settings" data-nav aria-label="AI 服务设置" title="AI 服务设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.5L21 9.4l-4.5 4.4 1 6.2-5.5-2.9L6.5 20l1-6.2L3 9.4l6.3-.9z"/></svg><span class="nav-label">AI 服务设置</span></a>
+        {% if settings_available %}<a class="nav-item" href="/settings" data-nav aria-label="OCR 服务设置" title="OCR 服务设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10"/></svg><span class="nav-label">OCR 服务设置</span></a>{% endif %}
+        <button class="nav-item" id="guide-button" aria-label="操作指南" title="操作指南"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0"/></svg><span class="nav-label">操作指南</span></button>
       </div></details>
     </nav>
     <div class="sidebar-note"><span class="privacy-dot"></span> {{ '个人工作空间' if tenant_mode else '本地工作空间' }}<p>{{ ('班级和成绩仅当前账号可见；云端识别使用你配置的服务。' if settings_available else '班级和成绩仅当前账号可见；云端识别会发送照片到平台配置的服务。') if tenant_mode else '记录保存在本机；云端模式会发送照片到配置服务。' }}<br>自动出成绩，老师可核对改判。</p></div>
