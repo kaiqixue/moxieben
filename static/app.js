@@ -226,6 +226,7 @@ async function route() {
   attentionQueue = null;attentionContext=null;attentionLoadError='';photoRotations.clear();
   const version = ++state.routeVersion;
   const path = location.pathname;
+  if(path!=='/practice')document.body.classList.remove('workbench-page');
   const navMore=$('.nav-more');if(navMore)navMore.open=['/settings','/ai-settings'].includes(path) && !matchMedia('(max-width: 680px)').matches;
   lastPath = path+location.search;
   $('#main').innerHTML = loadingHTML('正在加载…');

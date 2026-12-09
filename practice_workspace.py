@@ -97,6 +97,20 @@ def register(app,db,row,stamp,uploads,decode_photo):
         if request.method!='GET' and not teacher_auth.is_internal_request():
             abort(409,description='请从试批工作台操作；试批不可确认正式教师成绩')
 
+    @app.post('/api/practice/import-document')
+    def practice_import_document():
+        from word_import import WORD_LIMIT, word_paragraphs
+        incoming = request.files.get('file')
+        if not incoming or not incoming.filename.lower().endswith('.docx'):
+            abort(400, description='请选择可编辑的 DOCX 文件')
+        try:
+            text = '\n'.join(word_paragraphs(incoming.read(WORD_LIMIT + 1)))
+            if not text.strip():
+                raise ValueError('文档没有可提取的文字，请使用图片识别或粘贴文字')
+        except ValueError as error:
+            abort(400, description=str(error))
+        return jsonify(text=text)
+
     @app.get('/api/practice')
     def practice_list():
         with db() as conn:

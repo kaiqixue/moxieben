@@ -13,6 +13,13 @@ const PracticeBatch=(()=>{
     doc=await api('/api/practice/batches/'+doc.id,{method:'PUT',body:{...body(),parse}});dirty=false;runKey=uid();if(parse){selected=doc.rows.find(r=>!r.ready)?.row_id||doc.rows[0]?.row_id;editing=false;}paint();message(parse?'已整理；正常对应的题目无需逐题操作。':'草稿已保存，未调用评分模型。');await history();}
   async function render(){clearTimeout(timer);version=state.routeVersion;dirty=false;editing=false;filter='all';imageMode=false;createKey=uid();runKey=uid();imageKey=uid();
     const id=Number(new URLSearchParams(location.search).get('batch'));doc=id?await api('/api/practice/batches/'+id):fresh();if(!live())return;
+    const params=new URLSearchParams(location.search);
+    if(!doc.id&&params.get('combined')==='1'){
+      doc.source_mode='combined';const draft=PracticeEntry.combinedDraft();if(draft){doc.materials.combined=draft.text;if(draft.imageId){doc.image_ids=[draft.imageId];doc.images_verified=false;}}
+      const kind=params.get('kind');
+      doc.kind=kind==='application'?'essay':labels[kind]?kind:'mixed';
+      doc.points=['essay','application'].includes(kind)?25:kind==='summary'?10:kind==='summary_cloze'?2:5;
+    }
     mode=doc.source_mode||'questions';selected=doc.rows[0]?.row_id;paint();await history();schedule();}
   function paint(){if(!live())return;const working=doc.job&&['queued','running','interrupted'].includes(doc.job.state),ready=doc.rows.filter(r=>r.ready).length;
     $q('#breadcrumb').textContent='工作台 / 单独批改';
@@ -35,7 +42,7 @@ const PracticeBatch=(()=>{
       <details class="batch-rule-note"><summary>查看／调整评分细则与服务设置</summary><p>翻译沿用已有引擎及版本化课堂快捷规则；写作沿用各自维度。单题详细页可核对和调整标准。AI 建议不写入教师最终成绩。</p><p class="tiny">翻译按本题独立考点及部分分计分，不是官方考试量规。新题首次准备细则再评分，共两次请求；后续复用有效细则。</p><a href="/ai-settings" data-nav>AI 服务设置</a> · <a href="/settings" data-nav>OCR 服务设置</a></details>
       <section id="batch-results"></section><details id="batch-history" class="card"><summary>历史记录</summary><div id="batch-history-list" class="card-content"></div></details>
       <div class="batch-footer"><div><strong>已就绪 ${ready} 题</strong> · <span>待核对 ${doc.rows.length-ready} 题</span><small>待核对题目不会自动评分；AI 仅提供建议。</small></div><div class="button-row"><button class="btn" data-batch="save" ${working?'disabled':''}>保存草稿</button><button class="btn primary" data-batch="grade" ${working||!ready?'disabled':''}>${working?'正在后台批改…':'开始批改已确认 '+ready+' 题'}</button></div></div>`;
-    pair();results();if(working)$$q('#batch-material,#batch-reference,#batch-prompt,#batch-kind,#batch-points,#batch-image-verified').forEach(el=>el.disabled=true);
+    PracticeEntry.batch(doc.rows.length>0);pair();results();if(working)$$q('#batch-material,#batch-reference,#batch-prompt,#batch-kind,#batch-points,#batch-image-verified').forEach(el=>el.disabled=true);
   }
   function pair(){const rows=doc.rows.filter(r=>filter!=='pending'||!r.ready);if(!rows.some(r=>r.row_id===selected))selected=rows[0]?.row_id;
     const host=$q('#batch-pair-content'),r=rows.find(r=>r.row_id===selected);
@@ -55,6 +62,18 @@ const PracticeBatch=(()=>{
     $q('#batch-history-list').innerHTML=b.batches.map(x=>`<p><a href="/practice?batch=${x.id}" data-nav>整组 #${x.id} · ${e(dateText(x.created_at))}</a></p>`).join('')+p.sessions.map(x=>`<p><a href="/practice?id=${x.id}" data-nav>${e(labels[x.kind]||x.kind)} #${x.id}</a></p>`).join('')||'暂无记录。';}
   function schedule(){clearTimeout(timer);if(!live()||!doc.job||!['queued','running','interrupted'].includes(doc.job.state))return;
     timer=setTimeout(async()=>{try{const updated=await api('/api/practice/batches/'+doc.id);if(!live())return;doc=updated;paint();schedule();}catch{message('进度暂时读取失败；后台记录保留，请刷新查看，不会自动重发评分。');}},1000);}
+  async function startBatch(){
+    capture();if(dirty)await save(false);
+    const ids=doc.rows.filter(row=>row.ready).map(row=>row.row_id);
+    if(!ids.length)throw Error('请先整理材料并完成对应核对');
+    await api('/api/practice/batches/'+doc.id+'/grade',{method:'POST',body:{revision:doc.revision,request_key:runKey,row_ids:ids}});
+    doc=await api('/api/practice/batches/'+doc.id);dirty=false;paint();message('已提交后台批改，刷新只读取进度。');schedule();
+  }
+  function importMaterial(text,image){
+    capture();doc.materials[mode]=text;
+    if(image){doc.image_ids=[...new Set([...doc.image_ids,image.id])];doc.images_verified=false;}
+    dirty=true;imageMode=false;paint();message(image?'识别文字已放入材料，请对照原图核对并勾选确认。':'文件文字已放入材料，点击开始批改会先整理对应。');
+  }
   async function act(button,fn){await busyAction(button,async()=>{try{await fn();}catch(err){message(err.message);}});}
   document.addEventListener('input',ev=>{if(ev.target.closest('#batch-material,#batch-reference,#batch-prompt,#batch-kind,#batch-points,#batch-image-verified,#batch-row-form'))dirty=true;});
   document.addEventListener('change',ev=>{if(ev.target.id==='batch-image')imageKey=uid();});
@@ -73,11 +92,14 @@ const PracticeBatch=(()=>{
     if(action==='new'){if(dirty&&!confirm('有未保存材料，确定开始新一组？'))return;Nav.patchURL(new URLSearchParams({view:'batch'}));render();return;}
     act(b,async()=>{
       if(action==='save')await save(false);
-      if(action==='parse')await save(true);
+      if(action==='parse'){
+        await save(true);
+        if(doc.rows.length&&doc.rows.every(row=>row.ready)) await startBatch();
+        else message('材料已整理，请核对未对应项，再批改已确认题目。');
+      }
       if(action==='confirm'){const id=$q('#batch-answer-choice').value;if(!id)throw Error('请先选择对应的学生作答');capture();if(dirty)await save(false);doc=await api('/api/practice/batches/'+doc.id,{method:'PUT',body:{revision:doc.revision,row_id:selected,answer_id:id,confirm:true}});dirty=false;if(filter==='pending'&&doc.rows.every(r=>r.ready))filter='all';paint();message('已确认对应；仍缺少的评分材料会继续提示。');}
       if(action==='previous'){const h=await api('/api/practice/batches');const old=h.batches.find(x=>x.id!==doc.id);if(!old)throw Error('当前账号还没有上一组要求');const previous=await api('/api/practice/batches/'+old.id);$q('#batch-prompt').value=previous.teacher_prompt;dirty=true;message('已填入上一组补充要求，请核对后使用。');}
-      if(action==='grade'){capture();if(dirty)await save(false);const ids=doc.rows.filter(r=>r.ready).map(r=>r.row_id);if(!ids.length)throw Error('请先整理材料并完成对应核对');if(!confirm('将批改已确认的 '+ids.length+' 题，可能产生模型费用；待核对题目不评分。继续吗？'))return;
-        await api('/api/practice/batches/'+doc.id+'/grade',{method:'POST',body:{revision:doc.revision,request_key:runKey,row_ids:ids}});doc=await api('/api/practice/batches/'+doc.id);dirty=false;paint();message('整组已交给后台，关闭页面也会继续；刷新不会重复请求。');schedule();}
+      if(action==='grade')await startBatch();
       if(action==='recheck'){if(dirty)throw Error('请先保存材料修改；旧回复不能用于新作答');let checked=0;const issues=[];for(const r of doc.results){if(!r.practice_id||r.projection?.suggested_score_cents!=null)continue;try{const p=await api('/api/practice/'+r.practice_id),a=p.history[0];if(!a)continue;await api('/api/practice/'+p.id+'/recheck-translation-result',{method:'POST',body:{attempt_id:a.id,expected_input_hash:a.input_hash,revision:p.revision}});checked++;}catch(err){issues.push('第'+r.number+'题：'+err.message);}}doc=await api('/api/practice/batches/'+doc.id);paint();message('已本地核对 '+checked+' 题，未调用AI。'+(issues.length?issues.join('；'):'仍标记需复核的题目需要教师判断。'));}
       if(action==='resume'){await api('/api/grading-jobs/'+doc.job.id+'/resume',{method:'POST',body:{}});doc=await api('/api/practice/batches/'+doc.id);paint();schedule();}
       if(action==='detail'){capture();if(dirty)await save(false);const p=await api('/api/practice/batches/'+doc.id+'/rows/'+selected+'/detail',{method:'POST',body:{revision:doc.revision}});location.href='/practice?id='+p.practice_id+'&batch='+doc.id;}
@@ -87,5 +109,5 @@ const PracticeBatch=(()=>{
         doc.materials[mode]=[doc.materials[mode],r.text].filter(Boolean).join('\n');doc.image_ids=[...new Set([...doc.image_ids,r.id])];doc.images_verified=false;dirty=true;imageKey=uid();paint();message('识别文字已放入当前材料。请核对并勾选，再整理对应。');}
     });
   });
-  return {render,hasDirty:()=>live()&&dirty};
+  return {render,importMaterial,hasDirty:()=>live()&&dirty};
 })();
