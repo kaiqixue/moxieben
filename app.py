@@ -1845,7 +1845,7 @@ def create_app(config=None):
     writing_review.register(app,db,row,submission_detail,now)
     if app.config.get('SCORE_V2_ENABLED'):
         import scoring_workflow
-        scoring_workflow.register(app,db,row,now)
+        scoring_workflow.register(app,db,row,now,uploads=uploads)
     if app.config.get('PRACTICE_ENABLED'):
         if not app.config.get('SCORE_V2_ENABLED'):raise ValueError('试批需要在隔离库显式启用 V2 评分')
         import practice_workspace

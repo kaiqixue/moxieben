@@ -264,9 +264,60 @@ const Workbench = (()=>{
     if(stale)showReadError();
     schedule(version);
   }
-  async function mountCreation(){
+  function openQuickCreateClass(){
+    let dlg=$('#quick-create-class-dialog');
+    if(!dlg){
+      dlg=document.createElement('dialog');dlg.id='quick-create-class-dialog';dlg.className='practice-feedback-dialog';
+      dlg.innerHTML=`<div class="practice-feedback-head"><strong>快速新建班级并导入学生</strong><button type="button" class="btn small" data-qcc-close>关闭</button></div>
+        <form class="practice-feedback-body" id="quick-create-class-form">
+          <label class="field">班级名称（必填）<input name="name" required maxlength="120" placeholder="例如：高三(1)班 或 批量测试班"></label>
+          <label class="field">学年 / 学期（选填）<input name="term" maxlength="120" placeholder="例如：2026秋"></label>
+          <label class="field">学生名单（每行一位：学号 姓名，或仅填姓名）
+            <textarea name="roster" rows="5" placeholder="01 张三&#10;02 李四&#10;03 王五"></textarea>
+          </label>
+          <div class="button-row">
+            <button type="button" class="btn small soft" data-qcc-sample>填入 3 名示例学生</button>
+            <button type="submit" class="btn primary small">创建班级并勾选</button>
+            <span id="qcc-status" class="tiny muted" role="status"></span>
+          </div>
+        </form>`;
+      document.body.append(dlg);
+      dlg.addEventListener('click',e=>{if(e.target.closest('[data-qcc-close]')||e.target===dlg)dlg.close();});
+      dlg.querySelector('[data-qcc-sample]').addEventListener('click',()=>{
+        const f=dlg.querySelector('#quick-create-class-form');
+        if(!f.elements.name.value.trim())f.elements.name.value='批量测试班';
+        f.elements.roster.value='01 张明\n02 李华\n03 王芳';
+      });
+      dlg.querySelector('#quick-create-class-form').addEventListener('submit',async e=>{
+        e.preventDefault();
+        const f=e.target,st=dlg.querySelector('#qcc-status'),btn=f.querySelector('[type=submit]');
+        const name=f.elements.name.value.trim(),term=f.elements.term.value.trim(),raw=f.elements.roster.value.trim();
+        if(!name){st.textContent='请填写班级名称。';return;}
+        btn.disabled=true;st.textContent='正在创建班级…';
+        try{
+          const created=await api('/api/classes',{method:'POST',body:{name,term}});
+          const lines=raw?raw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean):[];
+          let added=0;
+          for(let i=0;i<lines.length;i++){
+            const parts=lines[i].split(/[\s,，\t]+/).filter(Boolean);
+            const student_code=parts.length>=2?parts[0]:String(i+1).padStart(2,'0');
+            const student_name=parts.length>=2?parts.slice(1).join(' '):parts[0];
+            await api(`/api/classes/${created.id}/members`,{method:'POST',body:{student_code,name:student_name}});
+            added++;
+          }
+          toast(added?`已创建「${name}」并导入 ${added} 名学生。`:`已创建「${name}」。`);
+          f.reset();dlg.close();
+          await mountCreation(String(created.id));
+        }catch(err){st.textContent=err.message;}
+        finally{btn.disabled=false;}
+      });
+    }
+    dlg.querySelector('#qcc-status').textContent='';
+    if(typeof dlg.showModal==='function'){if(!dlg.open)dlg.showModal();}else dlg.setAttribute('open','');
+  }
+  async function mountCreation(forceClassId=''){
     const params=new URLSearchParams(location.search);
-    const workflow=params.get('workflow')==='1',presetClass=params.get('class')||'';
+    const workflow=params.get('workflow')==='1',presetClass=forceClassId||params.get('class')||'';
     const version=state.routeVersion;
     const slot=$('#task-create-classes-slot')||$('#new-task-form');
     if(!slot)return;
@@ -275,7 +326,9 @@ const Workbench = (()=>{
       const data=await api('/api/classes');if(version!==state.routeVersion)return;
       const classes=data.classes.filter(c=>!c.archived);
       const legend=workflow?'布置到班级（至少选择一个）':'同时布置到班级（选填；不勾选则仅保存为试题模板）';
-      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${(presetClass?String(c.id)===presetClass:classes.length===1)?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<span class="tiny muted">还没有班级，可先保存为模板或<a href="/classes" data-nav>去新建班级</a>。</span>')+'</div>';
+      const emptyGuide='<div class="notice" style="margin:0;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>还没有班级，无法直接批量布置。可直接在此快速建班并导入测试学生，无需离开本页。</span><span class="button-row"><button type="button" class="btn small primary" data-workbench-quick-class>＋ 快速新建班级并导入学生</button><a class="btn small" href="/classes" data-nav>前往班级管理</a></span></div>';
+      const addMoreBtn=classes.length?'<button type="button" class="btn small soft" data-workbench-quick-class>＋ 新建班级</button>':'';
+      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${(presetClass?String(c.id)===presetClass:classes.length===1)?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?addMoreBtn:emptyGuide)+'</div>';
       if(typeof TaskCreate!=='undefined'&&TaskCreate.updateSummary)TaskCreate.updateSummary();
     }
     catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn small" type="button" data-workbench-classes-retry>重新读取</button>`;}
@@ -302,6 +355,7 @@ const Workbench = (()=>{
       Nav.patchURL(p);todoList();$('#workbench-toggle-todos')?.focus();
     }else if(b.hasAttribute('data-workbench-retry'))render();
     else if(b.hasAttribute('data-workbench-classes-retry')){$('#new-task-classes')?.remove();mountCreation();}
+    else if(b.hasAttribute('data-workbench-quick-class')){openQuickCreateClass();}
     else if(b.hasAttribute('data-workbench-reset'))navigate(location.pathname,true);
     else if(b.hasAttribute('data-workbench-refresh')){rows=latest||rows;order=sorted(rows).map(r=>r.id);table();$('#workbench-update').hidden=true;}
   });

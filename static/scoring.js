@@ -144,10 +144,13 @@ const Scoring = (() => {
     const filterBar=`<div class="recognition-toolbar" style="margin:10px 0"><label class="field recognition-search">搜索学生<input type="search" data-score-filter="q" value="${escapeHTML(filters.q)}" placeholder="姓名或学号"></label><label class="field">筛选状态<select data-score-filter="status"><option value="all" ${filters.status==='all'?'selected':''}>全部（${allUnits.length}）</option><option value="pending_confirm" ${filters.status==='pending_confirm'?'selected':''}>待确认 AI 建议（${adoptableKeys.size}）</option><option value="confirmed" ${filters.status==='confirmed'?'selected':''}>教师已确认</option><option value="not_submitted" ${filters.status==='not_submitted'?'selected':''}>尚未录入</option><option value="issues" ${filters.status==='issues'?'selected':''}>失败或待核查</option></select></label>${(data.questions||[]).length>1?`<label class="field">题号<select data-score-filter="question"><option value="">全部题目</option>${data.questions.map(q=>`<option value="${q.question_id}" ${filters.question===String(q.question_id)?'selected':''}>第 ${q.number} 题 · ${escapeHTML(labels[q.kind]||q.kind)}</option>`).join('')}</select></label>`:''}</div>`;
     const rowsHtml=visibleRows.length?visibleRows.map(({s,q,key:rowKey})=>{
       const canAdopt=adoptableKeys.has(rowKey),hasScore=q.score_v2?.suggested_score_cents!=null;
-      const moreMenu=s.submission_id?`<details class="action-menu"><summary class="btn small">更多</summary><div class="action-menu-content">${button('manual','教师改判',rowKey,locked||q.state==='confirmed')}${button('grade','重新评分 / 处理异常',rowKey,locked||q.state==='confirmed')}${button('feedback','反馈问题',rowKey)}${button('defer','暂缓处理',rowKey,locked)}${button('detail','标记详细批改',rowKey,locked)}</div></details>`:'';
-      return `<tr><td>${canAdopt?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td><strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong><p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p></td><td>${badge(states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>AI <strong>${money(q.score_v2?.suggested_score_cents)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${escapeHTML(q.disposition)}</span>`:''}</td><td>${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
+      const srcBadge=q.transcript_source==='photo_ocr'?' <span class="badge blue" title="来自手写照片多模态识图，复核采纳时建议对照原图">照片识图</span>':'';
+      const photoLink=q.photo_page_id?`<a class="btn small" href="/api/pages/${q.photo_page_id}/image" target="_blank" rel="noopener">查看原图</a>`:'';
+      const moreMenu=s.submission_id?`<details class="action-menu"><summary class="btn small">更多</summary><div class="action-menu-content">${photoLink}${button('manual','教师改判',rowKey,locked||q.state==='confirmed')}${button('grade','重新评分 / 处理异常',rowKey,locked||q.state==='confirmed')}${button('feedback','反馈问题',rowKey)}${button('defer','暂缓处理',rowKey,locked)}${button('detail','标记详细批改',rowKey,locked)}</div></details>`:'';
+      return `<tr><td>${canAdopt?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td><strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong>${srcBadge}<p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p></td><td>${badge(states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>AI <strong>${money(q.score_v2?.suggested_score_cents)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${escapeHTML(q.disposition)}</span>`:''}</td><td>${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
     }).join(''):'<tr><td colspan="5" class="muted">没有符合筛选条件的学生记录。</td></tr>';
-    return '<div class="card-header"><div><h2>英语批量评分与集中复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k])=>k!=='total').map(([k,v])=>(states[k]||k)+' '+v).join(' · ')+'</p><div class="button-row">'+button('batch','生成缺失建议','',locked)+button('retry-failed','重试已失败项','',locked)+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选建议（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未派发项',job.id,locked):'')+'</div><p class="notice">处理完成表示清单已遍历；失败、未知和待核查项单独显示。建议分须教师逐项或勾选核对后采纳；未确认不按零分统计。</p><p role="status" aria-live="polite">'+(job?'已处理 '+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'处理中',done:'本轮处理结束',interrupted:'已中断',failed:'任务失败'})[job.state]||'待核查')+' · '+escapeHTML(job.message):'尚无本轮任务')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录；小屏幕可左右滑动表格。</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>评价</th><th>教师操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>教师已确认的教学反馈</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
+    const photoOcrBtn=(data.photo_ocr_pending_count>0&&!locked)?`<button type="button" class="btn small soft" data-score-action="transcribe-photos">批量识图转写照片（${data.photo_ocr_pending_count} 份）</button>`:'';
+    return '<div class="card-header"><div><h2>英语批量评分与集中复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(locked?'':'<button type="button" class="btn small soft" data-score-action="bulk-text-import">批量导入文字作答</button>')+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k])=>k!=='total').map(([k,v])=>(states[k]||k)+' '+v).join(' · ')+'</p><div class="button-row">'+button('batch','生成缺失建议','',locked)+photoOcrBtn+button('retry-failed','重试已失败项','',locked)+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选建议（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未派发项',job.id,locked):'')+'</div><p class="notice">处理完成表示清单已遍历；失败、未知和待核查项单独显示。建议分须教师逐项或勾选核对后采纳；未确认不按零分统计。</p><p role="status" aria-live="polite">'+(job?'已处理 '+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'处理中',done:'本轮处理结束',interrupted:'已中断',failed:'任务失败'})[job.state]||'待核查')+' · '+escapeHTML(job.message):'尚无本轮任务')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录；小屏幕可左右滑动表格。</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>评价</th><th>教师操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>教师已确认的教学反馈</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
   }
   async function mountAssignment(data){
     if(!enabled())return;
@@ -296,6 +299,182 @@ const Scoring = (() => {
       }catch(e){el.querySelector('[role=alert]').textContent=e.message;}finally{control.disabled=false;}
     };
   }
+  function parseBulkText(raw){
+    const text=(raw||'').replace(/\r\n?/g,'\n').trim();
+    if(!text)return [];
+    if(/^={2,}\s*.+?\s*={2,}\s*$/m.test(text)){
+      const blocks=text.split(/^={2,}\s*(.+?)\s*={2,}\s*$/m);
+      const items=[];
+      for(let i=1;i<blocks.length;i+=2){
+        const identifier=(blocks[i]||'').trim();
+        const body=(blocks[i+1]||'').trim();
+        if(identifier||body)items.push({identifier,text:body});
+      }
+      return items;
+    }
+    const items=[];
+    for(const line of text.split('\n')){
+      const trimmed=line.trim();
+      if(!trimmed)continue;
+      const tabIdx=trimmed.indexOf('\t');
+      if(tabIdx>0){
+        items.push({identifier:trimmed.slice(0,tabIdx).trim(),text:trimmed.slice(tabIdx+1).trim()});
+        continue;
+      }
+      const colon=trimmed.match(/^([^\s:：]{1,32})[:：]\s*(.+)$/);
+      if(colon){
+        items.push({identifier:colon[1].trim(),text:colon[2].trim()});
+      }
+    }
+    return items;
+  }
+  function parseCsvRows(text){
+    const rows=[];let row=[],cell='',inQ=false;
+    for(let i=0;i<text.length;i++){
+      const ch=text[i],next=text[i+1];
+      if(inQ){
+        if(ch==='"'&&next==='"'){cell+='"';i++;}
+        else if(ch==='"')inQ=false;
+        else cell+=ch;
+      }else{
+        if(ch==='"')inQ=true;
+        else if(ch===','||ch==='\t'){row.push(cell.trim());cell='';}
+        else if(ch==='\n'||ch==='\r'){
+          if(ch==='\r'&&next==='\n')i++;
+          row.push(cell.trim());cell='';
+          if(row.some(Boolean))rows.push(row);
+          row=[];
+        }else cell+=ch;
+      }
+    }
+    row.push(cell.trim());
+    if(row.some(Boolean))rows.push(row);
+    return rows;
+  }
+  function openBulkTextImport(data){
+    const activeStudents=(data.students||[]).filter(s=>!s.exempt);
+    const questions=data.questions||[];
+    if(!questions.length){toast('本作业暂无可导入的英语评分题。',true);return;}
+    const byCode=new Map(activeStudents.map(s=>[String(s.student_code||'').trim().toLowerCase(),s]));
+    const byName=new Map();
+    for(const s of activeStudents){
+      const k=String(s.name||'').trim().toLowerCase();
+      if(!byName.has(k))byName.set(k,[]);
+      byName.get(k).push(s);
+    }
+    function matchStudent(ident){
+      const low=(ident||'').trim().toLowerCase();
+      if(!low)return null;
+      if(byCode.has(low))return byCode.get(low);
+      const ns=byName.get(low)||[];
+      if(ns.length===1)return ns[0];
+      const parts=low.split(/\s+/);
+      if(parts.length>=2&&byCode.has(parts[0]))return byCode.get(parts[0]);
+      return null;
+    }
+    const qSelect=questions.length>1
+      ?`<label class="field">导入到哪一题<select name="question_id">${questions.map(q=>`<option value="${q.question_id}">第 ${q.number} 题 · ${escapeHTML(labels[q.kind]||q.kind)}（${q.points}分）</option>`).join('')}</select></label>`
+      :`<input type="hidden" name="question_id" value="${questions[0].question_id}"><p class="tiny muted">目标题目：第 ${questions[0].number} 题 · ${escapeHTML(labels[questions[0].kind]||questions[0].kind)}（${questions[0].points} 分）</p>`;
+    const el=dialog('批量导入学生文字作答',`
+      ${qSelect}
+      <p class="tiny muted">支持两种格式：① 分段块（<code>=== 学号 姓名 ===</code> 换行后粘贴多行正文）；② 直接从 Excel / 问卷星复制两列（<code>学号[Tab]作答内容</code>），或上传 CSV/TSV 文件。</p>
+      <div class="button-row" style="margin:6px 0">
+        <label class="btn small soft" style="cursor:pointer">上传 CSV / TSV 文件<input type="file" accept=".csv,.tsv,.txt" data-bulk-csv hidden></label>
+        <button type="button" class="btn small soft" data-bulk-sample>填入测试示例（前 ${Math.min(3,activeStudents.length)} 名学生）</button>
+      </div>
+      <label class="field">学生作答文本<textarea name="raw_text" rows="8" placeholder="=== 01 张明 ===&#10;Here is the first student's summary or essay...&#10;&#10;=== 02 李华 ===&#10;Here is the second student's answer..."></textarea></label>
+      <label class="inline-check"><input type="checkbox" name="overwrite_existing">覆盖已有未确认作答（已确认成绩不会被覆盖）</label>
+      <div id="bulk-import-preview" class="tiny muted" style="margin:8px 0">粘贴或上传后将自动预览匹配结果。</div>
+      <div class="button-row">
+        <button type="button" class="btn small" data-bulk-submit="import">仅导入文字</button>
+        <button type="button" class="btn small primary" data-bulk-submit="import-and-grade">导入并立即批量 AI 批改</button>
+      </div>
+    `);
+    const ta=el.querySelector('[name="raw_text"]'),previewEl=el.querySelector('#bulk-import-preview'),alertEl=el.querySelector('[role=alert]');
+    let parsedItems=[];
+    function refreshPreview(){
+      parsedItems=parseBulkText(ta.value);
+      if(!parsedItems.length){previewEl.innerHTML='粘贴或上传后将自动预览匹配结果。';return;}
+      let matched=0,unmatched=0;
+      const rows=parsedItems.slice(0,12).map(it=>{
+        const m=matchStudent(it.identifier);
+        if(m)matched++;else unmatched++;
+        return `<tr><td>${escapeHTML(it.identifier||'—')}</td><td>${m?`<span class="badge green">${escapeHTML(m.student_code)} ${escapeHTML(m.name)}</span>`:'<span class="badge amber">未匹配</span>'}</td><td>${escapeHTML(it.text.slice(0,48))}${it.text.length>48?'…':''}</td></tr>`;
+      }).join('');
+      for(const it of parsedItems.slice(12)){if(matchStudent(it.identifier))matched++;else unmatched++;}
+      previewEl.innerHTML=`<p>识别到 <strong>${parsedItems.length}</strong> 条 · 匹配成功 <strong>${matched}</strong> 人 · 未匹配 <strong>${unmatched}</strong> 条</p><div class="table-wrap"><table><thead><tr><th>标识</th><th>匹配学生</th><th>作答预览</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
+    ta.addEventListener('input',refreshPreview);
+    el.querySelector('[data-bulk-csv]').addEventListener('change',async e=>{
+      const f=e.target.files?.[0];if(!f)return;
+      const content=await f.text();
+      const rows=parseCsvRows(content);
+      if(!rows.length){alertEl.textContent='文件为空。';return;}
+      const startRow=/学号|姓名|student|code|name/i.test(rows[0][0]||'')?1:0;
+      const lines=[];
+      for(let i=startRow;i<rows.length;i++){
+        const r=rows[i];
+        if(r.length>=2){
+          const ident=r.length>=3&&/^\d+$/.test(r[0])?`${r[0]} ${r[1]}`:r[0];
+          const body=r.length>=3&&/^\d+$/.test(r[0])?r.slice(2).join(', '):r.slice(1).join(', ');
+          if(body.trim())lines.push(`=== ${ident.trim()} ===\n${body.trim()}`);
+        }
+      }
+      ta.value=lines.join('\n\n');
+      refreshPreview();
+    });
+    el.querySelector('[data-bulk-sample]').addEventListener('click',()=>{
+      const qid=Number(el.querySelector('[name="question_id"]').value);
+      const q=questions.find(x=>x.question_id===qid)||questions[0];
+      const samples=q.kind==='summary'
+        ?['Avoiding conversations with strangers may feel safe, yet doing so repeatedly reinforces pessimistic beliefs and causes us to miss valuable encounters. Fortunately, polite exits make starting chats low-risk, and checking our expectations against reality helps break this habit.',
+          'People often avoid talking to strangers because they think it will be boring. However, this habit makes us miss good stories and useful contacts. We can politely end a chat anytime, and tracking real results shows our fears are usually wrong.',
+          'Talking to strangers is hard so many people do not talk on planes. They think it is awkward and boring.']
+        :q.kind==='translation'
+        ?['Do not forget to turn off the gas stove and unplug the electric steamer, will you?',
+          'Remember to close the gas stove and pull out the steamer plug, okay?',
+          'Don\'t forget turning off the gas stove and unplug the steamer.']
+        :['Last spring, our class started a small vegetable garden behind the library. At first I watered the plants too much, but with our biology teacher\'s advice we made a watering chart and succeeded. This experience taught me that careful observation matters as much as hard work.',
+          'Our class built a garden last spring. I was responsible for watering plants, and some leaves turned yellow because soil was too wet. After checking soil together, plants grew well and I became more patient.',
+          'Last spring we plant vegetables in school garden. I water them everyday and they become weak. Teacher tell us stop watering too much. Finally we feel very happy.'];
+      const picked=activeStudents.slice(0,3);
+      if(!picked.length){alertEl.textContent='本班暂无应交学生，请先在班级中添加学生。';return;}
+      ta.value=picked.map((s,i)=>`=== ${s.student_code} ${s.name} ===\n${samples[i%samples.length]}`).join('\n\n');
+      refreshPreview();
+    });
+    el.querySelectorAll('[data-bulk-submit]').forEach(btn=>{
+      btn.addEventListener('click',async()=>{
+        if(!parsedItems.length){alertEl.textContent='请先粘贴或上传学生作答。';return;}
+        const runGrade=btn.dataset.bulkSubmit==='import-and-grade';
+        const qid=Number(el.querySelector('[name="question_id"]').value);
+        const overwrite=el.querySelector('[name="overwrite_existing"]').checked;
+        const buttons=el.querySelectorAll('button');
+        buttons.forEach(b=>b.disabled=true);alertEl.textContent='正在导入学生作答…';
+        try{
+          const res=await api(`/api/assignments/${data.assignment.id}/bulk-text-import`,{
+            method:'POST',
+            body:{question_id:qid,overwrite_existing:overwrite,items:parsedItems.map(it=>{const m=matchStudent(it.identifier);return {identifier:it.identifier,assignment_student_id:m?.id,text:it.text};})},
+          });
+          let msg=`成功导入 ${res.imported_count} 份`;
+          if(res.skipped_count)msg+=`，跳过 ${res.skipped_count} 份`;
+          if(res.unmatched_count)msg+=`，未匹配 ${res.unmatched_count} 条`;
+          if(runGrade&&res.imported_count>0){
+            alertEl.textContent=msg+'，正在启动全班批量 AI 批改…';
+            const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
+            for(const q of unbound)await bindClassroomStandard(q.question_id,q.kind==='summary'?'standard':'');
+            await enqueue('/api/assignments/'+data.assignment.id,{mode:'missing'});
+            toast(msg+'，已启动全班批量 AI 批改。');
+          }else{
+            toast(msg+'。');
+          }
+          el.close();
+          await mountAssignment(data.assignment);
+          if(typeof Workspace!=='undefined'&&Workspace.refresh)await Workspace.refresh(false).catch(()=>{});
+        }catch(err){alertEl.textContent=err.message;}
+        finally{buttons.forEach(b=>b.disabled=false);}
+      });
+    });
+  }
   async function handle(control){
     const action=control.dataset.scoreAction,id=control.dataset.id;
     if(action==='standard')return manageStandard(Number(id));
@@ -321,6 +500,12 @@ const Scoring = (() => {
     }
     const aid=overview.assignment.id;
     if(action==='refresh')return mountAssignment(overview.assignment);
+    if(action==='bulk-text-import')return openBulkTextImport(overview);
+    if(action==='transcribe-photos'){
+      const res=await api('/api/assignments/'+aid+'/transcribe-photos',{method:'POST',body:{}});
+      toast(res.transcribed?`已完成 ${res.transcribed} 题手写照片识图转写，可直接点击「生成缺失建议」。`:(res.errors?.length?`识图未完成（${res.errors[0].error}），请检查 AI 配置。`:'暂无待识图的照片。'),Boolean(res.errors?.length&&!res.transcribed));
+      await mountAssignment(overview.assignment);return;
+    }
     if(action==='batch-student-pdf')return openBatchStudentReports(overview);
     if(action==='batch-adopt'){
       const keys=[...selectedKeys];

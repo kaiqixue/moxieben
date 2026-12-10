@@ -511,6 +511,26 @@ class GradingJobs:
         ids = json.loads(job['grade_ids'])
         cursor = job['grade_cursor']
         if cursor == len(ids):
+            is_pure_writing_ai = False
+            if ids:
+                with self.db() as conn:
+                    q_rows = conn.execute(
+                        'SELECT q.kind, q.scoring_mode FROM questions q JOIN submissions s ON s.task_id=q.task_id WHERE s.id=?',
+                        (ids[0],),
+                    ).fetchall()
+                    if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
+                        is_pure_writing_ai = True
+            if is_pure_writing_ai:
+                has_errors = bool(json.loads(job['errors']))
+                self.save(job, state='done', completed=len(ids),
+                          message='手写照片识图转写结束（部分失败，请核对），已自动派发可评分答卷。' if has_errors else '手写照片识图转写完成，已自动启动全班 AI 批量评分。')
+                enqueue = self.app.extensions.get('scoring_enqueue')
+                if enqueue and job.get('assignment_id'):
+                    try:
+                        enqueue(aid=job['assignment_id'], value={'mode': 'missing', 'request_key': f"auto-photo-score-{job['id']}"})
+                    except Exception:
+                        self.app.logger.info('Auto scoring enqueue skipped after photo transcription for job %s', job['id'])
+                return
             if self.app.extensions['read_ai_review']()['enabled']:
                 self.save(job, stage='ai_review', completed=0, total=len(ids),
                           message='正在 AI 复核不确定题，完成后再交给教师。')
@@ -527,6 +547,22 @@ class GradingJobs:
                     self.app.logger.warning('Visual suggestions did not finish for grading job %s', job['id'])
             return
         sid = ids[cursor]
+        is_pure_writing_ai = False
+        with self.db() as conn:
+            q_rows = conn.execute(
+                'SELECT q.kind, q.scoring_mode FROM questions q JOIN submissions s ON s.task_id=q.task_id WHERE s.id=?',
+                (sid,),
+            ).fetchall()
+            if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
+                is_pure_writing_ai = True
+        transcribe = self.app.extensions.get('classroom_photo_transcribe') if is_pure_writing_ai else None
+        if transcribe:
+            res = transcribe(sid)
+            if res.get('error'):
+                self.error(job, f"手写照片识图转写未完成（{res['error']}），原图已保留，可在成绩页重试。", submission_id=sid)
+            self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids), errors=job['errors'],
+                      message=f'已识图转写 {cursor+1}/{len(ids)} 份手写答卷。')
+            return
         response = self.post(f'/api/submissions/{sid}/auto-grade', json.loads(job['options']))
         if response.status_code != 200:
             self.error(job, '答卷批改失败，已有记录已保留，请教师核对或重试。', submission_id=sid)

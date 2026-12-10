@@ -104,8 +104,10 @@ def migrate(conn):
     conn.execute('CREATE INDEX IF NOT EXISTS submission_feedback_owner_created ON submission_feedback(owner_id,created_at DESC)')
 
 
-def register(app,db,row,stamp):
+def register(app,db,row,stamp,uploads=None):
+    import hashlib
     import settings
+    tenant_mode=bool(app.config.get('TEACHER_TENANT_MODE',False))
     before=set(app.view_functions)
     runner=app.extensions['grading_jobs']
     active_attempts=set()
@@ -152,13 +154,35 @@ def register(app,db,row,stamp):
             prompt_version=translation_grading.V2_PROMPT_VERSION if kind=='translation' else writing_grading.V2_PROMPT_VERSION,
             ocr_revision=revisions)
         if kind=='translation':result['model_parameters'].update(max_tokens=4000,timeout_seconds=60)
-        image_event=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='practice_image_transcription' ORDER BY id DESC LIMIT 1",(review['submission_id'],q['id'])).fetchone()
+        image_event=conn.execute(
+            "SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? "
+            "AND json_extract(snapshot,'$.action') IN ('practice_image_transcription','classroom_photo_transcription') "
+            "ORDER BY id DESC LIMIT 1",
+            (review['submission_id'],q['id'])
+        ).fetchone()
         origin=json.loads(image_event[0]) if image_event else None
         if origin and not review['teacher_edited'] and origin.get('student_answer')==review['transcript']:
-            result.update(prompt_version=origin.get('prompt_version',result['prompt_version']),prompt_hash=origin.get('prompt_hash'),image_input=origin.get('image_input'))
-            result['verification']['source']='image_model'
-            if kind=='translation':result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
+            if origin.get('action')=='practice_image_transcription':
+                result.update(prompt_version=origin.get('prompt_version',result['prompt_version']),prompt_hash=origin.get('prompt_hash'),image_input=origin.get('image_input'))
+                result['verification']['source']='image_model'
+                if kind=='translation':result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
+            else:
+                result['verification']['source']='photo_ocr'
+                result['verification']['page_id']=origin.get('page_id')
         return result
+
+    def has_photo_ocr(conn,sid,qid,review):
+        if review.get('teacher_edited') or not (review.get('transcript') or '').strip():
+            return False
+        ev=conn.execute(
+            "SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? "
+            "AND json_extract(snapshot,'$.action')='classroom_photo_transcription' ORDER BY id DESC LIMIT 1",
+            (sid,qid),
+        ).fetchone()
+        if not ev:return False
+        try:data=json.loads(ev[0])
+        except Exception:return False
+        return data.get('student_answer')==review.get('transcript')
 
     def current_hash(conn,q,review):
         try:return fingerprint(snapshot(conn,q,review))
@@ -170,7 +194,7 @@ def register(app,db,row,stamp):
         return standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],owner)
 
     def verified(context):
-        if not context['verification']['teacher_edited']:
+        if not context['verification']['teacher_edited'] and context['verification'].get('source')!='photo_ocr':
             raise InputBlocked('input_unverified')
         if context['question_type']=='summary_cloze':
             slots=context['scoring_standard']['policy']['slots']
@@ -533,26 +557,36 @@ def register(app,db,row,stamp):
         roster=[dict(r) for r in conn.execute("""SELECT ast.*,sub.id AS submission_id FROM assignment_students ast
              LEFT JOIN submissions sub ON sub.assignment_student_id=ast.id WHERE ast.assignment_id=? ORDER BY ast.student_code,ast.id""",(aid,))]
         students=[];counts=dict.fromkeys(('total','pending','requesting','succeeded','failed','unknown','needs_review','confirmed','stale'),0)
+        photo_ocr_pending_count=0
         for member in roster:
             member['questions']=[];sid=member['submission_id']
             if member['exempt']:
                 students.append(member);continue
             native=[]
+            photo_page_id=None
             if sid:
                 native=app.extensions['translation_submission_dto'](conn,sid)['questions']+app.extensions['writing_submission_dto'](conn,sid)['questions']
+                p_row=conn.execute('SELECT id FROM pages WHERE submission_id=? ORDER BY id LIMIT 1',(sid,)).fetchone()
+                photo_page_id=p_row['id'] if p_row else None
+            member['photo_page_id']=photo_page_id
             mapped={q['question_id']:q for q in native}
             for q in questions:
                 data=mapped.get(q['id'])
                 counts['total']+=1
                 state='pending';projection=data.get('score_v2') if data else None;digest=None
+                transcript_source='';needs_photo_ocr=False
                 if data:
                     _,current,review=unit(conn,sid,q['id'])
+                    photo_ocr_ok=has_photo_ocr(conn,sid,q['id'],review)
+                    transcript_source='teacher' if review['teacher_edited'] else ('photo_ocr' if photo_ocr_ok else '')
+                    needs_photo_ocr=bool(photo_page_id and not review['confirmed'] and not (review.get('transcript') or '').strip())
+                    if needs_photo_ocr:photo_ocr_pending_count+=1
                     digest=current_hash(conn,current,review)
                     if projection['review_status']=='confirmed':state='confirmed'
                     elif projection['applicability'] in ('stale','needs_review'):state=projection['applicability']
                     elif projection['execution_state']!='not_requested':state=projection['execution_state']
                     elif not digest:state='needs_review'
-                    elif not review['teacher_edited']:state='needs_review'
+                    elif not review['teacher_edited'] and not photo_ocr_ok:state='needs_review'
                 if sid and state=='pending':
                     last=conn.execute('SELECT state FROM scoring_attempts WHERE owner_teacher_id=? AND submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',
                                       (g.teacher_id,sid,q['id'])).fetchone()
@@ -565,19 +599,254 @@ def register(app,db,row,stamp):
                     if saved:disposition=json.loads(saved[0])['disposition']
                 member['questions'].append(dict(question_id=q['id'],number=q['number'],
                     kind='translation' if q['scoring_mode']=='translation' else q['kind'],state=state,
-                    native=data,score_v2=projection,current_input_hash=digest,disposition=disposition))
+                    native=data,score_v2=projection,current_input_hash=digest,disposition=disposition,
+                    transcript_source=transcript_source,photo_page_id=photo_page_id,needs_photo_ocr=needs_photo_ocr))
             students.append(member)
         jobs=[runner.dto(j) for j in conn.execute("""SELECT * FROM grading_jobs WHERE owner_id=? AND stage='scoring'
               AND (assignment_id=? OR EXISTS(SELECT 1 FROM json_each(grade_ids) u JOIN submissions sub ON sub.id=u.value
                  JOIN assignment_students ast ON ast.id=sub.assignment_student_id WHERE ast.assignment_id=?))
               ORDER BY id DESC LIMIT 20""",(g.teacher_id,aid,aid))]
         return dict(assignment=assignment,class_name=klass['name'],task_name=task['name'],student_count=len(roster),
+            photo_ocr_pending_count=photo_ocr_pending_count,
             questions=[dict(question_id=q['id'],number=q['number'],kind='translation' if q['scoring_mode']=='translation' else q['kind'],points=q['points'],scoring_standard_id=q.get('scoring_standard_id'),scoring_standard_version=q.get('scoring_standard_version'),scoring_standard_revision=q.get('scoring_standard_revision',0)) for q in questions],
             counts=counts,students=students,jobs=jobs,feedback=feedback(conn,aid))
 
     @app.get('/api/assignments/<int:aid>/scoring')
     def scoring_overview(aid):
         with db() as conn:return jsonify(overview(conn,aid))
+
+    @app.post('/api/assignments/<int:aid>/bulk-text-import')
+    def bulk_text_import(aid):
+        value=request.get_json(silent=True)
+        if not isinstance(value,dict) or not isinstance(value.get('items'),list) or not value['items']:
+            abort(400,description='请提供要导入的学生作答列表')
+        if len(value['items'])>200:
+            abort(400,description='单次最多批量导入 200 份学生作答')
+        overwrite=bool(value.get('overwrite_existing',False))
+        qid=value.get('question_id')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            assignment=row(conn,'assignments',aid)
+            klass=row(conn,'classes',assignment['class_id'])
+            if assignment['archived'] or klass['archived']:
+                abort(409,description='班级或作业已归档，不能导入作答')
+            questions=[dict(q) for q in conn.execute(
+                "SELECT * FROM questions WHERE task_id=? AND (scoring_mode='translation' OR kind IN ('summary_cloze','summary','essay')) ORDER BY number",
+                (assignment['task_id'],),
+            )]
+            if not questions:
+                abort(409,description='本作业没有可导入文字的英语评分题')
+            if qid is None:
+                target_q=questions[0]
+            else:
+                target_q=next((q for q in questions if q['id']==qid),None)
+                if not target_q:abort(400,description='指定的题目不属于本作业的英语评分题')
+            roster=[dict(r) for r in conn.execute(
+                'SELECT ast.*, sub.id AS submission_id FROM assignment_students ast '
+                'LEFT JOIN submissions sub ON sub.assignment_student_id=ast.id '
+                'WHERE ast.assignment_id=? AND ast.exempt=0 ORDER BY ast.student_code, ast.id',
+                (aid,),
+            )]
+            by_id={r['id']:r for r in roster}
+            by_code={str(r['student_code']).strip().lower():r for r in roster if str(r.get('student_code','')).strip()}
+            name_buckets={}
+            for r in roster:
+                nm=str(r.get('name','')).strip().lower()
+                if nm:name_buckets.setdefault(nm,[]).append(r)
+            imported=[];skipped=[];unmatched=[]
+            now_ts=stamp()
+            for idx,item in enumerate(value['items']):
+                if not isinstance(item,dict):
+                    unmatched.append(dict(index=idx,identifier='',reason='条目格式无效'));continue
+                text=str(item.get('text') or '').strip()
+                ident=str(item.get('identifier') or item.get('student_code') or item.get('student_name') or '').strip()
+                if not text:
+                    skipped.append(dict(index=idx,identifier=ident,reason='作答内容为空'));continue
+                if len(text)>20000:
+                    skipped.append(dict(index=idx,identifier=ident,reason='作答内容超过 20000 字上限'));continue
+                member=None
+                if isinstance(item.get('assignment_student_id'),int):
+                    member=by_id.get(item['assignment_student_id'])
+                if member is None and item.get('student_code'):
+                    member=by_code.get(str(item['student_code']).strip().lower())
+                if member is None and ident:
+                    low=ident.lower()
+                    member=by_code.get(low)
+                    if member is None:
+                        cand=name_buckets.get(low,[])
+                        if len(cand)==1:member=cand[0]
+                        elif len(cand)>1:
+                            unmatched.append(dict(index=idx,identifier=ident,reason='班内有重名学生，请改用学号匹配'));continue
+                    if member is None:
+                        # Try splitting "code name" e.g. "01 张三"
+                        parts=low.split()
+                        if len(parts)>=2 and parts[0] in by_code:
+                            member=by_code[parts[0]]
+                if member is None:
+                    unmatched.append(dict(index=idx,identifier=ident,reason='未匹配到本班应交学生'));continue
+                sid=member['submission_id']
+                if not sid:
+                    if tenant_mode:
+                        sid=conn.execute(
+                            'INSERT INTO submissions(task_id,student_code,created_at,updated_at,assignment_student_id,owner_id) VALUES(?,?,?,?,?,?)',
+                            (assignment['task_id'],member['student_code'],now_ts,now_ts,member['id'],g.teacher_id),
+                        ).lastrowid
+                    else:
+                        sid=conn.execute(
+                            'INSERT INTO submissions(task_id,student_code,created_at,updated_at,assignment_student_id) VALUES(?,?,?,?,?)',
+                            (assignment['task_id'],member['student_code'],now_ts,now_ts,member['id']),
+                        ).lastrowid
+                    conn.execute('INSERT INTO reviews(submission_id,question_id) SELECT ?,id FROM questions WHERE task_id=?',(sid,assignment['task_id']))
+                    member['submission_id']=sid
+                review=conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,target_q['id'])).fetchone()
+                if review['confirmed']:
+                    skipped.append(dict(index=idx,assignment_student_id=member['id'],student_code=member['student_code'],name=member['name'],reason='教师已确认成绩，未覆盖'));continue
+                if (review['transcript'] or '').strip() and not overwrite:
+                    skipped.append(dict(index=idx,assignment_student_id=member['id'],student_code=member['student_code'],name=member['name'],reason='已有作答文字（勾选覆盖可替换）'));continue
+                conn.execute(
+                    'UPDATE reviews SET transcript=?,teacher_edited=1 WHERE submission_id=? AND question_id=?',
+                    (text,sid,target_q['id']),
+                )
+                conn.execute(
+                    'INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                    (sid,target_q['id'],now_ts,canonical(dict(action='bulk_text_import',actor=getattr(g,'teacher_id',None),student_code=member['student_code'],name=member['name'],length=len(text)))),
+                )
+                imported.append(dict(index=idx,assignment_student_id=member['id'],submission_id=sid,question_id=target_q['id'],student_code=member['student_code'],name=member['name']))
+        return jsonify(
+            question_id=target_q['id'],
+            imported=imported,skipped=skipped,unmatched=unmatched,
+            imported_count=len(imported),skipped_count=len(skipped),unmatched_count=len(unmatched),
+        )
+
+    def _transcribe_prompt(questions):
+        q_desc='\n'.join(f"- 第 {q['number']} 题（{q['kind'] if q['scoring_mode']!='translation' else 'translation'}）" for q in questions)
+        return (
+            '你是英语手写试卷逐字转写助手。请严格忠实于图片中学生手写的英文作答，逐字转写学生原文。'
+            '绝对不要帮学生修改任何拼写错误、语法错误、标点或用词，必须保留学生原始书写。\n'
+            f'本次试卷包含以下题目：\n{q_desc}\n'
+            '请仅输出严格合法的 JSON 对象，不要包含 markdown 代码块标记或其他说明：\n'
+            '{"items":[{"number":1,"status":"readable","student_answer":"学生完整手写英文作答","note":""}]}\n'
+            '若整页或某题完全空白/模糊不可辨认，将 status 设为 "unclear" 并在 note 中简要说明。'
+        )
+
+    def _parse_transcribe_reply(raw,questions):
+        text=(raw or '').strip()
+        if text.startswith('```'):
+            lines=text.splitlines()
+            if lines and lines[0].startswith('```'):lines=lines[1:]
+            if lines and lines[-1].strip().startswith('```'):lines=lines[:-1]
+            text='\n'.join(lines).strip()
+        parsed=None
+        try:parsed=json.loads(text)
+        except Exception:
+            start=text.find('{');end=text.rfind('}')
+            if start>=0 and end>start:
+                try:parsed=json.loads(text[start:end+1])
+                except Exception:parsed=None
+        mapped={}
+        if isinstance(parsed,dict) and isinstance(parsed.get('items'),list):
+            items=parsed['items']
+            for idx,item in enumerate(items):
+                if not isinstance(item,dict):continue
+                ans=str(item.get('student_answer') or '').strip()
+                if item.get('status')=='unclear' and not ans:continue
+                num=item.get('number')
+                q=next((x for x in questions if str(x['number'])==str(num)),None)
+                if q is None and len(questions)==1 and idx==0:
+                    q=questions[0]
+                if q and ans:
+                    mapped[q['id']]=ans
+        elif len(questions)==1 and text and not text.startswith('{'):
+            mapped[questions[0]['id']]=text
+        return mapped
+
+    def transcribe_submission_photos(sid,*,overwrite=False):
+        if uploads is None:
+            return dict(submission_id=sid,transcribed=0,error='uploads_not_configured')
+        with db() as conn:
+            sub=row(conn,'submissions',sid)
+            pages=[dict(p) for p in conn.execute('SELECT * FROM pages WHERE submission_id=? ORDER BY id',(sid,))]
+            questions=[dict(q) for q in conn.execute(
+                "SELECT * FROM questions WHERE task_id=? AND (scoring_mode='translation' OR kind IN ('summary','essay')) ORDER BY number",
+                (sub['task_id'],),
+            )]
+            if not pages or not questions:
+                return dict(submission_id=sid,transcribed=0,skipped='no_pages_or_questions')
+            pending_qs=[]
+            for q in questions:
+                rev=conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,q['id'])).fetchone()
+                if not rev or rev['confirmed'] or rev['teacher_edited']:continue
+                if not overwrite and (rev['transcript'] or '').strip():continue
+                pending_qs.append(q)
+            if not pending_qs:
+                return dict(submission_id=sid,transcribed=0,skipped='already_transcribed')
+            config=settings.read_ai_review(lambda:nullcontext(conn))
+        if not config.get('enabled') or not all(config.get(k) for k in ('base_url','model','api_key')):
+            return dict(submission_id=sid,transcribed=0,error='ai_not_configured')
+        images=[];digests=[]
+        for p in pages:
+            img_path=uploads/p['image']
+            if img_path.exists():
+                b=img_path.read_bytes()
+                images.append(b)
+                digests.append(hashlib.sha256(b).hexdigest())
+        if not images:
+            return dict(submission_id=sid,transcribed=0,error='image_file_missing')
+        usage={}
+        try:
+            raw=settings._chat(config,images if len(images)>1 else images[0],_transcribe_prompt(pending_qs),4096,timeout=90,response_metadata=usage)
+        except Exception as exc:
+            return dict(submission_id=sid,transcribed=0,error=str(exc) or 'vision_call_failed')
+        mapped=_parse_transcribe_reply(raw,pending_qs)
+        if not mapped:
+            return dict(submission_id=sid,transcribed=0,error='no_readable_text')
+        now_ts=stamp();written=0
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            for q in pending_qs:
+                ans=mapped.get(q['id'])
+                if not ans:continue
+                rev=conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,q['id'])).fetchone()
+                if not rev or rev['confirmed'] or rev['teacher_edited']:continue
+                conn.execute('UPDATE reviews SET transcript=?,machine_text=? WHERE submission_id=? AND question_id=?',(ans,ans,sid,q['id']))
+                conn.execute(
+                    'INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
+                    (sid,q['id'],now_ts,canonical(dict(
+                        action='classroom_photo_transcription',
+                        student_answer=ans,
+                        page_id=pages[0]['id'],
+                        image_sha256=digests[0] if digests else '',
+                        model=usage.get('model',config.get('model','')),
+                        usage=usage.get('usage','unavailable'),
+                    ))),
+                )
+                written+=1
+            if written:
+                conn.execute("UPDATE submissions SET grading_state='final',grading_error='',updated_at=? WHERE id=?",(now_ts,sid))
+        return dict(submission_id=sid,transcribed=written)
+
+    @app.post('/api/assignments/<int:aid>/transcribe-photos')
+    def transcribe_assignment_photos(aid):
+        payload=request.get_json(silent=True) or {}
+        overwrite=bool(payload.get('overwrite',False))
+        with db() as conn:
+            assignment=row(conn,'assignments',aid)
+            if assignment['archived'] or row(conn,'classes',assignment['class_id'])['archived']:
+                abort(409,description='班级或作业已归档')
+            sids=[r[0] for r in conn.execute(
+                'SELECT DISTINCT sub.id FROM submissions sub '
+                'JOIN assignment_students ast ON ast.id=sub.assignment_student_id '
+                'JOIN pages p ON p.submission_id=sub.id '
+                'WHERE ast.assignment_id=? AND ast.exempt=0 ORDER BY sub.id',
+                (aid,),
+            )]
+        results=[];total_written=0;errors=[]
+        for sid in sids:
+            res=transcribe_submission_photos(sid,overwrite=overwrite)
+            results.append(res)
+            total_written+=res.get('transcribed',0)
+            if res.get('error'):errors.append(res)
+        return jsonify(processed=len(sids),transcribed=total_written,errors=errors,results=results)
 
     @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/feedback')
     def submission_feedback_create(sid,qid):
@@ -696,5 +965,6 @@ def register(app,db,row,stamp):
 
     app.extensions.update(scoring_accept_image_receipt=accept_image_receipt,scoring_job_step=step,scoring_enqueue=enqueue,
         scoring_current_hash=current_hash,scoring_selected_standard=bound_standard,
-        scoring_snapshot=snapshot,scoring_active_attempts=active_attempts,scoring_confirmed_feedback=feedback)
+        scoring_snapshot=snapshot,scoring_active_attempts=active_attempts,scoring_confirmed_feedback=feedback,
+        classroom_photo_transcribe=transcribe_submission_photos)
     app.extensions['scoring_endpoints'].update(set(app.view_functions)-before)
