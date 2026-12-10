@@ -37,6 +37,12 @@ def register(app,db,row,stamp,uploads,decode_photo):
           state TEXT NOT NULL,result TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,
           UNIQUE(owner_id,request_key));''')
         conn.execute("UPDATE practice_question_imports SET state='unknown' WHERE state='requesting' AND (COALESCE(json_extract(result,'$.purpose'),'')!='translation_image' OR json_extract(result,'$.raw_response') IS NULL)")
+        conn.executescript('''CREATE TABLE IF NOT EXISTS practice_feedback(
+          id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),
+          practice_id INTEGER NOT NULL REFERENCES practice_sessions(id),
+          category TEXT NOT NULL,message TEXT NOT NULL,
+          teacher_score_cents INTEGER,context_json TEXT NOT NULL,created_at TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS practice_feedback_owner_created ON practice_feedback(owner_id,created_at DESC);''')
 
     def call(path,value=None,method='POST',data=None):
         # Reuse the same server-only identity boundary as grading_jobs.
@@ -471,6 +477,87 @@ def register(app,db,row,stamp,uploads,decode_photo):
             conn.execute('UPDATE practice_sessions SET comparison=?,revision=revision+1 WHERE id=?',
                 (json.dumps(dict(score_cents=score,reason=reason,recorded_at=stamp(),input_hash=projected.get('input_hash'),attempt_id=projected.get('attempt_id'))),pid))
         return jsonify(dto(pid))
+
+    FEEDBACK_CATEGORIES=('score_bias','missing_or_copy','ocr_error','ui_or_feature','other')
+
+    @app.post('/api/practice/<int:pid>/feedback')
+    @serialized
+    def practice_feedback_create(pid):
+        value=payload(('category','message','teacher_score'))
+        category=value.get('category')
+        if category not in FEEDBACK_CATEGORIES:
+            abort(400,description='请选择有效的反馈类型')
+        msg=value.get('message')
+        if not isinstance(msg,str) or not msg.strip() or len(msg)>2000:
+            abort(400,description='请填写 2000 字以内的具体反馈说明')
+        item=dto(pid)
+        q=item['question']
+        teacher_score_cents=None
+        if value.get('teacher_score') not in (None,''):
+            try:
+                teacher_score_cents=points_to_cents(value['teacher_score'])
+            except (ValueError,TypeError):
+                abort(400,description='期望分数格式无效')
+            if not 0<=teacher_score_cents<=points_to_cents(q['points']):
+                abort(400,description='期望分数不能超出本题满分')
+        elif isinstance(item.get('comparison'),dict) and item['comparison'].get('score_cents') is not None:
+            teacher_score_cents=item['comparison']['score_cents']
+        proj=item.get('projection') or {}
+        ai_res=(item.get('native') or {}).get('ai_result') or {}
+        latest=item['history'][0] if item.get('history') else {}
+        std=(item.get('binding') or {}).get('standard') or {}
+        now=stamp()
+        ctx=dict(
+            practice_id=pid,
+            kind='translation' if q.get('scoring_mode')=='translation' else q.get('kind'),
+            points=q.get('points'),
+            question=dict(
+                source_text=q.get('source_text',''),
+                context=q.get('context',''),
+                answer=q.get('answer',''),
+                translation_requirements=q.get('translation_requirements',''),
+                writing_config=q.get('writing_config',''),
+            ),
+            transcript=item.get('transcript',''),
+            ai_score_cents=proj.get('suggested_score_cents'),
+            ai_components=proj.get('component_scores_cents'),
+            ai_feedback=ai_res.get('feedback',''),
+            comparison=item.get('comparison') or {},
+            teacher_score_cents=teacher_score_cents,
+            prompt_version=ai_res.get('prompt_version',''),
+            prompt_revision=ai_res.get('prompt_revision',''),
+            model=(latest.get('input_snapshot') or {}).get('model_identifier',''),
+            standard_id=std.get('scoring_standard_id'),
+            standard_version=std.get('version'),
+            captured_at=now,
+        )
+        with db() as conn:
+            owned(conn,pid)
+            fid=conn.execute(
+                'INSERT INTO practice_feedback(owner_id,practice_id,category,message,teacher_score_cents,context_json,created_at) VALUES(?,?,?,?,?,?,?)',
+                (g.teacher_id,pid,category,msg.strip(),teacher_score_cents,json.dumps(ctx,ensure_ascii=False),now),
+            ).lastrowid
+        return jsonify(feedback=dict(id=fid,practice_id=pid,category=category,message=msg.strip(),teacher_score_cents=teacher_score_cents,context=ctx,created_at=now)),201
+
+    @app.get('/api/practice/feedback')
+    def practice_feedback_list():
+        pid_raw=request.args.get('practice_id')
+        with db() as conn:
+            if pid_raw is not None:
+                try:pid=int(pid_raw)
+                except ValueError:abort(400,description='无效的试批编号')
+                rows=conn.execute(
+                    'SELECT id,practice_id,category,message,teacher_score_cents,context_json,created_at FROM practice_feedback WHERE owner_id=? AND practice_id=? ORDER BY id DESC LIMIT 50',
+                    (g.teacher_id,pid),
+                ).fetchall()
+            else:
+                rows=conn.execute(
+                    'SELECT id,practice_id,category,message,teacher_score_cents,context_json,created_at FROM practice_feedback WHERE owner_id=? ORDER BY id DESC LIMIT 50',
+                    (g.teacher_id,),
+                ).fetchall()
+        items=[dict(id=r['id'],practice_id=r['practice_id'],category=r['category'],message=r['message'],
+                    teacher_score_cents=r['teacher_score_cents'],context=json.loads(r['context_json']),created_at=r['created_at']) for r in rows]
+        return jsonify(items=items)
 
     import practice_prompt
     practice_prompt.register(app,db,row,stamp,owned=owned,idle=idle,payload=payload,call=call,dto=dto,serialized=serialized)

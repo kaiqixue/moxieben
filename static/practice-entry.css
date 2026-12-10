@@ -200,3 +200,28 @@
   .student-report-sheet{max-width:none}
   .sr-section,.sr-table tr{break-inside:avoid}
 }
+
+/* Shanghai Summary Writing & Teacher Adjust / Feedback */
+.word-count-ok{color:#296d49 !important;font-weight:600}
+.word-count-near{color:#b45309 !important;font-weight:600;background:#fffbeb;padding:2px 8px;border-radius:999px}
+.word-count-over{color:#be123c !important;font-weight:700;background:#fff1f2;padding:2px 8px;border-radius:999px}
+.summary-badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:600;margin-right:6px}
+.summary-badge.is-met,.summary-badge.is-term{background:#edf7f1;color:#296d49}
+.summary-badge.is-partial,.summary-badge.is-lift{background:#fffbeb;color:#b45309}
+.summary-badge.is-missing,.summary-badge.is-sentence,.summary-badge.is-warn{background:#fff1f2;color:#be123c}
+.practice-copying-card{padding:10px 12px;border:1px solid #e7e5e4;border-radius:10px;background:#fafaf9;margin:8px 0}
+.practice-copying-card p{margin:4px 0}
+.practice-compression-tip{margin:12px 0;padding:10px 14px;background:#fffbeb;border-left:3px solid #d97706;border-radius:8px;color:#78350f}
+.sr-sample{padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}
+.practice-teacher-score-badge{display:inline-flex;align-items:center;gap:6px;margin:4px 0 8px;padding:4px 10px;border-radius:999px;background:#edf7f1;color:#1e4630;font-size:13px;font-weight:600}
+.practice-teacher-adjust{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;background:#f8fafc}
+.practice-teacher-adjust summary{cursor:pointer;font-weight:600;color:#334155}
+.practice-teacher-adjust form{margin-top:10px;display:grid;gap:8px}
+.practice-feedback-dialog{width:min(540px,92vw);padding:0;border:0;border-radius:16px;box-shadow:0 24px 64px #0f172a38;overflow:hidden}
+.practice-feedback-dialog::backdrop{background:#0f172a66}
+.practice-feedback-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#f8fafc;border-bottom:1px solid #e2e8f0}
+.practice-feedback-body{padding:16px 18px;display:grid;gap:10px}
+.practice-feedback-context{padding:8px 12px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;font-size:12px;color:#4c1d95}
+.practice-feedback-list{margin-top:8px;display:grid;gap:8px}
+.practice-feedback-item{padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;font-size:13px}
+.practice-feedback-item p{margin:4px 0}

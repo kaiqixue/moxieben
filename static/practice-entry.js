@@ -6,7 +6,7 @@ const PracticeEntry = (() => {
     essay: {label:'作文', placeholder:'在这里粘贴学生作文，或拖入图片、Word、TXT 文件。', dimensions:'内容 10 · 语言 10 · 组织结构 5', points:25},
     application: {label:'应用文', placeholder:'粘贴邮件、书信、通知等学生作答，或拖入文件。', dimensions:'内容 10 · 语言 10 · 组织结构 5', points:25},
     translation: {label:'中译英', placeholder:'粘贴学生英文译文，中文原题收在下方「题目与要求」。', dimensions:'按本题满分及指定词要求换算', points:5},
-    summary: {label:'概要写作', placeholder:'粘贴学生概要，阅读原文和核心要点填在下方。', dimensions:'内容 4 · 概括表达 2 · 语言 3 · 组织 1', points:10},
+    summary: {label:'概要写作', placeholder:'粘贴学生概要（建议 ≤60 词），阅读原文填在下方。', dimensions:'内容 5 · 语言 5（A–F 六档，≤60 词）', points:10},
     summary_cloze: {label:'概要填空', placeholder:'按 s1: 答案 的形式粘贴逐空作答，也可在建题后逐空核对。', dimensions:'按模板逐空评分', points:2}
   };
   let selected = 'essay';
@@ -58,22 +58,22 @@ const PracticeEntry = (() => {
         <div id="entry-image-preview"></div><span class="entry-scan" aria-hidden="true"></span>
       </div>
       <label class="entry-confirm" id="entry-ocr-confirm" hidden><input id="entry-verified" type="checkbox">我已对照原图核对识别文字，保留了学生原有错误</label>
-      <details class="entry-fold" id="entry-topic"><summary>题目与要求<span id="entry-topic-badge">选填</span></summary><div class="entry-fold-body">
-        <label class="field">${selected==='translation'?'中文原题':selected==='summary'||selected==='summary_cloze'?'写作要求':'写作题目'}<textarea name="question" rows="2" maxlength="4000"></textarea></label>
+      <details class="entry-fold" id="entry-topic" ${selected==='summary'?'open':''}><summary>题目与要求<span id="entry-topic-badge">选填</span></summary><div class="entry-fold-body">
+        <label class="field">${selected==='translation'?'中文原题':selected==='summary'||selected==='summary_cloze'?'写作要求（选填）':'写作题目'}<textarea name="question" rows="2" maxlength="4000"></textarea></label>
         <div ${selected==='summary'||selected==='summary_cloze'?'':'hidden'}>
-          <label class="field">阅读原文<textarea name="source_passage" rows="3" maxlength="4000"></textarea></label>
-          <label class="field" ${selected==='summary'?'':'hidden'}>核心内容要点（一行一项）<textarea name="key_points" rows="2"></textarea></label>
+          <label class="field">阅读原文${selected==='summary'?'（必填）':''}<textarea name="source_passage" rows="4" maxlength="4000" placeholder="粘贴阅读理解原文（支持 4000 字以内）"></textarea></label>
+          <label class="field" ${selected==='summary'?'':'hidden'}>核心内容要点（选填，留空由AI从原文提炼，一行一项）<textarea name="key_points" rows="2" placeholder="可选：每行写一条核心要点；留空则由AI先从原文提炼要点再逐条核对"></textarea></label>
           <label class="field" ${selected==='summary_cloze'?'':'hidden'}>概要填空模板<textarea name="template" rows="2" placeholder="The students {{s1}} together."></textarea></label>
         </div>
         <label class="field">参考译文／范文（选填）<textarea name="reference" rows="2" maxlength="4000"></textarea></label>
         <div class="entry-file-row"><label class="entry-file-label">导入题目文件<input id="entry-topic-file" type="file" accept="image/png,image/jpeg,.docx,.txt,text/plain"></label><span id="entry-topic-file-state"></span></div>
       </div></details>
       <details class="entry-fold"><summary>补充批改要求<span>选填</span></summary><div class="entry-fold-body"><label class="field">补充批改要求<textarea name="instructions" rows="2" maxlength="4000" placeholder="例如：接受合理改写，重点关注时态。"></textarea></label></div></details>
-      <div class="entry-options"><label>满分<input name="points" type="number" min="0.01" max="1000" step="0.01" value="${mode.points}"></label><span id="entry-dimensions">${mode.dimensions}</span></div>
+      <div class="entry-options"><label>满分<input name="points" type="number" min="0.01" max="1000" step="0.01" value="${mode.points}"></label>${selected==='summary'?'<label>超词规则<select name="word_policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（超词仅提醒，不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''}<span id="entry-dimensions">${mode.dimensions}</span></div>
       <input type="hidden" name="kind" value="${selected==='application'?'essay':selected}">
       <button class="btn primary entry-primary" type="submit">开始批改<span>Ctrl + Enter</span></button>
       <p id="practice-quick-status" role="status" aria-live="polite"></p>
-      <p class="entry-scope" id="entry-scope">${selected==='essay'||selected==='application'?'题目选填；未附题目也按内容、语言、组织结构给出建议总分，内容评价文章本身。':'本题需要对应的原题或阅读材料。'}</p>
+      <p class="entry-scope" id="entry-scope">${selected==='essay'||selected==='application'?'题目选填；未附题目也按内容、语言、组织结构给出建议总分，内容评价文章本身。':selected==='summary'?'参照上海高三一模 A–F 六档（内容 5 + 语言 5，≤60 词）；必填阅读原文，核心要点可留空由 AI 提炼。':'本题需要对应的原题或阅读材料。'}</p>
     </div>`;
     const saved=drafts.get(selected);
     if(saved){for(const [name,value] of Object.entries(saved))if(form.elements[name])form.elements[name].value=value;
@@ -87,16 +87,27 @@ const PracticeEntry = (() => {
   function capture() {
     const form=q('#practice-text-quick');
     if(!form||form.hidden||!form.dataset.entryKind) return;
-    drafts.set(form.dataset.entryKind,{imageUrl:form.dataset.imageUrl||'',verified:q('#entry-verified').checked,...Object.fromEntries(['answer','question','reference','instructions','points','source_passage','key_points','template'].map(name=>[name,form.elements[name]?.value||'']))});
+    drafts.set(form.dataset.entryKind,{imageUrl:form.dataset.imageUrl||'',verified:q('#entry-verified').checked,...Object.fromEntries(['answer','question','reference','instructions','points','source_passage','key_points','template','word_policy'].map(name=>[name,form.elements[name]?.value||'']))});
   }
   function update(form) {
     const f=form.elements;
     const count=f.answer.value.trim().match(/\S+/g)?.length||0;
-    q('#entry-count').textContent=count+' 词';
+    const countEl=q('#entry-count');
+    if(selected==='summary'){
+      const over=count-60;
+      countEl.textContent=over>0?`${count} / 60 词（超 ${over} 词）`:`${count} / 60 词`;
+      countEl.classList.toggle('word-count-ok',count>0&&count<=60);
+      countEl.classList.toggle('word-count-near',over>0&&over<=5);
+      countEl.classList.toggle('word-count-over',over>5);
+    } else {
+      countEl.textContent=count+' 词';
+      countEl.classList.remove('word-count-ok','word-count-near','word-count-over');
+    }
     const attached=Boolean(f.question.value.trim()||f.source_passage.value.trim()||f.template.value.trim());
     q('#entry-topic-badge').textContent=attached?'已附带题目':['essay','application'].includes(selected)?'选填':'按题型补充';q('#entry-topic-badge').classList.toggle('attached',attached);
     const dims=q('#entry-dimensions');
     if(['essay','application'].includes(selected)){const n=Number(f.points.value);dims.textContent=`内容 ${numberText(n*.4)} · 语言 ${numberText(n*.4)} · 组织结构 ${numberText(n*.2)}`;}
+    if(selected==='summary'){const n=Number(f.points.value);dims.textContent=`内容 ${numberText(n*.5)} · 语言 ${numberText(n*.5)}（A–F 六档，≤60 词）`;}
     if(selected==='translation') dims.textContent='指定词 35% / 30% / 20% / 15%；无指定词 47% / 38% / 15%';
     capture();
   }
@@ -110,9 +121,9 @@ const PracticeEntry = (() => {
     if(!q('#entry-ocr-confirm').hidden&&!q('#entry-verified').checked) throw Error('请先对照原图核对识别文字并勾选确认。');
     const f=form.elements, kind=f.kind.value;
     if(!f.answer.value.trim()) { f.answer.focus(); throw Error('请先放入学生作答。'); }
-    if(kind==='translation'&&!f.question.value.trim()||kind==='summary'&&(!f.source_passage.value.trim()||!f.key_points.value.trim())||kind==='summary_cloze'&&!f.template.value.includes('{{')) {
+    if(kind==='translation'&&!f.question.value.trim()||kind==='summary'&&!f.source_passage.value.trim()||kind==='summary_cloze'&&!f.template.value.includes('{{')) {
       q('#entry-topic').open=true;
-      throw Error(kind==='translation'?'请在「题目与要求」中补充中文原题。':kind==='summary'?'请补充阅读原文与核心内容要点。':'请补充带 {{slot_id}} 的概要填空模板。');
+      throw Error(kind==='translation'?'请在「题目与要求」中补充中文原题。':kind==='summary'?'请在「题目与要求」中补充阅读原文。':'请补充带 {{slot_id}} 的概要填空模板。');
     }
     if(kind==='summary_cloze')slotAnswers(f.answer.value,f.template.value);
     return !f.question.value.trim()&&(kind==='essay');
