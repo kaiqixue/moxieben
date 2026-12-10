@@ -114,7 +114,7 @@ const Practice=(()=>{
     const p=current,q=p.question,c=JSON.parse(q.writing_config||'{}'),kind=taskKind(),directImage=['essay','translation'].includes(kind),imageHref=`/practice?view=image&kind=${encodeURIComponent(kind)}${p.image_id?'&source_practice_id='+p.id:''}`;
     const imageAction=directImage?`<a class="btn" href="${imageHref}" data-nav>${p.image_id?'用这张原图逐题批改':'上传图片直接批改（支持一页多题）'}</a>`:'<button type="button" class="btn" data-practice="image-mode" aria-pressed="'+Boolean(p.image_id)+'">上传图片</button>';
     const legacyImage=directImage?'':`<div id="practice-image-controls" ${p.image_id?'':'hidden'}><label class="field">单题作答图片（JPG / PNG）<input id="practice-file" type="file" accept="image/png,image/jpeg"></label><div class="button-row"><button class="btn" data-practice="upload-ocr">${localOcrPreview()?'上传并本地识别':'上传并识别'}</button><button class="btn" data-practice="ocr" ${p.image_id?'':'hidden'}>重新识别已保存图片</button><details><summary>只存图与原始记录</summary><button class="btn" data-practice="upload">仅保存原图，不识别</button><pre class="practice-result">${escapeHTML(p.ocr_result.text||p.ocr_result.error||'尚未识别')}</pre></details></div><p class="tiny muted">${localOcrPreview()?'仅本机识别，不上传云端、不自动纠错；请先核对否定、拼写、语法和题号。':'选择文件不会发送。识别可能计费；识别后核对，不会自动评分。'}</p></div>`;
-    $('#practice-input').innerHTML=`<section class="card"><div class="card-content form-grid"><h2>${kind==='essay'?'学生作文':'学生作答'}</h2><div id="practice-question-strip" class="practice-question" tabindex="-1"><small>${escapeHTML(labels[kind])} · 满分${numberText(q.points)}分</small><p><strong>${escapeHTML(q.source_text||c.requirements||q.context||'')}</strong></p>${q.answer?'<details><summary>参考答案</summary><p>'+escapeHTML(q.answer)+'</p></details>':''}</div><div class="practice-answer-modes" role="group" aria-label="作答来源"><button type="button" class="btn" data-practice="text-mode" aria-pressed="${!p.image_id}">粘贴文字</button>${imageAction}</div>${legacyImage}<div id="practice-image-status" role="status" aria-live="polite"></div>${!directImage&&localOcrPreview()&&p.ocr_result.text?`<details id="practice-ocr-original"><summary>查看原始识别文字（手工修改不改变此记录）</summary><pre class="practice-result">${escapeHTML(p.ocr_result.text)}</pre></details>`:''}<div class="practice-answer-layout ${p.image_url?'has-image':''}"><div id="practice-image-preview" ${p.image_url?'':'hidden'}>${p.image_url?`<a target="_blank" rel="noopener" href="${escapeHTML(p.image_url)}"><img src="${escapeHTML(p.image_url)}" alt="本次试批保留的原图"></a><small>点击原图放大</small>`:''}</div><div><label class="field">学生作答<textarea id="practice-answer" maxlength="20000" rows="9" placeholder="粘贴这一题的学生答案；无需姓名或班级。">${escapeHTML(p.transcript||p.ocr_result.text||'')}</textarea></label><section id="practice-annotated-paper" aria-label="原文批注与修改预览" hidden></section><div id="practice-slot-answers"></div><label id="practice-verify-row" class="inline-check"><input id="practice-verified" type="checkbox" ${p.transcript_verified?'checked':''}>我已核对识别文字</label></div></div><div id="practice-supplement"></div><button class="btn primary practice-grade" data-practice="grade">开始批改</button><details class="practice-save-later"><summary>仅保存作答，稍后评分</summary><button class="btn" data-practice="save-text">保存核对文字</button></details><p class="tiny muted">文字评分会自动保存作答。仅给批改建议，不写入正式成绩；刷新不会重新调用。</p></div></section>`;
+    $('#practice-input').innerHTML=`<section class="card"><div class="card-content form-grid"><h2>${kind==='essay'?'学生作文':'学生作答'}</h2><div id="practice-question-strip" class="practice-question" tabindex="-1"><small>${escapeHTML(labels[kind])} · 满分${numberText(q.points)}分${p.source_import_id?` · <a href="/practice?view=image&image=${p.source_import_id}" data-nav>返回图片批改记录</a>`:''}</small><p><strong>${escapeHTML(q.source_text||c.requirements||q.context||'')}</strong></p>${q.answer?'<details><summary>参考答案</summary><p>'+escapeHTML(q.answer)+'</p></details>':''}</div><div class="practice-answer-modes" role="group" aria-label="作答来源"><button type="button" class="btn" data-practice="text-mode" aria-pressed="${!p.image_id}">粘贴文字</button>${imageAction}</div>${legacyImage}<div id="practice-image-status" role="status" aria-live="polite"></div>${!directImage&&localOcrPreview()&&p.ocr_result.text?`<details id="practice-ocr-original"><summary>查看原始识别文字（手工修改不改变此记录）</summary><pre class="practice-result">${escapeHTML(p.ocr_result.text)}</pre></details>`:''}<div class="practice-answer-layout ${p.image_url?'has-image':''}"><div id="practice-image-preview" ${p.image_url?'':'hidden'}>${p.image_url?`<a target="_blank" rel="noopener" href="${escapeHTML(p.image_url)}"><img src="${escapeHTML(p.image_url)}" alt="本次试批保留的原图"></a><small>点击原图放大</small>`:''}</div><div><label class="field">学生作答<textarea id="practice-answer" maxlength="20000" rows="9" placeholder="粘贴这一题的学生答案；无需姓名或班级。">${escapeHTML(p.transcript||p.ocr_result.text||'')}</textarea></label><section id="practice-annotated-paper" aria-label="原文批注与修改预览" hidden></section><div id="practice-slot-answers"></div><label id="practice-verify-row" class="inline-check"><input id="practice-verified" type="checkbox" ${p.transcript_verified?'checked':''}>我已核对识别文字</label></div></div><div id="practice-supplement"></div><button class="btn primary practice-grade" data-practice="grade">开始批改</button><details class="practice-save-later"><summary>仅保存作答，稍后评分</summary><button class="btn" data-practice="save-text">保存核对文字</button></details><p class="tiny muted">文字评分会自动保存作答。仅给批改建议，不写入正式成绩；刷新不会重新调用。</p></div></section>`;
   }
   const localOcrPreview=()=>Boolean($('meta[name=practice-local-ocr]'));
   const ocrConfigured=c=>Boolean(c.provider==='paddle_cloud'?c.paddle_token_configured:c.provider==='openai_compatible'&&c.api_key_configured&&c.base_url&&c.model);
@@ -204,7 +204,7 @@ const Practice=(()=>{
   function steps(){const edited=answerEdited(),done=[Boolean(current),Boolean(current?.transcript_verified)&&!edited,Boolean(current?.projection?.suggested_score_cents!=null&&current.projection.applicability==='valid')&&!edited],active=!current?0:edited?1:waiting||current.history.length?2:1;for(const [i,el]of $$('.practice-steps button').entries()){el.classList.toggle('is-done',done[i]);el.setAttribute('aria-current',active===i?'step':'false');el.querySelector('span').textContent=done[i]?'✓':String(i+1);if(i===0)el.dataset.target=current?'#practice-question-strip':'#practice-create';}}
 
   function guidance(){const p=current,codes=p.projection?.reason_codes||[];let text,action='focus-answer',button='输入学生答案';
-    if(gradeError?.id===p.id){const imageLink=['essay','translation'].includes(taskKind())?'<a class="btn" href="/practice?view=image&kind='+encodeURIComponent(taskKind())+(p.image_id?'&source_practice_id='+p.id:'')+'" data-nav>'+(p.image_id?'用原图按题逐题批改':'上传图片批改（支持多题）')+'</a>':'';return '<div class="notice error" role="alert" data-practice-grade-error><p>'+escapeHTML(gradeError.message)+'</p>'+imageLink+'<button class="btn" data-practice="new">重新录入题目</button></div>';}
+    if(gradeError?.id===p.id){const imageLink=p.image_id&&['essay','translation'].includes(taskKind())?'<a class="btn" href="/practice?view=image&kind='+encodeURIComponent(taskKind())+'&source_practice_id='+p.id+'" data-nav>用原图按题逐题批改</a>':'';return '<div class="notice error" role="alert" data-practice-grade-error><p>'+escapeHTML(gradeError.message)+'</p><p class="tiny muted">本次未生成有效评分；如尚未发起模型请求则不计费，请先核对输入后再决定是否重试。</p>'+imageLink+'<button class="btn" data-practice="focus-answer">返回修改作答</button><button class="btn" data-practice="new">重新录入题目</button></div>';}
     if(pipeline||waiting||['pending','requesting'].includes(p.projection?.execution_state)||['queued','running'].includes(p.standard_request?.job?.state))return '<div class="practice-guidance"><p>正在处理本次批改，请稍候。刷新只读取进度，不会重复请求。</p></div>';
     if(answerEdited()){text='新作答尚未评分。点击开始评分会保存当前文字并生成新建议，原评分保留在历史中。';action='grade';button='开始评分';}
     else if(!p.transcript.trim()){text='请输入或上传学生作答内容，再点击开始评分。';}
@@ -372,7 +372,7 @@ const Practice=(()=>{
   function result(){const p=current,edited=answerEdited(),outdated=edited||gradeError?.id===p.id||p.projection?.applicability==='stale'||Boolean(p.image_id&&!p.transcript_verified),proj=outdated?{...p.projection,applicability:'stale',suggested_score_cents:null,component_scores_cents:null,evidence:[]}:p.projection||{},r=outdated?{}:p.native.ai_result||{},latest=p.history[0];const status=gradeError?.id===p.id?'评分未完成，请查看原因':edited?'新作答尚未评分':outdated?'作答或要求已更新，尚未评分':r.partial_result?'部分评价已保存，尚无总分':!p.binding.standard&&p.standard_request?.state==='failed'?'本题细则准备未完成':({not_requested:'等待开始评分',requesting:'正在评分',succeeded:'建议已保存',failed:'评分未完成',unknown:'请求结果未知，需人工核查'}[proj.execution_state]||'待核对');
     const quick=p.binding.standard?.definition.source_metadata.source_version==='practice-translation-quick-v1';
     waiting=Boolean(jobId||['queued','running'].includes(p.standard_request?.job?.state)||latest&&['pending','requesting'].includes(latest.state)||proj.execution_state==='requesting');
-    let html=`<p><strong>${status}</strong>${!outdated&&({valid:'',stale:' · 要求已变化，请重新评分',needs_review:' · 需人工复核',unverifiable_legacy:' · 历史信息不足，请重新评分'})[proj.applicability]||''}</p>${proj.suggested_score_cents==null?guidance():`<h2 class="practice-score">AI 建议 ${money(proj.suggested_score_cents)} <small>/ ${numberText(p.question.points)}</small></h2><p class="tiny muted">仅为建议，不写入教师最终成绩。</p>`}${quick?'<p class="tiny muted">通用课堂整句粗评：满分／半分／零分，未人工逐项审核，非官方阅卷档位。细分给分请调整高级细则。</p>':''}${taskKind()==='essay'?'':`<div class="practice-dimensions">${Object.entries(r.score_cap_applied&&r.uncapped_component_scores_cents||proj.component_scores_cents||{}).filter(([d])=>(!quick||d==='semantic')&&(proj.scoring_dimensions?.[d]??1)>0).map(([d,n])=>`<span>${quick?'整句':escapeHTML(dimensionLabel(d))} ${money(n)} / ${money(proj.scoring_dimensions?.[d])}</span>`).join('')}</div>`}<div class="practice-summary">${escapeHTML(proj.suggested_score_cents==null&&r.feedback===r.review_reason?'':r.feedback||r.overall_feedback||'')}</div>`;
+    let html=`<p><strong>${status}</strong>${!outdated&&({valid:'',stale:' · 要求已变化，请重新评分',needs_review:' · 需人工复核',unverifiable_legacy:' · 历史信息不足，请重新评分'})[proj.applicability]||''}</p>${proj.suggested_score_cents==null?guidance():`<h2 class="practice-score">AI 建议 ${money(proj.suggested_score_cents)} <small>/ ${numberText(p.question.points)}</small></h2><p class="tiny muted">仅为建议，不写入教师最终成绩。</p>`}${!outdated&&(proj.suggested_score_cents!=null||r.partial_result)?'<div class="practice-report-actions"><button type="button" class="btn small" data-practice="print-student-report">预览 / 打印学生版 PDF</button></div>':''}${quick?'<p class="tiny muted">通用课堂整句粗评：满分／半分／零分，未人工逐项审核，非官方阅卷档位。细分给分请调整高级细则。</p>':''}${taskKind()==='essay'?'':`<div class="practice-dimensions">${Object.entries(r.score_cap_applied&&r.uncapped_component_scores_cents||proj.component_scores_cents||{}).filter(([d])=>(!quick||d==='semantic')&&(proj.scoring_dimensions?.[d]??1)>0).map(([d,n])=>`<span>${quick?'整句':escapeHTML(dimensionLabel(d))} ${money(n)} / ${money(proj.scoring_dimensions?.[d])}</span>`).join('')}</div>`}<div class="practice-summary">${escapeHTML(proj.suggested_score_cents==null&&r.feedback===r.review_reason?'':r.feedback||r.overall_feedback||'')}</div>`;
     if(taskKind()==='essay'&&proj.suggested_score_cents!=null)html+=scoreBars(proj);
     if(r.prompt_version==='practice-essay-bands-v2')html+='<section class="practice-score-calculation"><p>'+(r.partial_result?'部分分项待确认':'定档原分 '+money(r.base_score_cents)+' 分')+(r.word_count!=null?' · '+escapeHTML(String(r.word_count))+'词，要求'+escapeHTML(wordRangeLabel(r.word_range)):'')+(r.word_count_penalty_enabled===false?' · 本题免字数处罚':'')+'</p>'+(r.total_adjustments||[]).map(a=>'<p>'+escapeHTML(a.reason)+'：'+money(a.delta_cents)+' 分</p>').join('')+'<p class="tiny muted">高中作文项目试行细则 v2 · 分维定档，0.5分计分 · 提示词 '+escapeHTML(r.prompt_revision||'历史未记录')+' · '+(r.template_binding==='frozen'?'规则与提示词已固定':'历史模板未固定，不能据当前文件还原')+(latest?' · '+escapeHTML(dateText(latest.created_at)):'')+'。仅针对当前已保存作答，待教师终审。</p></section>';
     if(r.score_cap_applied)html+='<p class="notice">'+escapeHTML(r.score_cap_reason)+'</p>';
@@ -429,6 +429,7 @@ const Practice=(()=>{
         if(action==='reuse'){if(dirty.size&&!confirm('有未保存内容，确定沿用题目并开始新答案吗？'))return;const source=b.dataset.id?await api('/api/practice/'+b.dataset.id):current;if(!source)throw Error('请先选择已有题目');const r=await api('/api/practice/'+source.id+'/reuse',{method:'POST',body:{request_key:reuseKey,revision:source.revision}});pendingAnswer='';await load(r.id,true);await history();message(r.binding.standard?'已沿用同题及审核标准，请放入另一份学生答案。':'已沿用题目，请补齐审核标准并放入学生答案。');}
       });return;
     }
+    if(action==='print-student-report'){if(current)openStudentReport(current);return;}
     if(action==='step'){focusArea(b.dataset.target);return;}
     if(action==='focus-answer'){focusArea('#practice-answer');return;}
     if(action==='focus-verify'){focusArea('#practice-verified');return;}
@@ -460,5 +461,80 @@ const Practice=(()=>{
     // The shared click helper unlocks its button; async grading stays locked until the saved job ends.
     if(action==='grade'||action==='guided-grade')result();
   });
-  return{render,hasDirty:()=>location.pathname==='/practice'&&(dirty.size>0||typeof PracticeBatch!=='undefined'&&PracticeBatch.hasDirty())};
+  function dimensionLabelFor(d,item){
+    const ver=item?.binding?.standard?.definition?.source_metadata?.source_version;
+    return ['teacher-translation-percent-v1','teacher-translation-percent-v2'].includes(ver)?({semantic:'语义完整性与准确性',grammar:'语法与语言规范性',completeness:'指定词汇运用',expression:'表达地道性与适配性'}[d]||dims[d]||d):(dims[d]||d);
+  }
+  function buildCorrectionRows(errors,text){
+    const chars=Array.from(text||''),rows=[],seen=new Set();
+    for(const e of errors||[]){
+      const quote=e.quote||e.student_segment||'',fix=e.suggestion||e.suggested_correction||'';
+      if(!quote)continue;
+      const length=Array.from(quote).length,first=(text||'').indexOf(quote);
+      const valid=Number.isInteger(e.start)&&e.start>=0&&e.end===e.start+length&&chars.slice(e.start,e.end).join('')===quote;
+      if(!valid&&(first<0||(text||'').indexOf(quote,first+1)>=0))continue;
+      const start=valid?e.start:Array.from((text||'').slice(0,first)).length,end=start+length;
+      const k=JSON.stringify([start,end,fix]);
+      if(seen.has(k))continue;
+      seen.add(k);
+      rows.push({start,end,quote,fix,reason:e.explanation||e.reason||'',advanced:e.advanced});
+    }
+    return rows;
+  }
+  function buildStudentReportHtml(item,options={}){
+    const includeRadar=options.includeRadar!==false,includeAdvanced=options.includeAdvanced!==false;
+    const q=item.question||{},cfg=(()=>{try{return typeof q.writing_config==='string'?JSON.parse(q.writing_config||'{}'):(q.writing_config||{});}catch{return {};}})();
+    const kind=q.scoring_mode==='translation'?'translation':(q.kind||item.kind||'essay');
+    const titleMap={essay:'英语作文批改反馈（学生版）',translation:'英语中译英批改反馈（学生版）',summary:'英语概要写作批改反馈（学生版）',summary_cloze:'英语概要填空批改反馈（学生版）'};
+    const bandNames={b1:'一档',b2:'二档',b3:'三档',b4:'四档',b5:'五档'};
+    const proj=item.projection||{},r=item.native?.ai_result||{},text=item.transcript??item.student_answer??'';
+    const topic=q.source_text||cfg.requirements||q.context||item.source_text||'';
+    const isGeneral=topic.startsWith('通用作文整体评分（未提供原题）')||topic.startsWith('通用作文语言评阅（未提供原题）');
+    const rows=buildCorrectionRows(r.errors||item.errors,text).sort((a,b)=>a.start-b.start);
+    const chars=Array.from(text);let end=0,markedText='';
+    rows.forEach((row,idx)=>{if(row.start<end)return;markedText+=escapeHTML(chars.slice(end,row.start).join(''))+'<span class="sr-mark">'+escapeHTML(row.quote)+'<sup>['+(idx+1)+']</sup></span>';end=row.end;});
+    markedText+=escapeHTML(chars.slice(end).join(''));
+    const maxPts=q.points!=null?numberText(q.points):(proj.max_points_cents!=null?numberText(proj.max_points_cents/100):'');
+    const totalLine=proj.suggested_score_cents!=null?`${money(proj.suggested_score_cents)} / ${maxPts} 分`:'部分分项已评（待教师复核总分）';
+    const comps=r.component_reviews||item.component_reviews||{};
+    const compRows=Object.entries(comps).map(([d,v])=>`<tr><td>${escapeHTML(dimensionLabelFor(d,item))}${v.band_id?'（'+escapeHTML(bandNames[v.band_id]||v.band_id)+'）':''}</td><td>${v.score_cents==null?'待核':money(v.score_cents)+' 分'}</td><td>${escapeHTML(reasonText(v.reason))}</td></tr>`).join('');
+    const radarHtml=includeRadar&&kind==='essay'&&!r.partial_result&&proj.suggested_score_cents!=null?`<div class="sr-radar">${scoreRadar(proj,r,false)}</div>`:'';
+    const metaBits=[];
+    if(r.word_count!=null)metaBits.push(`词数：${r.word_count} 词`);
+    if(r.word_range&&(r.word_range[0]!=null||r.word_range[1]!=null))metaBits.push(`要求：${wordRangeLabel(r.word_range)}`);
+    if(r.word_count_penalty_enabled===false)metaBits.push('本题不按字数扣分');
+    const adjustments=(r.total_adjustments||[]).map(a=>`<p class="sr-adjust">${escapeHTML(a.reason)}：${money(a.delta_cents)} 分</p>`).join('');
+    const correctionTable=rows.length?`<section class="sr-section"><h3>逐句修改清单</h3><table class="sr-table"><thead><tr><th>#</th><th>原文片段</th><th>建议修改</th><th>说明</th></tr></thead><tbody>${rows.map((row,i)=>`<tr><td>[${i+1}]</td><td>${escapeHTML(row.quote)}</td><td>${row.fix?escapeHTML(row.fix):'—'}${includeAdvanced&&row.advanced?`<div class="sr-advanced"><strong>进阶表达：</strong>${escapeHTML(row.advanced)}</div>`:''}</td><td>${escapeHTML(row.reason)}</td></tr>`).join('')}</tbody></table></section>`:'';
+    const taskFb=(r.task_feedback||[]).length?`<section class="sr-section"><h3>内容与任务提示</h3>${r.task_feedback.map(i=>`<p>${i.task_quote?'<strong>题目要求：</strong>'+escapeHTML(i.task_quote)+' — ':''}${escapeHTML(i.explanation)}</p>`).join('')}</section>`:'';
+    const firstChange=r.next_steps?.[0]||item.priority_action?`<section class="sr-section sr-priority"><h3>最优先修改建议</h3><p>${escapeHTML(r.next_steps?.[0]||item.priority_action)}</p></section>`:'';
+    return `<article class="student-report-sheet"><header class="sr-header"><div><h2>${escapeHTML(titleMap[kind]||'英语作业批改反馈（学生版）')}</h2>${metaBits.length?`<p class="sr-meta">${escapeHTML(metaBits.join(' · '))}</p>`:''}</div><div class="sr-score-box"><span>参考得分</span><strong>${escapeHTML(totalLine)}</strong></div></header>${topic?`<section class="sr-section sr-topic"><h3>题目要求</h3><p>${escapeHTML(isGeneral?'通用作文整体评阅（未提供原题）':topic)}</p></section>`:''}${r.feedback||item.feedback?`<section class="sr-section"><h3>整体评语</h3><p>${escapeHTML(r.feedback||item.feedback)}</p></section>`:''}${firstChange}${adjustments}${compRows?`<section class="sr-section"><h3>分项评价</h3><table class="sr-table"><thead><tr><th>维度</th><th>得分</th><th>评语</th></tr></thead><tbody>${compRows}</tbody></table></section>`:''}${radarHtml}${taskFb}<section class="sr-section"><h3>学生原文（含标注位置）</h3><div class="sr-essay">${markedText}</div></section>${correctionTable}<footer class="sr-footer">本报告为 AI 辅助学习反馈，仅供订正参考；最终成绩以教师评定为准。</footer></article>`;
+  }
+  function openStudentReport(item){
+    let printRoot=document.getElementById('student-report-print-root');
+    if(!printRoot){printRoot=document.createElement('div');printRoot.id='student-report-print-root';document.body.append(printRoot);}
+    let dialog=document.getElementById('student-report-dialog');
+    if(!dialog){
+      dialog=document.createElement('dialog');dialog.id='student-report-dialog';dialog.className='student-report-dialog';
+      dialog.innerHTML='<div class="sr-dialog-bar"><strong>学生版批改报告预览</strong><div class="sr-dialog-controls"><label><input type="checkbox" data-sr-opt="radar" checked>含三维评分图</label><label><input type="checkbox" data-sr-opt="advanced" checked>含进阶表达</label><button type="button" class="btn primary small" data-sr-print>打印 / 另存为 PDF</button><button type="button" class="btn small" data-sr-close>关闭</button></div></div><div class="sr-dialog-body"></div>';
+      document.body.append(dialog);
+      dialog.addEventListener('click',e=>{
+        if(e.target.closest('[data-sr-close]')||e.target===dialog)dialog.close();
+        if(e.target.closest('[data-sr-print]'))window.print();
+      });
+    }
+    const renderBoth=()=>{
+      const opts={includeRadar:dialog.querySelector('[data-sr-opt="radar"]').checked,includeAdvanced:dialog.querySelector('[data-sr-opt="advanced"]').checked};
+      const html=buildStudentReportHtml(item,opts);
+      dialog.querySelector('.sr-dialog-body').innerHTML=html;
+      printRoot.innerHTML=html;
+    };
+    const q=item.question||{},kind=q.scoring_mode==='translation'?'translation':(q.kind||item.kind||'essay');
+    const radarOpt=dialog.querySelector('[data-sr-opt="radar"]');
+    radarOpt.closest('label').hidden=kind!=='essay';
+    dialog.onchange=renderBoth;
+    renderBoth();
+    if(typeof dialog.showModal==='function'){if(!dialog.open)dialog.showModal();}
+    else dialog.setAttribute('open','');
+  }
+  return{render,hasDirty:()=>location.pathname==='/practice'&&(dirty.size>0||typeof PracticeBatch!=='undefined'&&PracticeBatch.hasDirty()),scoreBars,scoreRadar,diffWords,buildCorrectionRows,dimensionLabelFor,reasonText,wordRangeLabel,buildStudentReportHtml,openStudentReport};
 })();

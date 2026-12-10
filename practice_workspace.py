@@ -67,13 +67,15 @@ def register(app,db,row,stamp,uploads,decode_photo):
         native=call(f"/api/submissions/{p['submission_id']}/{engine}",method='GET')['questions'][0]
         history=call(f"/api/submissions/{p['submission_id']}/scoring-attempts",method='GET')
         binding=call(f"/api/questions/{p['question_id']}/scoring-standard",method='GET')
+        image_import=next((e['snapshot'].get('image_input',{}).get('import_id') for e in reversed(history['events']) if e['snapshot'].get('action')=='practice_image_transcription' and isinstance(e['snapshot'].get('image_input'),dict)),None)
         return {**p,'question':q,'natural_scoring':__import__('practice_direct').enabled(q),'transcript':review['transcript'],'transcript_verified':bool(review['teacher_edited']),'native':native,'projection':native.get('score_v2'),
                 'prompt_settings':prompt_settings,'standard_request':standard_request,
                 'validation_failure':history['attempts'][0].get('validation_failure') if history['attempts'] else None,
                 'binding':binding,
                 'ocr_result':json.loads(p['ocr_result']),'comparison':json.loads(p['comparison']),
                 'history':history['attempts'],'ocr_history':[e['snapshot'] for e in history['events'] if e['snapshot'].get('action')=='practice_ocr'],
-                'image_url':f"/api/pages/{p['image_id']}/image" if p['image_id'] else None}
+                'source_import_id':image_import,
+                'image_url':f"/api/pages/{p['image_id']}/image" if p['image_id'] else (f"/api/practice/import-images/{image_import}" if image_import else None)}
 
     @app.before_request
     def protect_practice_records():

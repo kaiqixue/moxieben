@@ -24,13 +24,13 @@
 只返回一个JSON对象，不附正文、Markdown或总分。不得预设或照抄某个示例分数。字段约定如下：
 
 - components必须含content、language、organization。每项含band_id、score、reason、issues。
-  - band_id从该维bands选择。score为实际分数数值，档位边界min_score_cents/max_score_cents除以100，以0.5分步进；不是百分比。
+  - band_id从该维bands选择。score为实际分数数值，必须严格落在数据中band_score_ranges该档位的允许分值列表内（以0.5分步进；不是百分比；例如10分维度中8.5属于b2而非b1，5分维度中3.5属于b2而非b1）。输出前务必逐维核对band_id与score一致。
   - reason用中文说明该维亮点、主要不足及定档依据。没有具体不足时可以说明没有明显问题。
   - issues为该维独立问题数组，无问题可空。每项含kind、explanation。
   - kind限task_omission/content_error/development/format/grammar/vocabulary/variety/cohesion/structure。
   - 内容维度使用task_omission/content_error/development/format；语言使用grammar/vocabulary/variety；组织使用cohesion/structure。具体归属和特殊处理仍以冻结rules为准。
   - 遗漏和内容偏离附task_quote，逐字引用题目或教师要求。遗漏不能要求引用学生没有写出的词句。
-  - 有对应学生原文时附quote，必须是短、连续、可定位的原文，不拼接、不编造；原文多次出现的短词应扩大到可唯一定位的上下文。
+  - 有对应学生原文时附quote，必须是短、连续、可定位的原文，严格逐字复制学生原文（保留学生原本的拼写与语法错误，严禁将错词改对后再填入quote），不拼接、不编造；原文多次出现的短词应扩大到可唯一定位的上下文。
   - 具体语法或用词硬性错误附quote与局部correction。整体词汇丰富度、句式变化等评价可以没有correction，不能把润色冒充错误。
 - status限normal/off_topic/opposite/copied/unreadable/uncertain。严重跑题或反任务须与内容最低档一致，并在content.issues用content_error附task_quote、quote、explanation说明。题目允许的正方或反方都不能仅因立场被判偏题，但仍须完成其余任务。不能把局部遗漏当作全文反任务。
   - copied仅在有可核对来源时判断，不凭“像范文”或表达成熟推断抄袭；不能确认时说明待核。

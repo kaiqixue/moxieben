@@ -48,3 +48,4 @@ secrets/
 !/scripts/check_identity_review_ui.cjs
 !/scripts/practice_server.py
 !/scripts/start_practice.ps1
+!/scripts/check_student_report_and_image_ui.cjs

@@ -94,7 +94,8 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 p=dto(item['practice_id']);item.update(suggested_score_cents=p['projection']['suggested_score_cents'],projection=p['projection'],feedback=(p['native'].get('ai_result') or {}).get('feedback',item.get('feedback','')))
                 item['validation_failure']=p.get('validation_failure')
                 result=p['native'].get('ai_result') or {}
-                item.update(component_reviews=result.get('component_reviews',{}),errors=result.get('errors',[]),priority_action=(result.get('next_steps') or [''])[0])
+                item.update(component_reviews=result.get('component_reviews',{}),errors=result.get('errors',[]),priority_action=(result.get('next_steps') or [''])[0],
+                    question=p['question'],native=p['native'],binding=p['binding'],history=p['history'],transcript=p['transcript'])
                 if result.get('score_cap_applied'):
                     item['score_cap_reason']=result['score_cap_reason']
                     item['component_reviews']={k:dict(v,score_cents=result['uncapped_component_scores_cents'][k]) for k,v in item['component_reviews'].items()}

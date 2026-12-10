@@ -45,7 +45,11 @@ def validation_failure(error):
         'language_change_not_proven_error':('language_change_not_proven_error','模型提出了特指性或表达方式替换，但不足以证明原文语法错误；未采纳该扣分，回复已保留，不会自动重调。'),
         'organization_change_not_proven':('organization_change_not_proven','模型没有给出保留原内容的具体组织调整；内容遗漏或展开不足不能转为组织扣分。回复已保留，不会自动重调。'),
         '语言扣分局部更正不可补写或删除实质内容':('language_change_not_proven_error','模型的所谓语言更正补写或删除了实质内容，不能证明原文存在独立语言错误。回复已保留，不会自动重调。'),
-        '必答要点判断不完整':('required_coverage_missing','模型未逐项判断本题必答要求，不能据此确定内容分。回复已保留，不会自动重调。')})
+        '必答要点判断不完整':('required_coverage_missing','模型未逐项判断本题必答要求，不能据此确定内容分。回复已保留，不会自动重调。'),
+        '作文分数与所选档位不一致':('essay_band_score_mismatch','模型给出的某项分数与其所选档位区间不一致（例如选了一档却给出二档分数），原回复已保存，未生成建议分；不会自动重发，明确重试可能计费。'),
+        '作文分数必须在预算内且为0.5分单位':('essay_score_step_invalid','模型给出的分项分数超出预算或不符合 0.5 分步长，原回复已保存，未生成建议分；不会自动重发。'),
+        '作文分档结果缺少内容、语言或组织':('essay_components_missing','模型未返回完整的内容、语言和组织结构分项，原回复已保存，未生成建议分；不会自动重发。'),
+        '作文分档缺少理由':('essay_reason_missing','模型缺少某项评分理由，原回复已保存，未生成建议分；不会自动重发。')})
     message=str(error)
     if message.startswith('missing_deduction_evidence:') and message.split(':',1)[1] in ('content','language','organization'):
         dim={'content':'内容','language':'语言','organization':'组织'}[message.split(':',1)[1]]

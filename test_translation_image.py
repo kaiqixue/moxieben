@@ -132,8 +132,11 @@ class TranslationImageTests(unittest.TestCase):
             self.app.extensions['grading_jobs'].drain()
             out=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
             self.assertEqual(out['items'][0]['suggested_score_cents'],2500,out)
+            self.assertEqual(out['items'][0]['native']['ai_result']['radar_indicators']['relevance'],90)
             practice=self.a.get('/api/practice/'+str(out['items'][0]['practice_id'])).json
             self.assertEqual(practice['projection']['suggested_score_cents'],2500)
+            self.assertEqual(practice['source_import_id'],response.json['id'])
+            self.assertEqual(practice['image_url'],'/api/practice/import-images/'+str(response.json['id']))
             self.assertIsNone(practice['projection']['teacher_final_score_cents'])
             self.assertEqual(model.call_count,1)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from scoring_quotes import resolve_quote
 
 VERSION='practice-essay-bands-v2'
-PROMPT_REVISION='essay-unified-20261209-v2'
+PROMPT_REVISION='essay-unified-20261210-v3'
 RADAR=dict(relevance='切题度',development='内容充实度',vocabulary='词汇丰富度',grammar='语法准确性',variety='句式多样性',coherence='逻辑连贯性',structure='结构清晰度')
 DESCRIPTIONS={
  'content':[
@@ -90,11 +90,23 @@ def configure(d,q,instructions):
         if not re.search(r'\d+\s*(?:words?\b|词)',instructions,re.I):d['policy']['word_count_penalty_enabled']=False
     return d
 
+def band_score_ranges(d):
+    out={}
+    for dim,bands in d['score_bands'].items():
+        dim_ranges={}
+        for b in reversed(bands):
+            lo,hi=b['min_score_cents'],b['max_score_cents']
+            allowed=[c/100 for c in range(0,hi+1,50) if lo<=c<=hi]
+            if allowed:
+                dim_ranges[b['id']]=f'{allowed[0]:g}–{allowed[-1]:g}（允许：'+'/'.join(f'{x:g}' for x in allowed)+'）'
+        out[dim]=dim_ranges
+    return out
+
 def prompt(q,d,text):
     template=d['policy'].get('essay_prompt_template')
     instruction=template['text'] if template else Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
     revision=template['revision'] if template else PROMPT_REVISION+'-legacy-unfrozen'
-    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision=revision,template_binding='frozen' if template else 'legacy-unfrozen',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],word_count_penalty_enabled=d['policy'].get('word_count_penalty_enabled',True),student_answer=text),ensure_ascii=False)
+    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision=revision,template_binding='frozen' if template else 'legacy-unfrozen',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},band_score_ranges=band_score_ranges(d),bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],word_count_penalty_enabled=d['policy'].get('word_count_penalty_enabled',True),student_answer=text),ensure_ascii=False)
 
 def score(value,d,text):
     import practice_direct as direct

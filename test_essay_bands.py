@@ -295,4 +295,16 @@ class EssayBandWorkflowTests(unittest.TestCase):
             new=self.post(root+'/reuse',dict(request_key='next',revision=p['revision'])).json
             self.assertIsNone(new['projection']['suggested_score_cents']);self.assertEqual(new['transcript'],'')
             self.assertEqual(new['binding']['standard'],p['binding']['standard'])
+    def test_band_score_ranges_in_prompt_and_specific_mismatch_failure(self):
+        from scoring_workflow import validation_failure
+        d=direct.definition(question(),'')
+        payload=json.loads(direct.prompt(question(),d,TEXT).split('\n数据：',1)[1])
+        self.assertIn('9/9.5/10',payload['band_score_ranges']['content']['b1'])
+        self.assertIn('7/7.5/8/8.5',payload['band_score_ranges']['content']['b2'])
+        self.assertIn('4/4.5/5',payload['band_score_ranges']['organization']['b1'])
+        bad=reply();bad['components']['content'].update(band_id='b1',score=8.5)
+        with self.assertRaises(ValueError) as ctx:direct.score(bad,d,TEXT)
+        vf=validation_failure(ctx.exception)
+        self.assertEqual(vf['code'],'essay_band_score_mismatch')
+        self.assertIn('档位区间不一致',vf['message'])
 if __name__=='__main__':unittest.main()
