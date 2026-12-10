@@ -433,7 +433,7 @@ function pollDashboard(previousTasks,version) {
 function renderDashboard(tasks) {
   $('#breadcrumb').textContent='工作台 / 标准答案与布置';
   const sum=key=>tasks.reduce((n,t)=>n+Number(t[key]||0),0);
-  const action='<a class="btn primary" href="/tasks/new" data-nav>＋ 新建默写任务</a>';
+  const action='<a class="btn primary" href="/tasks/new" data-nav>＋ 新建作业 / 模板</a>';
   $('#main').innerHTML=heading('标准答案与布置','这里管理标准答案与临时答卷；日常批改请从工作台选择班级作业。',action)+
     `<p id="dashboard-status" class="notice" role="status" aria-live="polite" hidden></p><div class="stats recognition-stats">${[['默写任务',tasks.length],['已上传答卷',sum('uploaded_count')],['待核对答卷',sum('attention_count')],['待确认归属照片',sum('pending_identity_photos')],['识别不确定题',sum('uncertain_questions')],['批改失败答卷',sum('failed_count')]].map(([label,n])=>statCard(label,n)).join('')}</div>`+
     `<section class="card"><div class="card-header"><div><h2>我的默写任务</h2><p>已计分仍可能存在识别不确定，老师可按需核对。</p></div></div>${tasks.length?`<div class="table-wrap"><table><thead><tr><th>任务名称</th><th>题目 / 总分</th><th>学生答卷</th><th>批改状态与识别情况</th><th>创建日期</th><th>操作</th></tr></thead><tbody>${tasks.map(t=>`<tr><td><a href="/tasks/${t.id}" data-nav><strong>${escapeHTML(t.name)}</strong></a></td><td>${t.question_count} 题 / ${numberText(t.total_points)} 分</td><td>${t.uploaded_count??t.submission_count} 份</td><td data-dashboard-recognition>${t.attention_count==null?'<span class="badge amber">状态暂时无法获取</span>':`<div class="recognition-status"><span class="badge ${(t.attention_count||t.pending_identity_photos)?'amber':t.processing_count?'blue':t.completed_count?'green':''}">${t.processing_count?`处理中 ${t.processing_count} 份 · `:''}已计分 ${t.completed_count} 份</span>${t.background_jobs?'<span class="badge blue">后台处理中</span>':''}${t.uncertain_questions?`<a class="badge amber" href="/tasks/${t.id}?view=uncertain" data-nav>${t.uncertain_submissions} 份存在识别不确定，共 ${t.uncertain_questions} 题</a>`:''}${t.pending_identity_photos?`<a class="badge amber" href="/tasks/${t.id}?view=attention" data-nav>待确认归属 ${t.pending_identity_photos} 张照片</a>`:''}${t.failed_count?`<span class="badge red">批改失败 ${t.failed_count} 份</span>`:''}${!t.attention_count&&!t.pending_identity_photos&&!t.processing_count&&!t.background_jobs&&t.completed_count?'<span class="muted tiny">未发现识别异常，可按需抽查</span>':''}${!t.uploaded_count?'<span class="muted tiny">等待答卷</span>':''}</div>`}</td><td>${dateText(t.created_at)}</td><td><a class="btn small ${(t.attention_count||t.pending_identity_photos)?'primary':''}" href="/tasks/${t.id}${(t.attention_count||t.pending_identity_photos)?'?view=attention':''}" data-nav>${(t.attention_count||t.pending_identity_photos)?'查看待核对项':t.completed_count?'查看成绩':'继续批改'} →</a> <button class="btn small danger" data-action="delete-task" data-id="${t.id}" aria-label="删除任务：${escapeHTML(t.name)}">删除</button></td></tr>`).join('')}</tbody></table></div>`:empty('还没有默写任务','添加标准答案，上传答卷，开始第一次批改。',action)}</section>`;
@@ -479,41 +479,49 @@ function applyAnswerWord() {
 }
 function renderNewTask() { TaskCreate.render(); }
 function updateEditorTotal() {
-  const translation=$$('#answer-rows select').some(el=>el.value==='translation');
-  let note=$('#translation-creation-note');if(translation&&!note){note=document.createElement('p');note.id='translation-creation-note';note.className='notice';$('#new-task-form').append(note);}if(note){note.hidden=!translation;note.textContent='中译英题使用独立评分细则判断语义、信息、语法与表达；合理的其他译法可以得分。AI 生成建议后，教师逐题确认最终成绩。上方完全匹配规则仅适用于其他题型。';}
+  if (typeof TaskCreate !== 'undefined' && TaskCreate.updateSummary) {
+    TaskCreate.updateSummary();
+    return;
+  }
   const rows = $$('#answer-rows tr');
   const counts={};rows.forEach(row=>{const kind=$('select',row).value;counts[kind]=(counts[kind]||0)+1;});
-  $('#editor-total').textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||(kind==='translation'?'翻译':'待分类'))+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
+  const total=$('#editor-total');
+  if(total)total.textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||(kind==='translation'?'翻译':'待分类'))+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
 }
 async function createTask(form) {
-  const rows = $$('#answer-rows tr');
-  if (!rows.length) throw new Error('请至少添加一道题。');
-  const questions = rows.map((row, index) => ({...Translation.creationValues(row),...Writing.creationValues(row),number:Number($('.number-input',row).value),paper_section:$('.paper-section-input',row).value.trim(),paper_number:$('.paper-number-input',row).value,context:$('.context-input',row).value,hint:$('.hint-input',row).value,kind:$('select', row).value==='translation'?'sentence':$('select', row).value,answer:$('.answer-input', row).value.trim(),variants:$('.variant-input', row).value.split('|').map(x => x.trim()).filter(Boolean),points:Number($('.points-input', row).value.trim() || 1)}));
-  if (questions.some(q => !q.answer&&!Writing.isWriting(q.kind))) throw new Error('每道题都需要填写标准答案。');
-  if ($('#word-source-name').value && !$('#word-confirmed').checked) throw new Error('请先核对 Word 候选内容并勾选确认。');
-  const workflow=new URLSearchParams(location.search).get('workflow')==='1',class_ids=$$('input[name=workflow_classes]:checked',form).map(el=>Number(el.value));
-  if(workflow&&!class_ids.length)throw new Error('请至少选择一个布置班级。');
-  const autoBind=typeof Scoring!=='undefined'&&Scoring.enabled()&&$('#auto-bind-classroom-standard')?.checked!==false;
-  const wordPolicy=$('#task-summary-word-policy')?.value||'standard';
-  const data = await api('/api/tasks', {method:'POST',body:{...TaskCreate.creationPayload(),name:form.elements.task_name.value.trim(),questions,passage:$('#task-passage').value,instructions:$('#task-instructions').value,source_name:$('#word-source-name').value}});
-  let autoBoundCount=0;
-  if(autoBind&&Array.isArray(data.questions)){
-    for(const q of data.questions){
-      const kind=q.scoring_mode==='translation'?'translation':q.kind;
-      if(['essay','summary','translation'].includes(kind)){
-        try{await Scoring.bindClassroomStandard(q.id,kind==='summary'?wordPolicy:'');autoBoundCount++;}catch{}
+  const collected = TaskCreate.collectQuestions(form);
+  const workflow = new URLSearchParams(location.search).get('workflow') === '1';
+  const class_ids = $$('input[name=workflow_classes]:checked', form).map(el => Number(el.value));
+  if (workflow && !class_ids.length) throw new Error('请至少选择一个布置班级。');
+  const autoBind = typeof Scoring !== 'undefined' && Scoring.enabled() && $('#auto-bind-classroom-standard')?.checked !== false;
+  const data = await api('/api/tasks', {method:'POST',body:{...TaskCreate.creationPayload(),name:collected.taskName,questions:collected.questions,passage:collected.passage,instructions:collected.instructions,source_name:collected.sourceName}});
+  let autoBoundCount = 0;
+  if (autoBind && Array.isArray(data.questions)) {
+    for (const q of data.questions) {
+      const kind = q.scoring_mode === 'translation' ? 'translation' : q.kind;
+      if (['essay', 'summary', 'translation'].includes(kind)) {
+        try { await Scoring.bindClassroomStandard(q.id, kind === 'summary' ? collected.wordPolicy : ''); autoBoundCount++; } catch {}
       }
     }
   }
-  $('#word-file').value = '';
-  $('#answer-word-file').value = '';
+  if ($('#word-file')) $('#word-file').value = '';
+  if ($('#answer-word-file')) $('#answer-word-file').value = '';
   state.newTaskDirty = false;
   state.busy = false;
-  const allAiScoring=Array.isArray(data.questions)&&data.questions.length>0&&data.questions.every(q=>q.scoring_mode==='translation'||['essay','summary','summary_cloze'].includes(q.kind));
-  if(workflow){
-    try {const assigned=await api(`/api/tasks/${data.id}/assignments`,{method:'POST',body:{class_ids}});await navigate(assigned.assignments.length===1?`/assignments/${assigned.assignments[0].id}?tab=${allAiScoring?'grades':'upload'}`:'/assignments?all=1');toast(autoBoundCount?`作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。`:'作业已创建并布置。');}
-    catch(error){await navigate(`/tasks/${data.id}`);toast(`标准答案已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`,true);}
-  }else{await navigate(`/tasks/${data.id}`);toast(autoBoundCount?`作业已创建并自动启用 ${autoBoundCount} 道新版课堂标准，可布置给班级。`:'标准答案已创建，可布置给班级。');}
+  const allAiScoring = Array.isArray(data.questions) && data.questions.length > 0 && data.questions.every(q => q.scoring_mode === 'translation' || ['essay', 'summary', 'summary_cloze'].includes(q.kind));
+  if (class_ids.length) {
+    try {
+      const assigned = await api(`/api/tasks/${data.id}/assignments`, {method:'POST',body:{class_ids}});
+      await navigate(assigned.assignments.length === 1 ? `/assignments/${assigned.assignments[0].id}?tab=${allAiScoring ? 'grades' : 'upload'}` : '/assignments?all=1');
+      toast(autoBoundCount ? `作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。` : '作业已创建并布置。');
+    } catch (error) {
+      await navigate(`/tasks/${data.id}`);
+      toast(`试题已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`, true);
+    }
+  } else {
+    await navigate(`/tasks/${data.id}`);
+    toast(autoBoundCount ? `试题模板已保存并自动启用 ${autoBoundCount} 道新版课堂标准，随时可布置给班级。` : '试题模板已保存，随时可布置给班级。');
+  }
 }
 
 function renderTask(task,refresh=false) {
@@ -1225,7 +1233,7 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('input', event => {
   if (event.target.matches('#answer-word-preview textarea:not([readonly])')) state.newTaskDirty = true;
-  if (event.target.closest('#new-task-form') && !event.target.closest('#answer-word-preview')) { state.newTaskDirty = true; updateEditorTotal(); if(event.target.id !== 'word-confirmed') $('#word-confirmed').checked = false; }
+  if (event.target.closest('#new-task-form') && !event.target.closest('#answer-word-preview')) { state.newTaskDirty = true; updateEditorTotal(); const wc = $('#word-confirmed'); if (wc && event.target.id !== 'word-confirmed') wc.checked = false; }
   const card = event.target.closest('.review-card');
   if (card && event.target.dataset.field) captureDraft(card);
   if (event.target.id === 'image-zoom') { state.zoom = Number(event.target.value); $('#photo-stage').style.width = `${state.zoom}%`; }

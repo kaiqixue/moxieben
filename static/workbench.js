@@ -265,12 +265,19 @@ const Workbench = (()=>{
     schedule(version);
   }
   async function mountCreation(){
-    if(new URLSearchParams(location.search).get('workflow')!=='1')return;
+    const workflow=new URLSearchParams(location.search).get('workflow')==='1';
     const version=state.routeVersion;
-    $('h1').textContent='新建并布置作业';
-    const form=$('#new-task-form');form.insertAdjacentHTML('afterbegin','<fieldset class="class-choice-list" id="new-task-classes"><legend>布置班级</legend><span class="muted">正在读取班级…</span></fieldset>');
-    try{const data=await api('/api/classes');if(version!==state.routeVersion)return;const classes=data.classes.filter(c=>!c.archived);$('#new-task-classes').innerHTML='<legend>布置班级（至少选择一个）</legend>'+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${classes.length===1?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<p>请先<a href="/classes" data-nav>建立班级并录入名单</a>。</p>');}
-    catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn" type="button" data-workbench-classes-retry>重新读取</button>`;}
+    const slot=$('#task-create-classes-slot')||$('#new-task-form');
+    if(!slot)return;
+    slot.innerHTML='<fieldset class="tc-class-box" id="new-task-classes"><legend>布置到班级</legend><span class="muted tiny">正在读取班级…</span></fieldset>';
+    try{
+      const data=await api('/api/classes');if(version!==state.routeVersion)return;
+      const classes=data.classes.filter(c=>!c.archived);
+      const legend=workflow?'布置到班级（至少选择一个）':'同时布置到班级（选填；不勾选则仅保存为试题模板）';
+      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${classes.length===1?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<span class="tiny muted">还没有班级，可先保存为模板或<a href="/classes" data-nav>去新建班级</a>。</span>')+'</div>';
+      if(typeof TaskCreate!=='undefined'&&TaskCreate.updateSummary)TaskCreate.updateSummary();
+    }
+    catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn small" type="button" data-workbench-classes-retry>重新读取</button>`;}
   }
   document.addEventListener('input',e=>{const el=e.target;if(el.dataset.homeParam&&el.type==='search'&&!e.isComposing){const p=new URLSearchParams(location.search);el.value?p.set(el.dataset.homeParam,el.value):p.delete(el.dataset.homeParam);Nav.patchURL(p);table();}});
   document.addEventListener('compositionend',e=>{if(e.target.dataset.homeParam)e.target.dispatchEvent(new Event('input',{bubbles:true}));});
