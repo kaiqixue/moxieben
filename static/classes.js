@@ -225,10 +225,11 @@ async function routeClasses(path,background=false) {
 
 function renderClassList(classes) {
   classUI.classes = classes;
-  $('#breadcrumb').textContent = '工作台 / 班级管理';
-  $('#main').innerHTML = heading('班级管理','名单只录入一次，之后按班布置和批改；归档后仍可查阅历史。','') +
-    `<section class="card"><div class="card-header"><h2>建立班级</h2></div><form id="class-create" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" required maxlength="100" placeholder="例如：五年级 2 班"></label><label class="field">学年 / 学期<input name="term" maxlength="100" placeholder="例如：2026—2027 第一学期"></label><button class="btn primary" type="submit">建立班级</button></form></section>` +
-    `<section class="card"><div class="card-header"><div><h2>我的班级</h2><p>编号在各班独立使用，同名学生请结合编号核对。</p></div><span class="badge">共 ${classes.length} 个</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索班级<input id="class-list-search" type="search" placeholder="班级名称或学期"></label><label class="inline-check"><input id="class-show-archived" type="checkbox">显示已归档班级</label></div><div id="class-list-results" class="class-grid">${classes.map(c => `<article class="class-tile" data-class-list-row data-search="${escapeHTML(`${c.name} ${c.term || ''}`.toLocaleLowerCase())}" data-archived="${c.archived ? '1' : '0'}" ${c.archived ? 'hidden' : ''}><div class="button-row"><h3><a href="/classes/${c.id}" data-nav>${escapeHTML(c.name)}</a></h3>${c.archived ? '<span class="badge">已归档</span>' : '<span class="badge blue">使用中</span>'}</div><p class="muted">${escapeHTML(c.term || '未设置学期')}</p><div class="summary-strip"><span><strong>${numberText(c.student_count)}</strong>在班学生</span><span><strong>${numberText(c.pending_count)}</strong>待处理作业</span></div><div class="button-row">${classLink(`/classes/${c.id}`,'查看班级 →')}</div></article>`).join('')}</div><div id="class-list-empty" ${classes.some(c => !c.archived) ? 'hidden' : ''}>${empty(classes.length ? '没有使用中的班级' : '先建立第一个班级',classes.length ? '可以显示归档班级，或建立一个新班级。' : '填写上方班级名称，随后粘贴或导入学生名单。')}</div></section>`;
+  $('#breadcrumb').textContent = '工作台 / 班级与学生';
+  $('#main').innerHTML = heading('班级与学生','名单只需录入一次，之后按班布置作业和批改；归档后仍可查阅历史。','') +
+    `<section class="card"><div class="card-header"><h2>建立班级</h2></div><form id="class-create" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" required maxlength="100" placeholder="例如：高三(1)班"></label><label class="field">学年 / 学期<input name="term" maxlength="100" placeholder="例如：2026—2027 第一学期"></label><button class="btn primary" type="submit">建立班级并录入名单</button></form></section>` +
+    `<section class="card"><div class="card-header"><div><h2>我的班级</h2><p>学号在各班独立使用，同名学生请结合学号核对。</p></div><span class="badge">共 ${classes.length} 个</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索班级<input id="class-list-search" type="search" placeholder="班级名称或学期"></label><label class="inline-check"><input id="class-show-archived" type="checkbox">显示已归档班级</label></div><div id="class-list-results" class="class-grid">${classes.map(c => `<article class="class-tile" data-class-list-row data-search="${escapeHTML(`${c.name} ${c.term || ''}`.toLocaleLowerCase())}" data-archived="${c.archived ? '1' : '0'}" ${c.archived ? 'hidden' : ''}><div class="button-row"><h3><a href="/classes/${c.id}" data-nav>${escapeHTML(c.name)}</a></h3>${c.archived ? '<span class="badge">已归档</span>' : '<span class="badge blue">使用中</span>'}</div><p class="muted">${escapeHTML(c.term || '未设置学期')}</p><div class="summary-strip"><span><strong>${numberText(c.student_count)}</strong>在班学生</span><span><strong>${numberText(c.pending_count)}</strong>待处理作业</span></div><div class="button-row">${classLink(`/classes/${c.id}`,'管理名单')}${!c.archived ? classLink(`/tasks/new?workflow=1&class=${c.id}`,'布置新作业','primary') : ''}</div></article>`).join('')}</div><div id="class-list-empty" ${classes.some(c => !c.archived) ? 'hidden' : ''}>${empty(classes.length ? '没有使用中的班级' : '先建立第一个班级',classes.length ? '可以显示归档班级，或建立一个新班级。' : '填写上方班级名称，创建后即可直接粘贴或导入学生名单。')}</div></section>` +
+    `<section class="card"><div class="card-header"><div><h2>跨班搜索学生档案</h2><p>按姓名或学号直达任意学生的历次作文、概要、翻译与默写记录。</p></div></div><div class="card-content"><form id="class-global-find-student" class="class-inline-form"><label class="field class-search">学生姓名或学号<input name="q" type="search" required maxlength="120" placeholder="输入姓名、学号或班内编号"></label><button class="btn" type="submit">搜索学生</button></form><div id="class-global-student-results" aria-live="polite" style="margin-top:10px"></div></div></section>`;
 }
 
 function showClassTab(button) {
@@ -241,18 +242,19 @@ function showClassTab(button) {
 }
 function renderClassDetail(data) {
   const members = data.members || [], assignments = data.assignments || [];
-  $('#breadcrumb').textContent = `班级管理 / ${data.name}`;
-  $('#main').innerHTML = heading(data.name,`${data.term || '未设置学期'} · ${members.filter(classMemberActive).length} 位有效在班学生`,`<div class="button-row">${classLink('/classes','返回班级列表')}<button class="btn small" data-class-action="memory-open" data-id="${data.id}">姓名纠错记忆</button></div>`) +
-    `${data.archived ? '<div class="notice warn class-spacing">班级已归档，可查看历史。恢复班级后可以继续管理名单和布置任务。</div>' : ''}` +
+  const activeCount = members.filter(classMemberActive).length;
+  $('#breadcrumb').textContent = `班级与学生 / ${data.name}`;
+  $('#main').innerHTML = heading(data.name,`${data.term || '未设置学期'} · ${activeCount} 位有效在班学生`,`<div class="button-row">${!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'为本班新建作业','primary') : ''}<button class="btn small" data-class-action="memory-open" data-id="${data.id}">姓名纠错记忆</button>${classLink('/classes','返回班级列表')}</div>`) +
+    `${data.archived ? '<div class="notice warn class-spacing">班级已归档，可查看历史。恢复班级后可以继续管理名单和布置作业。</div>' : ''}` +
     `<details class="card"><summary class="class-details-summary">班级设置</summary><form id="class-settings" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" value="${escapeHTML(data.name)}" required maxlength="100"></label><label class="field">学年 / 学期<input name="term" value="${escapeHTML(data.term || '')}" maxlength="100"></label><button class="btn" type="submit">保存设置</button><button type="button" class="btn ${data.archived ? '' : 'danger'}" data-class-action="archive">${data.archived ? '恢复班级' : '归档班级'}</button></form></details>` +
-    `<div class="class-tabs" role="tablist" aria-label="班级视图"><button class="btn primary" role="tab" aria-selected="true" aria-controls="class-roster-panel" id="class-roster-tab" data-class-action="tab" data-panel="roster">学生名册（${members.filter(classMemberActive).length}）</button><button class="btn" role="tab" aria-selected="false" aria-controls="class-assignments-panel" id="class-assignments-tab" data-class-action="tab" data-panel="assignments">班级任务（${assignments.length}）</button></div>` +
-    `<div id="class-roster-panel" role="tabpanel" aria-labelledby="class-roster-tab">${!data.archived ? classImportHTML() + classAddHTML() : ''}<section class="card"><div class="card-header"><h2>学生名册</h2><span class="badge">固定学生档案 · 保留历史</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索学生<input id="class-member-search" type="search" placeholder="姓名或班内编号"></label><label class="inline-check"><input id="class-show-former" type="checkbox">显示已退出成员</label></div><div class="table-wrap"><table><thead><tr><th>班内编号</th><th>姓名</th><th>状态</th><th>操作</th></tr></thead><tbody>${members.map(m => `<tr data-class-member-row data-search="${escapeHTML(`${m.student_code} ${m.name}`.toLocaleLowerCase())}" data-active="${m.active ? '1' : '0'}" ${m.active ? '' : 'hidden'}><td>${escapeHTML(m.student_code)}</td><td><a href="/students/${m.student_id}" data-nav><strong>${escapeHTML(m.name)}</strong></a></td><td><span class="badge ${classMemberActive(m) ? 'green' : ''}">${!m.active ? '已退出' : classMemberActive(m) ? '在班' : '档案已停用'}</span></td><td><div class="button-row">${classLink(`/students/${m.student_id}`,'历史作业')}${classMemberActive(m) && !data.archived ? `<button class="btn small" data-class-action="member-edit" data-id="${m.id}">改编号 / 转班</button>` : ''}${m.active && !data.archived ? `<button class="btn small danger" data-class-action="leave" data-id="${m.id}">退出班级</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div><div id="class-member-empty" ${members.some(m => m.active) ? 'hidden' : ''}>${empty('没有符合条件的学生','导入名单或添加已有学生；已退出学生可通过上方选项查看。')}</div></section></div>` +
-    `<div id="class-assignments-panel" role="tabpanel" aria-labelledby="class-assignments-tab" hidden><section class="card"><div class="card-header"><div><h2>已布置任务</h2><p>任务名单保留布置时的身份，转班和改名不会改写旧成绩。</p></div>${classLink('/assignments','查看全部作业')}</div>${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>任务</th><th>应交 / 已交</th><th>批改状态与识别情况</th><th>布置日期</th><th>操作</th></tr></thead><tbody>${assignments.map(a => { const c = a.counts || a; return `<tr><td><strong>${escapeHTML(a.task_name || a.name)}</strong></td><td>${numberText(c.expected)} / ${numberText(c.submitted)}</td><td>${classTaskStatus(c,a.id)}</td><td>${dateText(a.created_at)}</td><td>${classLink(`/assignments/${a.id}${c.attention_submissions?'?view=attention':''}`,c.attention_submissions?'查看待核对答卷':'查看名单 / 成绩','primary')}</td></tr>`; }).join('')}</tbody></table></div>` : empty('还没有班级任务','打开一个默写任务，选择本班即可布置。',classLink('/tasks','前往标准答案与布置'))}</section></div>`;
+    `<div class="class-tabs" role="tablist" aria-label="班级视图"><button class="btn primary" role="tab" aria-selected="true" aria-controls="class-roster-panel" id="class-roster-tab" data-class-action="tab" data-panel="roster">学生名册（${activeCount}）</button><button class="btn" role="tab" aria-selected="false" aria-controls="class-assignments-panel" id="class-assignments-tab" data-class-action="tab" data-panel="assignments">班级作业（${assignments.length}）</button></div>` +
+    `<div id="class-roster-panel" role="tabpanel" aria-labelledby="class-roster-tab">${!data.archived ? classImportHTML(activeCount === 0) + classAddHTML() : ''}<section class="card"><div class="card-header"><h2>学生名册</h2><span class="badge">固定学生档案 · 保留历史</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索学生<input id="class-member-search" type="search" placeholder="姓名或班内编号"></label><label class="inline-check"><input id="class-show-former" type="checkbox">显示已退出成员</label></div><div class="table-wrap"><table><thead><tr><th>班内编号</th><th>姓名</th><th>状态</th><th>操作</th></tr></thead><tbody>${members.map(m => `<tr data-class-member-row data-search="${escapeHTML(`${m.student_code} ${m.name}`.toLocaleLowerCase())}" data-active="${m.active ? '1' : '0'}" ${m.active ? '' : 'hidden'}><td>${escapeHTML(m.student_code)}</td><td><a href="/students/${m.student_id}" data-nav><strong>${escapeHTML(m.name)}</strong></a></td><td><span class="badge ${classMemberActive(m) ? 'green' : ''}">${!m.active ? '已退出' : classMemberActive(m) ? '在班' : '档案已停用'}</span></td><td><div class="button-row">${classLink(`/students/${m.student_id}`,'历史作业')}${classMemberActive(m) && !data.archived ? `<button class="btn small" data-class-action="member-edit" data-id="${m.id}">改编号 / 转班</button>` : ''}${m.active && !data.archived ? `<button class="btn small danger" data-class-action="leave" data-id="${m.id}">退出班级</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div><div id="class-member-empty" ${members.some(m => m.active) ? 'hidden' : ''}>${empty('还没有学生名单','可直接在上方「批量录入名单」粘贴或导入 Excel，也可以单个添加学生。')}</div></section></div>` +
+    `<div id="class-assignments-panel" role="tabpanel" aria-labelledby="class-assignments-tab" hidden><section class="card"><div class="card-header"><div><h2>已布置作业</h2><p>作业名单保留布置时的身份，转班和改名不会改写旧成绩。</p></div><div class="button-row">${!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'新建并布置作业','primary') : ''}${classLink('/assignments','查看全部作业')}</div></div>${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>作业</th><th>应交 / 已交</th><th>批改状态与识别情况</th><th>布置日期</th><th>操作</th></tr></thead><tbody>${assignments.map(a => { const c = a.counts || a; return `<tr><td><strong>${escapeHTML(a.task_name || a.name)}</strong></td><td>${numberText(c.expected)} / ${numberText(c.submitted)}</td><td>${classTaskStatus(c,a.id)}</td><td>${dateText(a.created_at)}</td><td>${classLink(`/assignments/${a.id}${c.attention_submissions?'?view=attention':''}`,c.attention_submissions?'查看待核对答卷':'查看名单 / 成绩','primary')}</td></tr>`; }).join('')}</tbody></table></div>` : empty('本班还没有已布置的作业','点击下方按钮即可直接为本班新建概要写作、作文、中译英或默写作业。',!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'为本班新建并布置作业','primary') : classLink('/assignments','查看全部作业'))}</section></div>`;
   if(new URLSearchParams(location.search).get('panel')==='assignments')showClassTab($('#class-assignments-tab'));
 }
 
-function classImportHTML() {
-  return `<details class="card" open><summary class="class-details-summary">批量录入名单</summary><form id="class-import" class="card-content form-grid" data-class-dirty><p class="muted tiny">直接选择 Excel（.xlsx）名单，或粘贴“班内编号、姓名”两列；也支持 CSV。编号按文本保留，001 不会变为 1；每批最多 1000 行，文件不超过 2 MB。已有同编号同姓名跳过，同编号不同姓名须先处理。</p><label class="field">粘贴名单<textarea name="text" id="class-import-text" rows="4" placeholder="编号&#9;姓名&#10;001&#9;张同学&#10;002&#9;李同学"></textarea></label><label class="field">选择 Excel（.xlsx）或 CSV 文件<input type="file" id="class-import-file" name="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><label class="field">Excel 工作表<select id="class-import-sheet" name="sheet_name" disabled><option value="">预览后可选择工作表（默认首个可见工作表）</option></select></label><p class="muted tiny">粘贴与文件二选一。Excel 预览后可切换工作表，再重新预览。CSV 支持 UTF-8 / GB18030；旧版 .xls 请另存为 .xlsx。含明确“编号 / 学号、姓名”表头的多列名单会自动匹配，其他列不导入；有多个候选列时再手动指定。</p><details><summary>列顺序 / 多列名单设置</summary><div class="class-inline-form class-spacing"><label class="inline-check"><input name="mapping" id="class-import-mapping" type="checkbox">手动指定列</label><label class="field">编号在第几列<input name="code_column" id="class-import-code-column" type="number" value="1" min="1" max="50" step="1"></label><label class="field">姓名在第几列<input name="name_column" id="class-import-name-column" type="number" value="2" min="1" max="50" step="1"></label><label class="field">第一行处理<select name="has_header" id="class-import-header"><option value="auto">自动识别常见表头</option><option value="true">首行是标题，跳过</option><option value="false">首行就是学生，保留</option></select></label></div></details><div class="button-row"><button class="btn" type="submit">预览名单</button><span class="muted tiny">预览不会写入名册</span></div><div id="class-import-preview" aria-live="polite"></div></form></details>`;
+function classImportHTML(openByDefault = false) {
+  return `<details class="card" ${openByDefault ? 'open' : ''}><summary class="class-details-summary">批量录入名单${openByDefault ? ' <span class="badge blue">推荐：粘贴或导入 Excel</span>' : ' <span class="tiny muted">支持直接粘贴或上传 .xlsx / .csv</span>'}</summary><form id="class-import" class="card-content form-grid" data-class-dirty><div class="tc-mode-tabs" role="group" aria-label="名单录入方式"><button type="button" class="tc-mode-tab" data-import-mode="paste" aria-pressed="true">直接粘贴名单</button><button type="button" class="tc-mode-tab" data-import-mode="file" aria-pressed="false">上传 Excel / CSV</button></div><p class="muted tiny">保留前导零（如 001），自动跳过同号同名；多列表格会自动识别「学号/编号、姓名」列。</p><div id="class-import-paste-box"><label class="field">粘贴“班内编号、姓名”两列（支持直接从 Excel 或微信复制）<textarea name="text" id="class-import-text" rows="4" placeholder="01&#9;陈明&#10;02&#9;林雪"></textarea></label></div><div id="class-import-file-box" hidden><label class="field">选择 Excel（.xlsx）或 CSV 文件（≤2 MB）<input type="file" id="class-import-file" name="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><label class="field" id="class-import-sheet-wrap" hidden>Excel 工作表<select id="class-import-sheet" name="sheet_name" disabled><option value="">默认首个可见工作表</option></select></label></div><details><summary class="tiny muted" style="cursor:pointer">高级：手动指定列顺序或首行表头</summary><div class="class-inline-form class-spacing"><label class="inline-check"><input name="mapping" id="class-import-mapping" type="checkbox">手动指定列</label><label class="field">编号在第几列<input name="code_column" id="class-import-code-column" type="number" value="1" min="1" max="50" step="1"></label><label class="field">姓名在第几列<input name="name_column" id="class-import-name-column" type="number" value="2" min="1" max="50" step="1"></label><label class="field">第一行处理<select name="has_header" id="class-import-header"><option value="auto">自动识别常见表头</option><option value="true">首行是标题，跳过</option><option value="false">首行就是学生，保留</option></select></label></div></details><div class="button-row"><button class="btn primary" type="submit">预览名单</button><span class="muted tiny">预览确认无冲突后再写入名册</span></div><div id="class-import-preview" aria-live="polite"></div></form></details>`;
 }
 
 function classAddHTML() {
@@ -261,15 +263,17 @@ function classAddHTML() {
 
 function classPreview(data) {
   classUI.importPreview = data;
-  const sheet = $('#class-import-sheet');
+  const sheet = $('#class-import-sheet'), sheetWrap = $('#class-import-sheet-wrap');
   if (data.sheet_names) {
     sheet.innerHTML = data.sheet_names.map(name => `<option value="${escapeHTML(name)}">${escapeHTML(name)}</option>`).join('');
     sheet.value = data.sheet_name;
     sheet.disabled = false;
+    if (sheetWrap) sheetWrap.hidden = data.sheet_names.length <= 1;
     classUI.importSource.sheet_name = data.sheet_name;
   } else {
-    sheet.innerHTML = '<option value="">仅 Excel 文件需要选择工作表</option>';
+    sheet.innerHTML = '<option value="">默认首个可见工作表</option>';
     sheet.disabled = true;
+    if (sheetWrap) sheetWrap.hidden = true;
   }
   const errors = data.errors || [], rows = data.rows || [];
   let columnNotice = '';
@@ -544,9 +548,10 @@ document.addEventListener('change', async event => {
   const form = event.target.closest('[data-class-dirty]');
   if (form) { state.newTaskDirty = true; form.dataset.modified = '1'; }
   if (event.target.id === 'class-import-file') {
-    const sheet = $('#class-import-sheet');
-    sheet.innerHTML = '<option value="">预览后可选择工作表（默认首个可见工作表）</option>';
+    const sheet = $('#class-import-sheet'), sheetWrap = $('#class-import-sheet-wrap');
+    sheet.innerHTML = '<option value="">默认首个可见工作表</option>';
     sheet.disabled = true;
+    if (sheetWrap) sheetWrap.hidden = true;
   }
   if (event.target.id.startsWith('class-import-') && event.target.id !== 'class-import-preview') {
     classUI.importSource = null; classUI.importPreview = null;
@@ -577,7 +582,7 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.id.startsWith('class-')) return;
   event.preventDefault();
-  if (!['class-import','class-find-student','class-assignment-find'].includes(form.id) && !classBeforeReplace(form)) return;
+  if (!['class-import','class-find-student','class-assignment-find','class-global-find-student'].includes(form.id) && !classBeforeReplace(form)) return;
   await classAction($('button[type="submit"]',form),async () => {
     const value = name => form.elements[name]?.value.trim();
     if (form.id === 'class-batch-confirm' || form.id === 'class-batch-reassign') {
@@ -631,6 +636,14 @@ document.addEventListener('submit', async event => {
       if (form.elements.mapping.checked) classUI.importSource.mapping = {code_column:Number(value('code_column'))-1,name_column:Number(value('name_column'))-1};
       if (value('has_header') !== 'auto') classUI.importSource.has_header = value('has_header') === 'true';
       classPreview(await classImportRequest(false));
+    } else if (form.id === 'class-global-find-student') {
+      const path = location.pathname, results = await api(`/api/students?q=${encodeURIComponent(value('q'))}`);
+      if (path === location.pathname) {
+        const host = $('#class-global-student-results');
+        if (host) host.innerHTML = results.students?.length
+          ? `<div class="class-student-results">${results.students.map(s => `<div class="class-student-result"><div><strong>${escapeHTML(s.name)}</strong><span class="muted tiny">　档案 #${s.id}${s.school_code ? ` · 校级学号 ${escapeHTML(s.school_code)}` : ''}</span></div><div class="button-row">${classLink(`/students/${s.id}`,'查看历次作业 →','primary')}</div></div>`).join('')}</div>`
+          : '<div class="notice">没有找到匹配的学生档案。</div>';
+      }
     } else if (form.id === 'class-find-student' || form.id === 'class-assignment-find') {
       const path = location.pathname, results = await api(`/api/students?q=${encodeURIComponent(value('q'))}`);
       if (path === location.pathname) classStudentResults(results,form.id === 'class-assignment-find');
@@ -758,4 +771,18 @@ document.addEventListener('click', async event => {
 });
 
 
-document.addEventListener('click',event=>{const b=event.target.closest('[data-photo-filter]');if(b){classUI.photoFilter=b.dataset.photoFilter;renderBatchPhotos();}});
+document.addEventListener('click',event=>{
+  const modeBtn=event.target.closest('[data-import-mode]');
+  if(modeBtn){
+    const mode=modeBtn.dataset.importMode;
+    $$('[data-import-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b===modeBtn)));
+    if($('#class-import-paste-box'))$('#class-import-paste-box').hidden=mode!=='paste';
+    if($('#class-import-file-box'))$('#class-import-file-box').hidden=mode!=='file';
+    if(mode==='paste'&&$('#class-import-file'))$('#class-import-file').value='';
+    if(mode==='file'&&$('#class-import-text'))$('#class-import-text').value='';
+    classUI.importSource=null;classUI.importPreview=null;
+    if($('#class-import-preview'))$('#class-import-preview').innerHTML='';
+    return;
+  }
+  const b=event.target.closest('[data-photo-filter]');if(b){classUI.photoFilter=b.dataset.photoFilter;renderBatchPhotos();}
+});

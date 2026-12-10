@@ -265,7 +265,8 @@ const Workbench = (()=>{
     schedule(version);
   }
   async function mountCreation(){
-    const workflow=new URLSearchParams(location.search).get('workflow')==='1';
+    const params=new URLSearchParams(location.search);
+    const workflow=params.get('workflow')==='1',presetClass=params.get('class')||'';
     const version=state.routeVersion;
     const slot=$('#task-create-classes-slot')||$('#new-task-form');
     if(!slot)return;
@@ -274,7 +275,7 @@ const Workbench = (()=>{
       const data=await api('/api/classes');if(version!==state.routeVersion)return;
       const classes=data.classes.filter(c=>!c.archived);
       const legend=workflow?'布置到班级（至少选择一个）':'同时布置到班级（选填；不勾选则仅保存为试题模板）';
-      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${classes.length===1?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<span class="tiny muted">还没有班级，可先保存为模板或<a href="/classes" data-nav>去新建班级</a>。</span>')+'</div>';
+      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${(presetClass?String(c.id)===presetClass:classes.length===1)?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<span class="tiny muted">还没有班级，可先保存为模板或<a href="/classes" data-nav>去新建班级</a>。</span>')+'</div>';
       if(typeof TaskCreate!=='undefined'&&TaskCreate.updateSummary)TaskCreate.updateSummary();
     }
     catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn small" type="button" data-workbench-classes-retry>重新读取</button>`;}
