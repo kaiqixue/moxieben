@@ -259,6 +259,49 @@ class PlatformAdminTests(unittest.TestCase):
             404,
         )
 
+    def test_deepseek_rmb_cost_estimation_peak_and_offpeak(self):
+        import platform_admin as pa
+        # Off-peak (2026-12-10 23:00 CST = 15:00 UTC): hit 0.02, miss 1.00, out 4.00 per 1M
+        offpeak = pa._usage_metrics(
+            dict(
+                model='deepseek-flash',
+                usage=dict(prompt_tokens=1_000_000, prompt_cache_hit_tokens=600_000, prompt_cache_miss_tokens=400_000, completion_tokens=100_000, total_tokens=1_100_000),
+            ),
+            created_at='2026-12-10T15:00:00+00:00',
+        )
+        self.assertTrue(offpeak['priced'])
+        # 0.6*0.02 + 0.4*1.00 + 0.1*4.00 = 0.012 + 0.400 + 0.400 = 0.812
+        self.assertAlmostEqual(offpeak['cost_rmb'], 0.812, places=6)
+
+        # Peak (Thursday 2026-12-10 10:30 CST = 02:30 UTC): 2x off-peak = 1.624
+        peak = pa._usage_metrics(
+            dict(
+                model='deepseek-flash',
+                usage=dict(prompt_tokens=1_000_000, prompt_cache_hit_tokens=600_000, prompt_cache_miss_tokens=400_000, completion_tokens=100_000, total_tokens=1_100_000),
+            ),
+            created_at='2026-12-10T02:30:00+00:00',
+        )
+        self.assertAlmostEqual(peak['cost_rmb'], 1.624, places=6)
+
+        # Weekend 10:30 CST (Saturday 2026-12-12 02:30 UTC) is off-peak = 0.812
+        weekend = pa._usage_metrics(
+            dict(
+                model='deepseek-flash',
+                usage=dict(prompt_tokens=1_000_000, prompt_cache_hit_tokens=600_000, prompt_cache_miss_tokens=400_000, completion_tokens=100_000, total_tokens=1_100_000),
+            ),
+            created_at='2026-12-12T02:30:00+00:00',
+        )
+        self.assertAlmostEqual(weekend['cost_rmb'], 0.812, places=6)
+
+        # Unknown third-party model stays unpriced (0.0 RMB, tokens still counted)
+        other = pa._usage_metrics(
+            dict(model='custom-local-llm', usage=dict(prompt_tokens=500, completion_tokens=100, total_tokens=600)),
+            created_at='2026-12-10T15:00:00+00:00',
+        )
+        self.assertFalse(other['priced'])
+        self.assertEqual(other['cost_rmb'], 0.0)
+        self.assertEqual(other['total'], 600)
+
 
 if __name__ == '__main__':
     unittest.main()

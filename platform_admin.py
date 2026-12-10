@@ -25,6 +25,15 @@ KIND_LABELS = {
     'summary_cloze': '概要填空',
 }
 
+# DeepSeek official API RMB rates per 1M tokens (off-peak); peak (Mon-Fri 09:00-12:00 & 14:00-18:00 CST) is 2x.
+DEEPSEEK_OFFPEAK_RATES = {
+    'deepseek-flash': (0.02, 1.00, 4.00),
+    'deepseek-v4-pro': (0.15, 4.50, 13.50),
+    'deepseek-chat': (0.20, 2.00, 3.00),
+    'deepseek-reasoner': (0.20, 2.00, 3.00),
+}
+CST = timezone(timedelta(hours=8))
+
 
 def _has_table(conn, name):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
@@ -43,20 +52,104 @@ def _safe_json(text, default=None):
         return default
 
 
-def _extract_tokens(usage_raw):
+def _is_cst_peak(ts):
+    if not ts or not isinstance(ts, str):
+        return False
+    try:
+        dt = datetime.fromisoformat(ts.replace('Z', '+00:00'))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        cst = dt.astimezone(CST)
+        return cst.weekday() < 5 and ((9 <= cst.hour < 12) or (14 <= cst.hour < 18))
+    except ValueError:
+        return False
+
+
+def _deepseek_rates(model):
+    m = str(model or '').strip().lower()
+    if not m:
+        return None
+    if m in DEEPSEEK_OFFPEAK_RATES:
+        return DEEPSEEK_OFFPEAK_RATES[m]
+    for prefix, rates in DEEPSEEK_OFFPEAK_RATES.items():
+        if m.startswith(prefix):
+            return rates
+    return None
+
+
+def _usage_metrics(usage_raw, *, created_at='', fallback_model=''):
     data = _safe_json(usage_raw, {})
     if not isinstance(data, dict):
-        return 0
-    if isinstance(data.get('total_tokens'), int):
-        return max(0, data['total_tokens'])
-    inner = data.get('usage')
-    if isinstance(inner, dict) and isinstance(inner.get('total_tokens'), int):
-        return max(0, inner['total_tokens'])
-    pt = data.get('prompt_tokens')
-    ct = data.get('completion_tokens')
-    if isinstance(pt, int) and isinstance(ct, int):
-        return max(0, pt + ct)
-    return 0
+        return dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0, priced=False)
+    model = str(data.get('model') or fallback_model or '').strip()
+    u = data.get('usage') if isinstance(data.get('usage'), dict) else data
+    if not isinstance(u, dict):
+        return dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0, priced=False)
+    pt = int(u.get('prompt_tokens') or 0) if isinstance(u.get('prompt_tokens'), (int, float)) else 0
+    ct = int(u.get('completion_tokens') or 0) if isinstance(u.get('completion_tokens'), (int, float)) else 0
+    tt = int(u.get('total_tokens') or 0) if isinstance(u.get('total_tokens'), (int, float)) else (pt + ct)
+    if tt == 0 and (pt or ct):
+        tt = pt + ct
+    details = u.get('prompt_tokens_details') if isinstance(u.get('prompt_tokens_details'), dict) else {}
+    hit_val = u.get('prompt_cache_hit_tokens')
+    if not isinstance(hit_val, (int, float)):
+        hit_val = details.get('cached_tokens')
+    hit = max(0, int(hit_val or 0)) if isinstance(hit_val, (int, float)) else 0
+    miss_val = u.get('prompt_cache_miss_tokens')
+    miss = max(0, int(miss_val)) if isinstance(miss_val, (int, float)) else max(0, pt - hit)
+    rates = _deepseek_rates(model)
+    if rates and (pt or ct):
+        mult = 2.0 if _is_cst_peak(created_at) else 1.0
+        cost = ((hit * rates[0] + miss * rates[1] + ct * rates[2]) / 1_000_000.0) * mult
+        return dict(total=max(0, tt), prompt=max(0, pt), cache_hit=hit, cache_miss=miss, completion=max(0, ct), cost_rmb=cost, priced=True)
+    return dict(total=max(0, tt), prompt=max(0, pt), cache_hit=hit, cache_miss=miss, completion=max(0, ct), cost_rmb=0.0, priced=False)
+
+
+def _extract_tokens(usage_raw):
+    return _usage_metrics(usage_raw)['total']
+
+
+def _collect_usage_by_owner(conn):
+    """Aggregate token usage & estimated DeepSeek RMB cost across text receipts and image grading imports."""
+    totals = dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0, priced_calls=0, unpriced_calls=0)
+    per_owner = {}
+
+    def add(uid, m):
+        if m['total'] <= 0 and not m['priced']:
+            return
+        bucket = per_owner.setdefault(uid, dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0))
+        for k in ('total', 'prompt', 'cache_hit', 'cache_miss', 'completion'):
+            totals[k] += m[k]
+            bucket[k] += m[k]
+        totals['cost_rmb'] += m['cost_rmb']
+        bucket['cost_rmb'] += m['cost_rmb']
+        if m['priced']:
+            totals['priced_calls'] += 1
+        else:
+            totals['unpriced_calls'] += 1
+
+    if _has_table(conn, 'scoring_receipts') and _has_table(conn, 'scoring_attempts'):
+        for r in conn.execute(
+            'SELECT a.owner_teacher_id,a.input_snapshot,rc.usage_json,rc.created_at '
+            'FROM scoring_receipts rc JOIN scoring_attempts a ON a.id=rc.attempt_id'
+        ):
+            snap = _safe_json(r['input_snapshot'], {})
+            add(r['owner_teacher_id'], _usage_metrics(
+                r['usage_json'], created_at=r['created_at'] or '', fallback_model=snap.get('model_identifier', ''),
+            ))
+    if _has_table(conn, 'practice_question_imports'):
+        for r in conn.execute(
+            "SELECT owner_id,result,created_at FROM practice_question_imports "
+            "WHERE json_extract(result,'$.purpose') IN ('translation_image','practice_image')"
+        ):
+            res = _safe_json(r['result'], {})
+            if isinstance(res.get('usage'), dict):
+                add(r['owner_id'], _usage_metrics(
+                    dict(model=res.get('model', ''), usage=res['usage']),
+                    created_at=r['created_at'] or '',
+                    fallback_model=res.get('model', ''),
+                ))
+    return totals, per_owner
 
 
 def _score_cents_from_result(kind, result):
@@ -176,7 +269,6 @@ def register(app, db, stamp):
                 teachers_active_7d = len(active_ids)
 
             attempts_total = attempts_succeeded = attempts_failed = attempts_unknown = 0
-            tokens_total = 0
             recent_failures = []
             if _has_table(conn, 'scoring_attempts'):
                 for r in conn.execute('SELECT state,COUNT(*) AS c FROM scoring_attempts GROUP BY state'):
@@ -187,9 +279,6 @@ def register(app, db, stamp):
                         attempts_failed = r['c']
                     elif r['state'] == 'unknown':
                         attempts_unknown = r['c']
-                if _has_table(conn, 'scoring_receipts'):
-                    for r in conn.execute('SELECT usage_json FROM scoring_receipts'):
-                        tokens_total += _extract_tokens(r['usage_json'])
                 fail_rows = conn.execute(
                     "SELECT a.id,a.owner_teacher_id,a.submission_id,a.question_id,a.state,a.error_code,a.created_at,"
                     "u.name AS teacher_name,u.email AS teacher_email,"
@@ -202,6 +291,9 @@ def register(app, db, stamp):
                     "WHERE a.state IN ('failed','unknown') ORDER BY a.created_at DESC LIMIT 20"
                 ).fetchall()
                 recent_failures = [dict(r) for r in fail_rows]
+
+            usage_totals, _ = _collect_usage_by_owner(conn)
+            tokens_total = usage_totals['total']
 
             fb_total = fb_open = fb_progress = fb_resolved = 0
             if _has_table(conn, 'practice_feedback'):
@@ -217,6 +309,7 @@ def register(app, db, stamp):
         finished = attempts_succeeded + attempts_failed + attempts_unknown
         success_rate = round(attempts_succeeded / finished, 4) if finished else None
         avg_delta_cents = round(sum(deltas) / len(deltas)) if deltas else None
+        cache_hit_rate = round(usage_totals['cache_hit'] / usage_totals['prompt'], 4) if usage_totals['prompt'] else None
         return jsonify(
             teachers_total=teachers_total,
             teachers_active=teachers_active,
@@ -231,6 +324,14 @@ def register(app, db, stamp):
             attempts_unknown=attempts_unknown,
             success_rate=success_rate,
             tokens_total=tokens_total,
+            tokens_prompt=usage_totals['prompt'],
+            tokens_cache_hit=usage_totals['cache_hit'],
+            tokens_cache_miss=usage_totals['cache_miss'],
+            tokens_completion=usage_totals['completion'],
+            cache_hit_rate=cache_hit_rate,
+            estimated_cost_rmb=round(usage_totals['cost_rmb'], 4),
+            priced_calls=usage_totals['priced_calls'],
+            unpriced_calls=usage_totals['unpriced_calls'],
             comparisons_total=comparisons_total,
             avg_score_delta_cents=avg_delta_cents,
             feedback_total=fb_total,
@@ -277,13 +378,7 @@ def register(app, db, stamp):
                     if (r['last_at'] or '') > st['last_at']:
                         st['last_at'] = r['last_at'] or ''
 
-            tokens_by_owner = {}
-            if has_attempts and has_receipts:
-                for r in conn.execute(
-                    'SELECT a.owner_teacher_id,rc.usage_json FROM scoring_receipts rc '
-                    'JOIN scoring_attempts a ON a.id=rc.attempt_id'
-                ):
-                    tokens_by_owner[r['owner_teacher_id']] = tokens_by_owner.get(r['owner_teacher_id'], 0) + _extract_tokens(r['usage_json'])
+            _, usage_by_owner = _collect_usage_by_owner(conn)
 
             fb_by_owner = {}
             if has_feedback:
@@ -323,6 +418,7 @@ def register(app, db, stamp):
                     last_active = ast['last_at']
                 fb = fb_by_owner.get(uid, dict(total=0, open=0))
                 cfg = _teacher_config_summary(conn, uid)
+                u_usage = usage_by_owner.get(uid, dict(total=0, cost_rmb=0.0))
                 items.append(dict(
                     id=uid,
                     name=u['name'],
@@ -336,7 +432,8 @@ def register(app, db, stamp):
                     attempts_succeeded=ast['succeeded'],
                     attempts_failed=ast['failed'],
                     attempts_unknown=ast['unknown'],
-                    tokens_total=tokens_by_owner.get(uid, 0),
+                    tokens_total=u_usage['total'],
+                    estimated_cost_rmb=round(u_usage['cost_rmb'], 4),
                     comparisons_count=comp_count,
                     avg_delta_cents=round(sum(deltas) / len(deltas)) if deltas else None,
                     feedback_total=fb['total'],

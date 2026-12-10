@@ -82,9 +82,9 @@
         <small>基于 ${d.comparisons_total} 份教师调分记录</small>
       </article>
       <article class="kpi-card">
-        <span>累计 Token 消耗</span>
-        <strong>${Number(d.tokens_total || 0).toLocaleString()}</strong>
-        <small>统计自已保存模型回执</small>
+        <span>DeepSeek 估算费用</span>
+        <strong>¥${Number(d.estimated_cost_rmb || 0).toFixed(4)}</strong>
+        <small>${Number(d.tokens_total || 0).toLocaleString()} tokens${d.cache_hit_rate != null ? ` · 缓存命中 ${(d.cache_hit_rate * 100).toFixed(0)}%` : ''}</small>
       </article>
     `;
 
@@ -141,7 +141,7 @@
             ${t.attempts_unknown ? `<span class="pill is-warn">未知 ${t.attempts_unknown}</span>` : ''}
           </td>
           <td>${esc(delta)}</td>
-          <td>${Number(t.tokens_total || 0).toLocaleString()}</td>
+          <td><strong>¥${Number(t.estimated_cost_rmb || 0).toFixed(4)}</strong><br><span class="muted small-text">${Number(t.tokens_total || 0).toLocaleString()} tokens</span></td>
           <td>${aiTag}<br>${ocrTag}</td>
           <td class="admin-actions-cell">
             <button type="button" class="adm-btn small primary" data-inspect-teacher="${t.id}" data-teacher-name="${esc(t.name)}">抽查记录</button>
