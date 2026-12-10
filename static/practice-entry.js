@@ -208,12 +208,9 @@ const PracticeEntry = (() => {
     const host=q('#practice-result');
     if(!host) return;
     const revision=current.history[0]?.id||'';
-    const isGeneral=current.question.context?.startsWith('通用作文语言评阅（未提供原题）');
+    const isGeneral=current.question.context?.startsWith('通用作文语言评阅（未提供原题）')||current.question.context?.startsWith('通用作文整体评分（未提供原题）');
     if(isGeneral) {
-      host.querySelector('.practice-score')?.remove();host.querySelector('.practice-score-bars')?.remove();host.querySelector('.practice-score-calculation')?.remove();host.querySelector('.practice-diagnostic-details')?.remove();
-      if(!host.querySelector('.entry-general-note')) host.insertAdjacentHTML('afterbegin','<p class="entry-general-note">通用语言评阅 · 未提供原题，切题度与要点覆盖未评定</p>');
-      host.querySelector('.practice-task-feedback')?.remove();
-      host.querySelectorAll('.practice-point-scores > p').forEach(row=>{if(row.textContent.trim().startsWith('内容'))row.remove();});
+      if(!host.querySelector('.entry-general-note')) host.insertAdjacentHTML('afterbegin','<p class="entry-general-note">未提供原题：内容、语言、组织结构仍按25分制评分；切题度与题目要点覆盖未评定。</p>');
     }
     if(current.question.context?.startsWith(generalTask)&&!host.querySelector('.entry-general-note'))host.insertAdjacentHTML('afterbegin','<p class="entry-general-note">未提供原题：内容按文章主题、充实度与自洽性评价；切题度及题目要点覆盖未评。</p>');
     const total=current.projection?.suggested_score_cents;

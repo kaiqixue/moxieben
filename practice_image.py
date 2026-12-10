@@ -13,6 +13,25 @@ import practice_direct,settings,translation_grading
 VERSION='practice-image-unified-v1'
 REFERENCE_NUMBER=re.compile(r'(?m)^\s*(?:第\s*)?(\d+)\s*(?:题\s*)?[.．、:：)）-]\s*')
 
+class ImageResponseShapeError(ValueError):
+    pass
+
+def parse_page_response(raw):
+    """Normalize presentation only; scoring fields still use strict validation."""
+    changes=[]
+    text=raw.strip() if isinstance(raw,str) else raw
+    fence=re.fullmatch(r'```(?:json)?\s*\n([\s\S]*?)\n```',text) if isinstance(text,str) else None
+    if fence:text=fence.group(1).strip();changes.append('json_code_fence')
+    try:value=translation_grading.parse_json(text)
+    except ValueError as error:
+        cause=error.__cause__
+        # Only one redundant brace in terminal delimiters; never repair data.
+        if not isinstance(cause,json.JSONDecodeError) or cause.msg!="Expecting ',' delimiter" or not 0<cause.pos<len(text) or len(text)-cause.pos>16 or text[cause.pos-1]!='}' or not re.fullmatch(r'[}\]\s]+',text[cause.pos-1:]):raise
+        value=translation_grading.parse_json(text[:cause.pos-1]+text[cause.pos:])
+        changes.append('extra_closing_brace')
+    if not isinstance(value.get('items'),list) or not 1<=len(value['items'])<=20:raise ImageResponseShapeError('图片回复缺少1至20项的items列表')
+    return value,changes
+
 def reference_for_number(text,number,count):
     markers=list(REFERENCE_NUMBER.finditer(text or ''))
     if not markers:return (text or '').strip() if count==1 else ''
@@ -80,13 +99,27 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                     item['score_cap_reason']=result['score_cap_reason']
                     item['component_reviews']={k:dict(v,score_cents=result['uncapped_component_scores_cents'][k]) for k,v in item['component_reviews'].items()}
             out.append(item)
-        return dict(id=iid,state=r['state'],kind=data.get('kind','translation'),items=out,image_url='/api/practice/import-images/'+str(iid),reference_image_url='/api/practice/translation-image/'+str(iid)+'/reference' if data.get('reference_image') else None,reference_answers=data.get('reference_answers',''),error=data.get('error'),job_id=data.get('job_id'),can_resume=bool(job and job['state'] in ('interrupted','failed') and 'raw_response' in data and r['state']=='requesting'),prompt_version=data.get('prompt_version',VERSION),model=data.get('model'),usage=data.get('usage','unavailable'),note='图片自动判读，建议不计入正式成绩；可对照原图纠正。')
+        return dict(id=iid,state=r['state'],kind=data.get('kind','translation'),items=out,image_url='/api/practice/import-images/'+str(iid),reference_image_url='/api/practice/translation-image/'+str(iid)+'/reference' if data.get('reference_image') else None,reference_answers=data.get('reference_answers',''),error=data.get('error'),error_code=data.get('error_code'),response_normalizations=data.get('response_normalizations',[]),can_recheck=bool(r['state']=='failed' and data.get('raw_response') and not data.get('items')),job_id=data.get('job_id'),can_resume=bool(job and job['state'] in ('interrupted','failed') and 'raw_response' in data and r['state']=='requesting'),prompt_version=data.get('prompt_version',VERSION),model=data.get('model'),usage=data.get('usage','unavailable'),note='图片自动判读，建议不计入正式成绩；可对照原图纠正。')
     @app.get('/api/practice/translation-images')
     def image_history():
         with db() as conn:ids=[r[0] for r in conn.execute("SELECT id FROM practice_question_imports WHERE owner_id=? AND json_extract(result,'$.purpose') IN ('translation_image','practice_image') ORDER BY id DESC LIMIT 30",(g.teacher_id,))]
         return jsonify(images=[view(i) for i in ids])
     @app.get('/api/practice/translation-image/<int:iid>')
     def image_result(iid):return jsonify(view(iid))
+    @app.post('/api/practice/translation-image/<int:iid>/recheck')
+    def image_recheck(iid):
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            record=owned(conn,iid);data=json.loads(record['result'])
+            if record['state']=='failed' and data.get('raw_response') and not data.get('items'):
+                job=conn.execute('SELECT state FROM grading_jobs WHERE id=? AND owner_id=?',(data.get('job_id'),g.teacher_id)).fetchone()
+                if not job:abort(409,description='没有对应的本地处理任务')
+                if job['state'] in ('queued','running'):abort(409,description='本地处理正在进行，请等待')
+                data.pop('error',None);data.pop('error_code',None)
+                conn.execute("UPDATE practice_question_imports SET state='queued',result=? WHERE id=?",(canonical(data),iid))
+                conn.execute("UPDATE grading_jobs SET state='queued',completed=0,message='仅重新校验已保存回复，不调用模型。',updated_at=? WHERE id=?",(stamp(),data['job_id']))
+            elif record['state'] not in ('succeeded','queued','requesting'):abort(409,description='没有可本地处理的已保存回复，不会重新调用模型')
+        runner.kick();return jsonify(view(iid)),202
     @app.get('/api/practice/image-source/<int:iid>')
     def image_source(iid):
         with db() as conn:
@@ -189,10 +222,18 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             # Preserve the complete provider reply before any parsing or per-question validation.
             with db() as conn:conn.execute('UPDATE practice_question_imports SET result=? WHERE id=?',(canonical(data),iid))
         try:
-            value=translation_grading.parse_json(data['raw_response']);items=value.get('items')
-            if not isinstance(items,list) or not 1<=len(items)<=20:raise ValueError('图片回复没有可用题目')
-        except (ValueError,TypeError,AttributeError):
-            data['error']='模型未返回可用的逐题结果，原图与回复已保存，未自动重试。';data['items']=[]
+            value,normalizations=parse_page_response(data['raw_response']);items=value['items']
+            data['response_normalizations']=normalizations
+            data.pop('error',None);data.pop('error_code',None)
+        except (ValueError,TypeError,AttributeError) as error:
+            cause=error.__cause__
+            if isinstance(error,ImageResponseShapeError):
+                data['error_code']='image_response_shape_invalid';data['error']='模型回复可读取，但缺少有效的逐题结果列表；没有生成分数。原图与回复已保存；可本地重新处理，不会调用模型。'
+            else:
+                data['error_code']='image_response_json_invalid'
+                where=f'（第 {cause.lineno} 行、第 {cause.colno} 列附近）' if isinstance(cause,json.JSONDecodeError) else ''
+                data['error']=f'模型回复不是可解析的完整 JSON{where}，尚未进入逐题评分。原图与完整回复已保存；可本地重新处理，不会调用模型；若仍失败，请改用文字批改。'
+            data['items']=[]
             with db() as conn:conn.execute("UPDATE practice_question_imports SET state='failed',result=? WHERE id=?",(canonical(data),iid))
             worker.save(job,state='done',completed=1,message=data['error']);return
         output=[];numbers=[str(u.get('number','')) for u in items if isinstance(u,dict)]
