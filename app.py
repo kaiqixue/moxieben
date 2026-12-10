@@ -367,6 +367,14 @@ def create_app(config=None):
         def tenant_route_guard():
             if request.endpoint in ('static', 'teacher_login', 'teacher_register', 'teacher_logout', 'healthz'):
                 return
+            admin_endpoints = app.extensions.get('admin_endpoints', set())
+            if request.endpoint in admin_endpoints:
+                if not getattr(g, 'admin_id', None):
+                    fail('此页面需要平台管理员权限。', 403)
+                return
+            if getattr(g, 'admin_id', None) and request.endpoint == 'index' and request.path == '/':
+                from flask import redirect
+                return redirect('/admin')
             if not getattr(g, 'teacher_id', None):
                 fail('此账号不能进入教学工作台。', 403)
             enabled = {'index', 'list_classes', 'create_class', 'get_class', 'update_class',
@@ -1838,6 +1846,9 @@ def create_app(config=None):
         if not app.config.get('SCORE_V2_ENABLED'):raise ValueError('试批需要在隔离库显式启用 V2 评分')
         import practice_workspace
         practice_workspace.register(app,db,row,now,uploads,decode_photo)
+    if tenant_mode:
+        import platform_admin
+        platform_admin.register(app, db, now)
     return app
 
 

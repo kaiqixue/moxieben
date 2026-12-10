@@ -41,8 +41,20 @@ def register(app,db,row,stamp,uploads,decode_photo):
           id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),
           practice_id INTEGER NOT NULL REFERENCES practice_sessions(id),
           category TEXT NOT NULL,message TEXT NOT NULL,
-          teacher_score_cents INTEGER,context_json TEXT NOT NULL,created_at TEXT NOT NULL);
+          teacher_score_cents INTEGER,context_json TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'open',admin_note TEXT NOT NULL DEFAULT '',
+          resolved_at TEXT,resolved_by INTEGER REFERENCES users(id),
+          created_at TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS practice_feedback_owner_created ON practice_feedback(owner_id,created_at DESC);''')
+        fb_cols = {c['name'] for c in conn.execute('PRAGMA table_info(practice_feedback)')}
+        if 'status' not in fb_cols:
+            conn.execute("ALTER TABLE practice_feedback ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
+        if 'admin_note' not in fb_cols:
+            conn.execute("ALTER TABLE practice_feedback ADD COLUMN admin_note TEXT NOT NULL DEFAULT ''")
+        if 'resolved_at' not in fb_cols:
+            conn.execute('ALTER TABLE practice_feedback ADD COLUMN resolved_at TEXT')
+        if 'resolved_by' not in fb_cols:
+            conn.execute('ALTER TABLE practice_feedback ADD COLUMN resolved_by INTEGER REFERENCES users(id)')
 
     def call(path,value=None,method='POST',data=None):
         # Reuse the same server-only identity boundary as grading_jobs.

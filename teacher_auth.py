@@ -140,7 +140,7 @@ def register(app, db):
             endpoint, _ = app.url_map.bind('localhost').match(path.path, method='GET')
         except (ValueError, HTTPException):
             return '/'
-        return value if endpoint == 'index' and not (path.netloc or path.scheme) else '/'
+        return value if endpoint in ('index', 'admin_console') and not (path.netloc or path.scheme) else '/'
 
     @app.before_request
     def teacher_gate():
@@ -161,12 +161,17 @@ def register(app, db):
         user = actor()
         if user is None:
             if request.path.startswith('/api/'):
-                abort(401, description='请先登录老师端。已有草稿请先保留。')
-            target = request.full_path.rstrip('?') if request.endpoint == 'index' else '/'
+                abort(401, description='请先登录账号。已有草稿请先保留。')
+            target = request.full_path.rstrip('?') if request.endpoint in ('index', 'admin_console') else '/'
             return redirect(url_for('teacher_login', next=next_page(target)))
         if accounts and user['role'] == 'teacher':
             g.teacher_id = user['id']
             g.teacher_name = user['name']
+            g.user_role = 'teacher'
+        elif accounts and user['role'] == 'platform_admin':
+            g.admin_id = user['id']
+            g.admin_name = user['name']
+            g.user_role = 'platform_admin'
         if preview and request.endpoint != 'teacher_logout':
             if request.endpoint != 'account_preview':
                 abort(403, description='账号预览仅开放注册和登录。')
@@ -186,7 +191,10 @@ def register(app, db):
         value = request.form.get('next') if request.method == 'POST' else request.args.get('next')
         target = next_page(value)
         if request.method != 'POST':
-            if actor():
+            existing_user = actor()
+            if existing_user:
+                if accounts and existing_user['role'] == 'platform_admin' and not preview and target == '/':
+                    return redirect('/admin')
                 return redirect(target)
             if accounts:
                 return preview_page(target=target)
@@ -196,18 +204,19 @@ def register(app, db):
             if not allow_preview_attempt('login', 10, email):
                 return preview_page('尝试次数过多，请稍后再试。', 429, email=email, target=target)
             with db() as conn:
-                user = conn.execute('SELECT id,password_hash,disabled_at FROM users WHERE email=?', (email,)).fetchone()
+                user = conn.execute('SELECT id,role,password_hash,disabled_at FROM users WHERE email=?', (email,)).fetchone()
             if (not 8 <= len(password) <= 128
                     or not check_password_hash(user['password_hash'] if user else dummy_hash, password)
                     or user is None or user['disabled_at'] is not None):
                 return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
             with db() as conn:
                 conn.execute('BEGIN IMMEDIATE')
-                current = conn.execute('SELECT password_hash,disabled_at FROM users WHERE id=?', (user['id'],)).fetchone()
+                current = conn.execute('SELECT role,password_hash,disabled_at FROM users WHERE id=?', (user['id'],)).fetchone()
                 if current is None or current['disabled_at'] is not None or current['password_hash'] != user['password_hash']:
                     return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
                 token = start_user_session(conn, user['id'])
-            return signed_in(token, target)
+            dest = '/admin' if (current['role'] == 'platform_admin' and not preview and target == '/') else target
+            return signed_in(token, dest)
         with db() as conn:
             account = conn.execute('SELECT username,password_hash FROM teacher_account WHERE id=1').fetchone()
 

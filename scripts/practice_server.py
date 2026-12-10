@@ -201,6 +201,12 @@ def main():
         response=client.post('/teacher/register',data=dict(csrf_token=token,name='合成测试教师',email=EMAIL,
             password=PASSWORD,confirm_password=PASSWORD))
         if response.status_code not in (303,409,400):raise RuntimeError('Synthetic teacher initialization failed')
+    from werkzeug.security import generate_password_hash
+    with closing(sqlite3.connect(BASE/'dictation.sqlite3')) as conn, conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO users(name,email,password_hash,role) VALUES(?,?,?,'platform_admin')",
+            ('合成平台管理员','admin-practice@example.test',generate_password_hash('SyntheticAdmin1234')),
+        )
     with ExitStack() as stack:
         stack.enter_context(patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,
             enabled=True,base_url='https://mock.invalid/v1',model='synthetic-preview',api_key='mock-only')))
