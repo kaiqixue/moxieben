@@ -177,7 +177,7 @@ def main():
         if response.status_code not in (303,409,400):raise RuntimeError('Synthetic teacher initialization failed')
     with ExitStack() as stack:
         stack.enter_context(patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,
-            base_url='https://mock.invalid/v1',model='synthetic-preview',api_key='mock-only')))
+            enabled=True,base_url='https://mock.invalid/v1',model='synthetic-preview',api_key='mock-only')))
         stack.enter_context(patch('settings._open',side_effect=prompt_mock_open))
         stack.enter_context(patch('settings.recognize_selected',return_value=dict(blocks=[dict(
             text='SYNTHETIC QUESTION HEADER\nI enjoyed our school fair because we worked together to help others.',

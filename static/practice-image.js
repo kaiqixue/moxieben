@@ -123,6 +123,7 @@ const PracticeImage=(()=>{
     const r=await api('/api/practice/translation-image/'+id);if(!active())return;
     if(lastRecord?.id!==r.id)selectedItem='all';
     lastRecord=r;
+    if(r.kind&&q('#image-kind')&&q('#image-kind').value!==r.kind){q('#image-kind').value=r.kind;syncReferenceMode();if(typeof PracticeEntry!=='undefined'&&PracticeEntry.chrome)PracticeEntry.chrome(r.kind);}
     q('#translation-image-preview').innerHTML=`<details open><summary>学生作业原图</summary><a href="${e(r.image_url)}" target="_blank" rel="noopener"><img src="${e(r.image_url)}" alt="本次学生作业原图" style="max-width:100%;max-height:420px"></a></details>${r.reference_image_url?`<details><summary>教师答案原图</summary><a href="${e(r.reference_image_url)}" target="_blank" rel="noopener"><img src="${e(r.reference_image_url)}" alt="本次教师参考答案原图" style="max-width:100%;max-height:320px"></a></details>`:''}${r.reference_answers?`<details><summary>教师参考答案文字</summary><pre class="practice-result">${e(r.reference_answers)}</pre></details>`:''}`;
     const waiting=['queued','requesting'].includes(r.state)&&!r.can_resume;q('#translation-image-form button[type=submit]').disabled=waiting;
     q('#translation-image-status').textContent=r.can_resume?'回复已保存，可继续本地处理，不会调用模型。':waiting?'正在识别和批改，刷新不会重复调用。':r.error||'本次处理结束；识别文字和原图均已保存。';
