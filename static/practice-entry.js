@@ -1,7 +1,7 @@
 'use strict';
 const PracticeEntry = (() => {
   const drafts = new Map();
-  const generalTask = '通用作文语言评阅（未提供原题）';
+  const generalTask = '通用作文整体评分（未提供原题）';
   const modes = {
     essay: {label:'作文', placeholder:'在这里粘贴学生作文，或拖入图片、Word、TXT 文件。', dimensions:'内容 10 · 语言 10 · 组织结构 5', points:25},
     application: {label:'应用文', placeholder:'粘贴邮件、书信、通知等学生作答，或拖入文件。', dimensions:'内容 10 · 语言 10 · 组织结构 5', points:25},
@@ -73,7 +73,7 @@ const PracticeEntry = (() => {
       <input type="hidden" name="kind" value="${selected==='application'?'essay':selected}">
       <button class="btn primary entry-primary" type="submit">开始批改<span>Ctrl + Enter</span></button>
       <p id="practice-quick-status" role="status" aria-live="polite"></p>
-      <p class="entry-scope" id="entry-scope">${selected==='essay'||selected==='application'?'有原题时完整评分；未附题目时提供通用语言与组织评价。':'本题需要对应的原题或阅读材料。'}</p>
+      <p class="entry-scope" id="entry-scope">${selected==='essay'||selected==='application'?'题目选填；未附题目也按内容、语言、组织结构给出建议总分，内容评价文章本身。':'本题需要对应的原题或阅读材料。'}</p>
     </div>`;
     const saved=drafts.get(selected);
     if(saved){for(const [name,value] of Object.entries(saved))if(form.elements[name])form.elements[name].value=value;
@@ -96,7 +96,7 @@ const PracticeEntry = (() => {
     const attached=Boolean(f.question.value.trim()||f.source_passage.value.trim()||f.template.value.trim());
     q('#entry-topic-badge').textContent=attached?'已附带题目':['essay','application'].includes(selected)?'选填':'按题型补充';q('#entry-topic-badge').classList.toggle('attached',attached);
     const dims=q('#entry-dimensions');
-    if(['essay','application'].includes(selected)){const n=Number(f.points.value);dims.textContent=attached?`内容 ${numberText(n*.4)} · 语言 ${numberText(n*.4)} · 组织结构 ${numberText(n*.2)}`:'未附原题：仅语言与组织评价';}
+    if(['essay','application'].includes(selected)){const n=Number(f.points.value);dims.textContent=`内容 ${numberText(n*.4)} · 语言 ${numberText(n*.4)} · 组织结构 ${numberText(n*.2)}`;}
     if(selected==='translation') dims.textContent='指定词 35% / 30% / 20% / 15%；无指定词 47% / 38% / 15%';
     capture();
   }
@@ -208,13 +208,16 @@ const PracticeEntry = (() => {
     const host=q('#practice-result');
     if(!host) return;
     const revision=current.history[0]?.id||'';
-    const isGeneral=current.question.context?.startsWith(generalTask);
+    const isGeneral=current.question.context?.startsWith('通用作文语言评阅（未提供原题）');
     if(isGeneral) {
       host.querySelector('.practice-score')?.remove();host.querySelector('.practice-score-bars')?.remove();host.querySelector('.practice-score-calculation')?.remove();host.querySelector('.practice-diagnostic-details')?.remove();
       if(!host.querySelector('.entry-general-note')) host.insertAdjacentHTML('afterbegin','<p class="entry-general-note">通用语言评阅 · 未提供原题，切题度与要点覆盖未评定</p>');
       host.querySelector('.practice-task-feedback')?.remove();
       host.querySelectorAll('.practice-point-scores > p').forEach(row=>{if(row.textContent.trim().startsWith('内容'))row.remove();});
     }
+    if(current.question.context?.startsWith(generalTask)&&!host.querySelector('.entry-general-note'))host.insertAdjacentHTML('afterbegin','<p class="entry-general-note">未提供原题：内容按文章主题、充实度与自洽性评价；切题度及题目要点覆盖未评。</p>');
+    const total=current.projection?.suggested_score_cents;
+    if(!isGeneral&&current.question.kind==='essay'&&Number(current.question.points)===25&&total!=null&&host.querySelector('.practice-score')&&!host.querySelector('.entry-grade-label')){const label=total>=2000?'A类':total>=1600?'B类':total>=1200?'C类':total>=700?'D类':total>=400?'E类':'';if(label){const badge=document.createElement('span');badge.className='entry-grade-label';badge.textContent=' · '+label;host.querySelector('.practice-score').append(badge);}}
     if(revision&&revision!==lastResult&&current.native.ai_result) {
       host.classList.remove('entry-results-arrive');void host.offsetWidth;host.classList.add('entry-results-arrive');lastResult=revision;
     }

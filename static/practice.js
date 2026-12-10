@@ -397,7 +397,7 @@ const Practice=(()=>{
       let general;
       try { general=PracticeEntry.validate(form); } catch(error) { status.textContent=error.message;throw error; }
       const kind=f.kind.value;
-      const instructions=[f.instructions.value, general?'未提供原题，只评语言和组织并给出纠错；不判断切题度与要点覆盖，不按字数扣分。':''].filter(Boolean).join('\n');
+      const instructions=[general?'未提供原题，按内容、语言、组织结构三个维度整体定档给分并给出纠错。内容评文章主题是否明确、细节或论据是否充实及观点是否自洽，不判断对未知题目的切题度与要点覆盖；未明确字数要求时不按字数扣分。':'',f.instructions.value].filter(Boolean).join('\n');
       const body={request_key:createKey,kind,points:Number(f.points.value),source_text:kind==='translation'?f.question.value.trim():'',requirements:kind==='translation'?instructions:f.question.value.trim()||(general?PracticeEntry.generalTask:''),reference:f.reference.value,source_passage:f.source_passage.value,template:f.template.value,key_points:f.key_points.value.split('\n').filter(t=>t.trim())};
       const answer=f.answer.value;
       status.textContent='正在保存本题与作答…';

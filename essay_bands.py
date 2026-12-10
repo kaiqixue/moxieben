@@ -83,6 +83,11 @@ def configure(d,q,instructions):
     for dim,n in d['dimensions'].items():
         starts=[0]+[(n*p+99)//100 for p in ((20,40,60,80) if dim=='organization' else (30,50,70,90))]+[n+1]
         d['score_bands'][dim]=[dict(id='b'+str(5-i),min_score_cents=starts[i],max_score_cents=starts[i+1]-1,description=DESCRIPTIONS[dim][i]) for i in range(5)]
+    if q.get('context','').startswith('通用作文整体评分（未提供原题）'):
+        d['policy']['special_cases'].append('未提供原题仍按内容、语言、组织结构三维评分。内容只评价文章自身主题、内容发展、支撑细节或论据与自洽性；不得虚构题目或必答要点，不因未提供题目而扣分或拒绝给分。不能确认跑题或反任务。')
+        descriptions=['主题和有效信息难以辨认，内容极少或难以形成文章。','内容零散，主题不清，缺少明确主线和必要支撑。','主题基本可辨但发展单薄，细节或论据有限，有内容或推理断层。','主题明确，内容自洽且有一定支撑，但展开偏笼统、细节或论据不够充分。','主题明确统一，内容具体充分，细节或论据有效，自洽且适合文章文体。']
+        for band,description in zip(d['score_bands']['content'],descriptions):band['description']=description
+        if not re.search(r'\d+\s*(?:words?\b|词)',instructions,re.I):d['policy']['word_count_penalty_enabled']=False
     return d
 
 def prompt(q,d,text):
@@ -169,6 +174,7 @@ def score(value,d,text):
         # A status tag cannot override contradictory dimension judgments. Reuse
         # content issues; locatable text supports audit, not semantic proof.
         try:
+            if d['policy']['task_prompt'].startswith('通用作文整体评分（未提供原题）'):raise ValueError('未提供原题，不能判定跑题或反任务')
             # ponytail: explicit choice phrases only; unrecognized formulations
             # still require model/teacher semantic review, not a stance parser.
             if re.search(r'\b(?:for\s+or\s+against|agree\s+or\s+disagree|support\s+or\s+oppose)\b',task,re.I):
