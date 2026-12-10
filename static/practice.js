@@ -548,6 +548,7 @@ const Practice=(()=>{
     const compRows=Object.entries(comps).map(([d,v])=>`<tr><td>${escapeHTML(dimensionLabelFor(d,item))}${v.band_id?'（'+escapeHTML(bandNames[v.band_id]||v.band_id)+'）':''}</td><td>${v.score_cents==null?'待核':money(v.score_cents)+' 分'}</td><td>${escapeHTML(reasonText(v.reason))}</td></tr>`).join('');
     const radarHtml=includeRadar&&kind==='essay'&&!r.partial_result&&proj.suggested_score_cents!=null?`<div class="sr-radar">${scoreRadar(proj,r,false)}</div>`:'';
     const metaBits=[];
+    if(item.student_label)metaBits.push(item.student_label);
     if(r.word_count!=null)metaBits.push(`词数：${r.word_count}${kind==='summary'&&r.word_max?' / '+r.word_max:''} 词`);
     if(r.word_range&&(r.word_range[0]!=null||r.word_range[1]!=null))metaBits.push(`要求：${wordRangeLabel(r.word_range)}`);
     if(r.word_count_penalty_enabled===false)metaBits.push('本题不按字数扣分');

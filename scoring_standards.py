@@ -403,4 +403,52 @@ def register(app,db,row,stamp):
               (standard['scoring_standard_id'],standard['version'],qid))
             return jsonify(standard=standard,binding_revision=q.get('scoring_standard_revision',0)+1)
 
+    @app.post('/api/questions/<int:qid>/scoring-standard/classroom')
+    def question_bind_classroom_standard(qid):
+        """One-click publish & bind the latest classroom trial rubric (essay v3 / Shanghai summary A-F / translation v2)."""
+        import practice_direct
+        value=body(('instructions','word_policy','expected_revision'))
+        instructions=value.get('instructions','')
+        word_policy=value.get('word_policy','')
+        if not isinstance(instructions,str) or len(instructions)>4000:
+            abort(400,description='补充要求须在4000字以内')
+        if word_policy not in ('','lenient','standard','strict'):
+            abort(400,description='概要超词策略无效')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            q=dict(row(conn,'questions',qid))
+            row(conn,'tasks',q['task_id'])
+            if 'expected_revision' in value and (type(value['expected_revision']) is not int or value['expected_revision']!=q.get('scoring_standard_revision',0)):
+                abort(409,description='题目标准绑定已经改变，请刷新')
+            kind='translation' if q.get('scoring_mode')=='translation' else q['kind']
+            if kind not in ('essay','summary','translation'):
+                abort(400,description='一键课堂新版标准仅适用于作文、概要写作与中译英')
+            eff=instructions.strip()
+            if kind=='summary' and word_policy:
+                policy_labels=dict(
+                    lenient='宽松练习（超词仅提醒，不扣分）',
+                    standard='常规模拟（超1–5词扣0.5分，超6词及以上扣1分）',
+                    strict='严苛考场（超1–10词扣1分，超11词及以上扣2分）',
+                )
+                eff='\n'.join(part for part in (policy_labels[word_policy],eff) if part)
+            try:
+                definition=practice_direct.definition(q,eff)
+            except (ValueError,TypeError,KeyError) as error:
+                abort(400,description=str(error))
+            sid='std_'+uuid4().hex
+            ver_tag=definition.get('source_metadata',{}).get('source_version','classroom')
+            note=f'教师在作业管理中一键启用课堂新版标准（{ver_tag}），仅生成 AI 建议，不写入正式成绩。'
+            now_ts=stamp()
+            conn.execute("""INSERT INTO scoring_standards(scoring_standard_id,version,owner_teacher_id,
+              standard_type,question_type,total_score_cents,definition_json,status,revision,reviewed_by,review_note,created_at,published_at)
+              VALUES(?,1,?,?,?,?,?,'published',2,?,?,?,?)""",
+              (sid,owner(),definition['standard_type'],definition['question_type'],
+               definition['total_score_cents'],canonical(definition),owner(),note,now_ts,now_ts))
+            standard=load(conn,sid,1,owner())
+            if kind=='translation' and 'translation_publish_standard' in app.extensions:
+                app.extensions['translation_publish_standard'](conn,q,standard)
+            conn.execute("""UPDATE questions SET scoring_standard_id=?,scoring_standard_version=?,
+              scoring_standard_revision=scoring_standard_revision+1 WHERE id=?""",(sid,1,qid))
+            return jsonify(standard=standard,binding_revision=q.get('scoring_standard_revision',0)+1)
+
     app.extensions['scoring_endpoints']=set(app.view_functions)-before

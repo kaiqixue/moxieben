@@ -93,6 +93,15 @@ def migrate(conn):
 
     conn.execute("""CREATE TRIGGER IF NOT EXISTS scoring_receipt_no_delete BEFORE DELETE ON scoring_receipts
       BEGIN SELECT RAISE(ABORT,'provider receipt history is immutable');END""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS submission_feedback(
+      id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL,
+      submission_id INTEGER NOT NULL REFERENCES submissions(id),
+      question_id INTEGER NOT NULL REFERENCES questions(id),
+      category TEXT NOT NULL,message TEXT NOT NULL,
+      teacher_score_cents INTEGER,context_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',admin_note TEXT NOT NULL DEFAULT '',
+      resolved_at TEXT,resolved_by INTEGER,created_at TEXT NOT NULL)""")
+    conn.execute('CREATE INDEX IF NOT EXISTS submission_feedback_owner_created ON submission_feedback(owner_id,created_at DESC)')
 
 
 def register(app,db,row,stamp):
@@ -563,12 +572,96 @@ def register(app,db,row,stamp):
                  JOIN assignment_students ast ON ast.id=sub.assignment_student_id WHERE ast.assignment_id=?))
               ORDER BY id DESC LIMIT 20""",(g.teacher_id,aid,aid))]
         return dict(assignment=assignment,class_name=klass['name'],task_name=task['name'],student_count=len(roster),
-            questions=[dict(question_id=q['id'],number=q['number'],kind='translation' if q['scoring_mode']=='translation' else q['kind']) for q in questions],
+            questions=[dict(question_id=q['id'],number=q['number'],kind='translation' if q['scoring_mode']=='translation' else q['kind'],points=q['points'],scoring_standard_id=q.get('scoring_standard_id'),scoring_standard_version=q.get('scoring_standard_version'),scoring_standard_revision=q.get('scoring_standard_revision',0)) for q in questions],
             counts=counts,students=students,jobs=jobs,feedback=feedback(conn,aid))
 
     @app.get('/api/assignments/<int:aid>/scoring')
     def scoring_overview(aid):
         with db() as conn:return jsonify(overview(conn,aid))
+
+    @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/feedback')
+    def submission_feedback_create(sid,qid):
+        value=request.get_json(silent=True)
+        allowed_cats=('score_bias','missing_or_copy','ocr_error','ui_or_feature','other')
+        if not isinstance(value,dict) or set(value)-{'category','message','teacher_score'}:
+            abort(400,description='反馈请求字段无效')
+        category=value.get('category')
+        if category not in allowed_cats:
+            abort(400,description='请选择有效的反馈类型')
+        msg=value.get('message')
+        if not isinstance(msg,str) or not msg.strip() or len(msg)>2000:
+            abort(400,description='请填写 2000 字以内的具体反馈说明')
+        with db() as conn:
+            sub,q,review=unit(conn,sid,qid)
+            kind='translation' if q.get('scoring_mode')=='translation' else q['kind']
+            teacher_score_cents=None
+            if value.get('teacher_score') not in (None,''):
+                try:teacher_score_cents=translation_grading.points_to_cents(value['teacher_score'])
+                except (ValueError,TypeError):abort(400,description='期望分数格式无效')
+                if not 0<=teacher_score_cents<=translation_grading.points_to_cents(q['points']):
+                    abort(400,description='期望分数不能超出本题满分')
+            elif review.get('confirmed') and review.get('score_override') is not None:
+                teacher_score_cents=translation_grading.points_to_cents(review['score_override'])
+            identity=None
+            if sub.get('assignment_student_id'):
+                id_row=conn.execute(
+                    'SELECT a.id AS assignment_id,a.class_name,ast.student_code,ast.name FROM assignment_students ast '
+                    'JOIN assignments a ON a.id=ast.assignment_id WHERE ast.id=?',
+                    (sub['assignment_student_id'],),
+                ).fetchone()
+                identity=dict(id_row) if id_row else None
+            ai_res=None
+            if kind=='translation':
+                tr=conn.execute('SELECT result_json FROM translation_ai_runs WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1',(sid,qid)).fetchone()
+                ai_res=json.loads(tr['result_json']) if tr and tr['result_json'] else {}
+            else:
+                ev=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='writing_ai_result' ORDER BY id DESC LIMIT 1",(sid,qid)).fetchone()
+                ai_res=(json.loads(ev['snapshot']).get('result') or {}) if ev else {}
+            att=conn.execute('SELECT input_snapshot FROM scoring_attempts WHERE submission_id=? AND question_id=? ORDER BY rowid DESC LIMIT 1',(sid,qid)).fetchone()
+            snap=json.loads(att['input_snapshot']) if att and att['input_snapshot'] else {}
+            ai_cents=None
+            if isinstance(ai_res,dict):
+                raw_s=ai_res.get('suggested_score_cents') if kind=='translation' else None
+                if isinstance(raw_s,int):ai_cents=raw_s
+                else:
+                    s_val=ai_res.get('suggested_score') if kind=='translation' else ai_res.get('score')
+                    if isinstance(s_val,(int,float)) and not isinstance(s_val,bool):ai_cents=round(s_val*100)
+            now_ts=stamp()
+            ctx=dict(
+                source='classroom',
+                submission_id=sid,
+                question_id=qid,
+                task_id=q['task_id'],
+                assignment_id=identity['assignment_id'] if identity else None,
+                class_name=identity['class_name'] if identity else '',
+                student_name=identity['name'] if identity else '',
+                student_code=identity['student_code'] if identity else '',
+                kind=kind,
+                points=q['points'],
+                question=dict(
+                    source_text=q.get('source_text',''),
+                    context=q.get('context',''),
+                    answer=q.get('answer',''),
+                    translation_requirements=q.get('translation_requirements',''),
+                    writing_config=q.get('writing_config') if isinstance(q.get('writing_config'),dict) else {},
+                ),
+                transcript=review.get('transcript',''),
+                ai_score_cents=ai_cents,
+                ai_components=ai_res.get('components') if isinstance(ai_res,dict) else None,
+                ai_feedback=ai_res.get('feedback','') if isinstance(ai_res,dict) else '',
+                teacher_score_cents=teacher_score_cents,
+                prompt_version=ai_res.get('prompt_version','') if isinstance(ai_res,dict) else '',
+                prompt_revision=ai_res.get('prompt_revision','') if isinstance(ai_res,dict) else '',
+                model=snap.get('model_identifier',''),
+                standard_id=q.get('scoring_standard_id'),
+                standard_version=q.get('scoring_standard_version'),
+                captured_at=now_ts,
+            )
+            fid=conn.execute(
+                'INSERT INTO submission_feedback(owner_id,submission_id,question_id,category,message,teacher_score_cents,context_json,created_at) VALUES(?,?,?,?,?,?,?,?)',
+                (g.teacher_id,sid,qid,category,msg.strip(),teacher_score_cents,json.dumps(ctx,ensure_ascii=False),now_ts),
+            ).lastrowid
+        return jsonify(feedback=dict(id=fid,source='classroom',submission_id=sid,question_id=qid,category=category,message=msg.strip(),teacher_score_cents=teacher_score_cents,context=ctx,created_at=now_ts)),201
 
     @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/scoring-disposition')
     def scoring_disposition(sid,qid):

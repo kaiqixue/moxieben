@@ -193,6 +193,10 @@
       const wcfg = (() => { try { return typeof q.writing_config === 'string' ? JSON.parse(q.writing_config || '{}') : (q.writing_config || {}); } catch { return {}; } })();
       const aiScore = ctx.ai_score_cents != null ? `${money(ctx.ai_score_cents)} / ${ctx.points ?? '—'} 分` : '未出分';
       const tScore = f.teacher_score_cents != null ? `${money(f.teacher_score_cents)} / ${ctx.points ?? '—'} 分` : '未填写';
+      const isClassroom = f.source === 'classroom';
+      const refBadge = isClassroom
+        ? `<span class="pill is-ok">作业答卷 #${f.submission_id}${ctx.student_name ? ' · ' + esc(ctx.student_name) : ''}</span>`
+        : `<span class="pill">单独试批 #${f.practice_id}</span>`;
       return `
         <article class="fb-card" data-fb-id="${f.id}">
           <div class="fb-card-head">
@@ -200,11 +204,12 @@
               <span class="pill ${statusPill[f.status] || ''}">${esc(statusLabels[f.status] || f.status)}</span>
               <span class="pill is-accent">${esc(catLabels[f.category] || f.category)}</span>
               <span class="pill">${esc(kindLabels[ctx.kind] || ctx.kind || '未知题型')}</span>
+              ${refBadge}
               <strong>${esc(f.teacher_name)}</strong>
               <span class="muted small-text">${esc(f.teacher_email)}</span>
             </div>
             <div class="fb-card-meta">
-              反馈 #${f.id} · 试卷 #${f.practice_id} · ${esc(fmtDate(f.created_at))}
+              反馈 #${f.id} · ${esc(fmtDate(f.created_at))}
             </div>
           </div>
           <div class="fb-score-strip">
@@ -212,7 +217,7 @@
             <span><strong>教师期望：</strong>${esc(tScore)}</span>
             <span><strong>模型：</strong>${esc(ctx.model || '—')}</span>
             <span><strong>规则版本：</strong>${esc(ctx.prompt_revision || ctx.prompt_version || '—')}</span>
-            <button type="button" class="adm-btn small" data-inspect-session="${f.practice_id}">抽查完整试卷 #${f.practice_id}</button>
+            ${f.practice_id ? `<button type="button" class="adm-btn small" data-inspect-session="${f.practice_id}">抽查完整试卷 #${f.practice_id}</button>` : ''}
           </div>
           <p class="fb-card-message">${esc(f.message)}</p>
           <details class="fb-context-fold">
@@ -225,7 +230,7 @@
               ${ctx.ai_feedback ? `<div><strong>AI 总评：</strong><pre class="fb-pre">${esc(ctx.ai_feedback)}</pre></div>` : ''}
             </div>
           </details>
-          <form class="fb-triage-form" data-triage-form="${f.id}">
+          <form class="fb-triage-form" data-triage-form="${f.id}" data-fb-source="${esc(f.source || 'practice')}">
             <select name="status" aria-label="更新状态">
               <option value="open" ${f.status === 'open' ? 'selected' : ''}>待处理</option>
               <option value="in_progress" ${f.status === 'in_progress' ? 'selected' : ''}>处理中</option>
@@ -519,7 +524,7 @@
     try {
       await api(`/api/admin/feedback/${fid}`, {
         method: 'PATCH',
-        body: { status: form.elements.status.value, admin_note: form.elements.admin_note.value },
+        body: { status: form.elements.status.value, admin_note: form.elements.admin_note.value, source: form.dataset.fbSource || 'practice' },
       });
       toast(`反馈 #${fid} 处理状态已更新。`);
       await refreshAll();

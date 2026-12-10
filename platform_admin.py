@@ -296,15 +296,16 @@ def register(app, db, stamp):
             tokens_total = usage_totals['total']
 
             fb_total = fb_open = fb_progress = fb_resolved = 0
-            if _has_table(conn, 'practice_feedback'):
-                for r in conn.execute('SELECT status,COUNT(*) AS c FROM practice_feedback GROUP BY status'):
-                    fb_total += r['c']
-                    if r['status'] == 'open':
-                        fb_open = r['c']
-                    elif r['status'] == 'in_progress':
-                        fb_progress = r['c']
-                    elif r['status'] == 'resolved':
-                        fb_resolved = r['c']
+            for tbl in ('practice_feedback', 'submission_feedback'):
+                if _has_table(conn, tbl):
+                    for r in conn.execute(f'SELECT status,COUNT(*) AS c FROM {tbl} GROUP BY status'):
+                        fb_total += r['c']
+                        if r['status'] == 'open':
+                            fb_open += r['c']
+                        elif r['status'] == 'in_progress':
+                            fb_progress += r['c']
+                        elif r['status'] == 'resolved':
+                            fb_resolved += r['c']
 
         finished = attempts_succeeded + attempts_failed + attempts_unknown
         success_rate = round(attempts_succeeded / finished, 4) if finished else None
@@ -381,12 +382,13 @@ def register(app, db, stamp):
             _, usage_by_owner = _collect_usage_by_owner(conn)
 
             fb_by_owner = {}
-            if has_feedback:
-                for r in conn.execute('SELECT owner_id,status,COUNT(*) AS c FROM practice_feedback GROUP BY owner_id,status'):
-                    entry = fb_by_owner.setdefault(r['owner_id'], dict(total=0, open=0))
-                    entry['total'] += r['c']
-                    if r['status'] == 'open':
-                        entry['open'] += r['c']
+            for tbl in ('practice_feedback', 'submission_feedback'):
+                if _has_table(conn, tbl):
+                    for r in conn.execute(f'SELECT owner_id,status,COUNT(*) AS c FROM {tbl} GROUP BY owner_id,status'):
+                        entry = fb_by_owner.setdefault(r['owner_id'], dict(total=0, open=0))
+                        entry['total'] += r['c']
+                        if r['status'] == 'open':
+                            entry['open'] += r['c']
 
             items = []
             for u in users:
@@ -503,8 +505,6 @@ def register(app, db, stamp):
         return jsonify(teacher=dict(id=uid, name=new_name, email=user['email'], disabled=new_disabled is not None))
 
     def _query_feedback(conn):
-        if not _has_table(conn, 'practice_feedback'):
-            return []
         status = request.args.get('status', '').strip()
         category = request.args.get('category', '').strip()
         kind = request.args.get('kind', '').strip()
@@ -530,44 +530,63 @@ def register(app, db, stamp):
             except ValueError:
                 abort(400, description='无效的教师编号')
         where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
-        rows = conn.execute(
-            f'SELECT f.id,f.owner_id,f.practice_id,f.category,f.message,f.teacher_score_cents,'
-            f'f.context_json,f.status,f.admin_note,f.resolved_at,f.created_at,'
-            f'u.name AS teacher_name,u.email AS teacher_email '
-            f'FROM practice_feedback f JOIN users u ON u.id=f.owner_id {where} ORDER BY f.id DESC LIMIT ?',
-            tuple(params) + (limit,),
-        ).fetchall()
-        items = []
-        for r in rows:
-            ctx = _safe_json(r['context_json'], {})
-            if kind and ctx.get('kind') != kind:
-                continue
-            if qtext:
-                hay = ' '.join([
-                    str(r['message'] or ''),
-                    str(r['teacher_name'] or ''),
-                    str(r['teacher_email'] or ''),
-                    str(ctx.get('transcript') or ''),
-                    str(r['admin_note'] or ''),
-                ]).lower()
-                if qtext not in hay:
+
+        def collect(sql, src):
+            out = []
+            for r in conn.execute(sql, tuple(params) + (limit,)):
+                ctx = _safe_json(r['context_json'], {})
+                if kind and ctx.get('kind') != kind:
                     continue
-            items.append(dict(
-                id=r['id'],
-                owner_id=r['owner_id'],
-                teacher_name=r['teacher_name'],
-                teacher_email=r['teacher_email'],
-                practice_id=r['practice_id'],
-                category=r['category'],
-                message=r['message'],
-                teacher_score_cents=r['teacher_score_cents'],
-                status=r['status'],
-                admin_note=r['admin_note'],
-                resolved_at=r['resolved_at'],
-                created_at=r['created_at'],
-                context=ctx,
+                if qtext:
+                    hay = ' '.join([
+                        str(r['message'] or ''),
+                        str(r['teacher_name'] or ''),
+                        str(r['teacher_email'] or ''),
+                        str(ctx.get('transcript') or ''),
+                        str(ctx.get('student_name') or ''),
+                        str(r['admin_note'] or ''),
+                    ]).lower()
+                    if qtext not in hay:
+                        continue
+                out.append(dict(
+                    id=r['id'],
+                    source=src,
+                    owner_id=r['owner_id'],
+                    teacher_name=r['teacher_name'],
+                    teacher_email=r['teacher_email'],
+                    practice_id=r['practice_id'] if src == 'practice' else None,
+                    submission_id=r['submission_id'] if src == 'classroom' else None,
+                    question_id=r['question_id'] if src == 'classroom' else None,
+                    category=r['category'],
+                    message=r['message'],
+                    teacher_score_cents=r['teacher_score_cents'],
+                    status=r['status'],
+                    admin_note=r['admin_note'],
+                    resolved_at=r['resolved_at'],
+                    created_at=r['created_at'],
+                    context=ctx,
+                ))
+            return out
+
+        items = []
+        if _has_table(conn, 'practice_feedback'):
+            items.extend(collect(
+                f'SELECT f.id,f.owner_id,f.practice_id,f.category,f.message,f.teacher_score_cents,'
+                f'f.context_json,f.status,f.admin_note,f.resolved_at,f.created_at,'
+                f'u.name AS teacher_name,u.email AS teacher_email '
+                f'FROM practice_feedback f JOIN users u ON u.id=f.owner_id {where} ORDER BY f.id DESC LIMIT ?',
+                'practice',
             ))
-        return items
+        if _has_table(conn, 'submission_feedback'):
+            items.extend(collect(
+                f'SELECT f.id,f.owner_id,f.submission_id,f.question_id,f.category,f.message,f.teacher_score_cents,'
+                f'f.context_json,f.status,f.admin_note,f.resolved_at,f.created_at,'
+                f'u.name AS teacher_name,u.email AS teacher_email '
+                f'FROM submission_feedback f JOIN users u ON u.id=f.owner_id {where} ORDER BY f.id DESC LIMIT ?',
+                'classroom',
+            ))
+        items.sort(key=lambda x: (x['created_at'] or '', x['id']), reverse=True)
+        return items[:limit]
 
     @app.get('/api/admin/feedback')
     def admin_feedback_list():
@@ -578,13 +597,17 @@ def register(app, db, stamp):
     @app.patch('/api/admin/feedback/<int:fid>')
     def admin_feedback_update(fid):
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or not data or set(data) - {'status', 'admin_note'}:
+        if not isinstance(data, dict) or not data or set(data) - {'status', 'admin_note', 'source'}:
             abort(400, description='请提供状态或处理备注')
+        src = data.get('source', 'practice')
+        if src not in ('practice', 'classroom'):
+            abort(400, description='无效的反馈来源')
+        tbl = 'practice_feedback' if src == 'practice' else 'submission_feedback'
         with db() as conn:
-            if not _has_table(conn, 'practice_feedback'):
+            if not _has_table(conn, tbl):
                 abort(404)
             conn.execute('BEGIN IMMEDIATE')
-            existing = conn.execute('SELECT * FROM practice_feedback WHERE id=?', (fid,)).fetchone()
+            existing = conn.execute(f'SELECT * FROM {tbl} WHERE id=?', (fid,)).fetchone()
             if existing is None:
                 abort(404, description='未找到该条反馈')
             status = data.get('status', existing['status'])
@@ -596,10 +619,10 @@ def register(app, db, stamp):
             resolved_at = stamp() if status == 'resolved' else None
             resolved_by = g.admin_id if status == 'resolved' else None
             conn.execute(
-                'UPDATE practice_feedback SET status=?,admin_note=?,resolved_at=?,resolved_by=? WHERE id=?',
+                f'UPDATE {tbl} SET status=?,admin_note=?,resolved_at=?,resolved_by=? WHERE id=?',
                 (status, note.strip(), resolved_at, resolved_by, fid),
             )
-        return jsonify(feedback=dict(id=fid, status=status, admin_note=note.strip(), resolved_at=resolved_at))
+        return jsonify(feedback=dict(id=fid, source=src, status=status, admin_note=note.strip(), resolved_at=resolved_at))
 
     @app.get('/api/admin/feedback/export')
     def admin_feedback_export():
