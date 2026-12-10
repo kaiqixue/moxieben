@@ -132,14 +132,13 @@ def register(app,db,row,stamp):
         result=build(q,review,standard,config if config is not None else settings.read_ai_review(lambda:nullcontext(conn)),
             prompt_version=translation_grading.V2_PROMPT_VERSION if kind=='translation' else writing_grading.V2_PROMPT_VERSION,
             ocr_revision=revisions)
-        if kind=='translation':
-            result['model_parameters'].update(max_tokens=4000,timeout_seconds=60)
-            image_event=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='practice_image_transcription' ORDER BY id DESC LIMIT 1",(review['submission_id'],q['id'])).fetchone()
-            origin=json.loads(image_event[0]) if image_event else None
-            if origin and not review['teacher_edited'] and origin['student_answer']==review['transcript']:
-                result.update(prompt_version=origin['prompt_version'],prompt_hash=origin['prompt_hash'],image_input=origin['image_input'])
-                result['verification']['source']='image_model'
-                result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
+        if kind=='translation':result['model_parameters'].update(max_tokens=4000,timeout_seconds=60)
+        image_event=conn.execute("SELECT snapshot FROM review_events WHERE submission_id=? AND question_id=? AND json_extract(snapshot,'$.action')='practice_image_transcription' ORDER BY id DESC LIMIT 1",(review['submission_id'],q['id'])).fetchone()
+        origin=json.loads(image_event[0]) if image_event else None
+        if origin and not review['teacher_edited'] and origin.get('student_answer')==review['transcript']:
+            result.update(prompt_version=origin.get('prompt_version',result['prompt_version']),prompt_hash=origin.get('prompt_hash'),image_input=origin.get('image_input'))
+            result['verification']['source']='image_model'
+            if kind=='translation':result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
         return result
 
     def current_hash(conn,q,review):

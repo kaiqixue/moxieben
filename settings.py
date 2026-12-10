@@ -165,10 +165,12 @@ def _chat(config, raw, prompt, max_tokens=4000, *, timeout=90, response_metadata
         from production import validate_outbound_url
         validate_outbound_url(endpoint, config['outbound_hosts'])
     content = [{'type': 'text', 'text': prompt}]
-    if raw is not None:
-        content.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(raw).decode()}})
+    images = list(raw) if isinstance(raw, (list, tuple)) else [raw] if raw is not None else []
+    if any(not isinstance(image, bytes) for image in images):raise ValueError('图片输入无效。')
+    for image in images:
+        content.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(image).decode()}})
     payload = {'model': config['model'], 'messages': [{'role': 'user', 'content': content}], 'max_tokens': max_tokens}
-    if raw is not None and urlsplit(endpoint).hostname == 'api.deepseek.com' and config['model'] in ('deepseek-flash','deepseek-pro'):
+    if images and urlsplit(endpoint).hostname == 'api.deepseek.com' and config['model'] in ('deepseek-flash','deepseek-pro'):
         # Visual transcription needs original text, not a reasoning-token budget.
         payload['thinking'] = {'type':'disabled'}
     elif scoring:

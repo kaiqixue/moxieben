@@ -13,7 +13,7 @@ from urllib.request import url2pathname
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-BASE=(ROOT/'outputs/practice-workspace-20261203/preview').resolve()
+BASE=Path(os.environ.get('PRACTICE_TEST_DATA_DIR',ROOT/'outputs/practice-workspace-20261203/preview')).resolve()
 EMAIL='test-practice@example.test'
 PASSWORD='SyntheticPractice123'
 
@@ -22,6 +22,24 @@ def prompt_mock_open(request,**kwargs):
     from practice_prompt import VERSION,WRITING_VERSION
     from scripts.check_score_master import mock_open
     prompt=json.loads(request.data)['messages'][0]['content'][0]['text']
+    if prompt.startswith('你是高中英语教师。结合整张图片的版面'):
+        import re
+        block=prompt.split('教师参考答案（按题号匹配；作为语义依据，接受合理改写，不要求逐字一致）：\n',1)[-1].split('\n如实保留学生的拼写语法错误',1)[0]
+        keys={m.group(1):m.group(2).strip() for m in re.finditer(r'(?m)^\s*(\d+)[.．、:：)）-]\s*(.+)$',block)}
+        if not keys:keys={'1':'Mock reference answer; workflow only.'}
+        items=[]
+        for number,reference in keys.items():
+            items.append(dict(number=number,kind='translation',source_text='合成题：尽管天气很冷，他还是决定步行去学校。（despite）',reference_answer=reference,
+                student_answer='Despite the cold weather, he decided to walk to school.',status='readable',
+                grading=dict(score_unit='percent',scores=dict(semantic=100,grammar=100,completeness=100,expression=100),
+                    reasons=dict(semantic='合成流程：语义完整。',grammar='合成流程：语法正确。',completeness='合成流程：指定词使用正确。',expression='合成流程：表达自然。'),
+                    core_reversal=False,unreadable=False,feedback='合成流程演示，不代表真实评分质量。',priority_action='无需修改。',comments=[])))
+        return io.BytesIO(json.dumps(dict(model='synthetic-image-preview',usage=dict(total_tokens=20),choices=[dict(message=dict(content=json.dumps(dict(items=items),ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode())
+    if prompt.startswith('你是高中英语教师。逐篇识别图片中的作文题目和学生全文'):
+        text='Dear Sam, Last Friday our class held a science fair. I built a small wind-powered car with my friends. At first it did not move, so we tested different wheels and helped one another. Finally it crossed the table. I enjoyed the activity because we learned by sharing ideas. It also taught me that teamwork needs patience and listening. Would you like to join our next fair on Thursday? I think you will find the projects interesting. Let me know if you can come. Best, Li Hua.'
+        grading=dict(status='normal',components=dict(content=dict(band_id='b1',score=9.5,reason='合成流程：任务信息完整，包含活动、原因和邀请。',issues=[]),language=dict(band_id='b1',score=9,reason='合成流程：表达清楚。',issues=[]),organization=dict(band_id='b1',score=4.5,reason='合成流程：结构连贯。',issues=[])),feedback='合成流程演示，不代表真实评分质量。',priority_action='可补充更具体的活动细节。',comments=[],radar=dict(relevance=90,development=85,vocabulary=80,grammar=90,variety=80,coherence=85,structure=90))
+        item=dict(number='1',kind='essay',source_text='Write an email to Sam about a school activity.',student_answer=text,status='readable',grading=grading)
+        return io.BytesIO(json.dumps(dict(model='synthetic-image-preview',usage=dict(total_tokens=20),choices=[dict(message=dict(content=json.dumps(dict(items=[item]),ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode())
     if prompt.startswith('按固定课堂档位评价应用文。'):
         data=json.loads(prompt.split('数据：',1)[1]);text=data['student_answer']
         value=dict(components={k:dict(band_id='complete',reason='合成流程控制：该项完整，不代表模型质量。',evidence=[text],deductions=[]) for k in ('content','language','organization')},
@@ -120,8 +138,10 @@ def guard(event,args):
     if event=='socket.connect':raise PermissionError('Mock preview cannot call external APIs')
 
 def main():
+    global BASE
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port',type=int,default=5045)
+    parser.add_argument('--data-dir',type=Path,default=BASE,help='Use a dedicated synthetic SQLite directory')
     parser.add_argument('--live',action='store_true',help='Reuse the existing test account and real configured services; calls require explicit UI actions')
     args=parser.parse_args()
     if not 1024<=args.port<=65535 or args.port==5000:parser.error('Use a separate local test port')
@@ -135,6 +155,7 @@ def main():
             app = prepare_live_app(daily/'dictation.sqlite3', target)
         app.run(host='127.0.0.1',port=args.port,debug=False,use_reloader=False,threaded=True)
         return
+    BASE=args.data_dir.resolve()
     marker=BASE/'synthetic-only.json'
     if BASE.exists() and any(BASE.iterdir()) and not marker.exists():raise ValueError('Unmarked data directory; refusing to open')
     BASE.mkdir(parents=True,exist_ok=True)
@@ -146,7 +167,7 @@ def main():
     from app import create_app
     import settings
     from scripts.check_score_master import mock_open
-    app=create_app(dict(DATA_DIR=str(BASE),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,
+    app=create_app(dict(TESTING=True,DATA_DIR=str(BASE),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,
         PRACTICE_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='moxieben_practice_mock',GRADING_JOBS_AUTOSTART=True))
     with app.test_client() as client:
         client.get('/teacher/register')

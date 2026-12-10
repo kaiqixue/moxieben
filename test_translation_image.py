@@ -6,7 +6,7 @@ import test_practice_workspace as base
 import settings
 
 def reply():
-    return dict(items=[dict(number=i,source_text=f'尽管下雨，他仍然步行去学校。第{i}题。（despite）',student_answer='Despite the rain, he walk to school.',status='readable',score_unit='percent',scores=dict(semantic=100,grammar=80,completeness=100,expression=100),reasons=dict(semantic='意义准确',grammar='walk应为walks',completeness='指定词正确',expression='表达自然'),core_reversal=False,unreadable=False,feedback='有一处动词错误',priority_action='将walk改为walks',comments=[]) for i in (1,2,3)])
+    return dict(items=[dict(number=i,kind='translation',source_text=f'尽管下雨，他仍然步行去学校。第{i}题。（despite）',reference_answer='Despite the rain, he chose to walk to school.',student_answer='Despite the rain, he walk to school.',status='readable',grading=dict(score_unit='percent',scores=dict(semantic=100,grammar=80,completeness=100,expression=100),reasons=dict(semantic='意义准确',grammar='walk应为walks',completeness='指定词正确',expression='表达自然'),core_reversal=False,unreadable=False,feedback='有一处动词错误',priority_action='将walk改为walks',comments=[])) for i in (1,2,3)])
 
 class TranslationImageTests(unittest.TestCase):
     setUp=base.PracticeTests.setUp
@@ -15,7 +15,7 @@ class TranslationImageTests(unittest.TestCase):
         client=client or self.a
         token=re.search('name="csrf-token" content="([^"]+)"',client.get('/').text)[1]
         b=io.BytesIO();Image.new('RGB',(80,40),'white').save(b,'PNG');b.seek(0)
-        data=dict(image=(b,'synthetic.png'),request_key=key,points='5',requirements='接受合理改写');data.update(extra or {})
+        data=dict(image=(b,'synthetic.png'),reference_answers='1. Despite the rain, he chose to walk to school.\n2. Despite the rain, he chose to walk to school.\n3. Despite the rain, he chose to walk to school.',request_key=key,kind='translation',points='5',requirements='接受合理改写');data.update(extra or {})
         return client.post('/api/practice/translation-image',data=data,headers={'X-CSRF-Token':token})
     def provider(self,value):
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))],usage=dict(total_tokens=30))).encode())
@@ -28,7 +28,8 @@ class TranslationImageTests(unittest.TestCase):
             self.assertEqual(out['state'],'succeeded',out)
             self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470]*3)
             self.assertEqual(model.call_count,1);ocr.assert_not_called()
-            sent=json.loads(model.call_args.args[0].data)['messages'][0]['content'];self.assertTrue(any(x['type']=='image_url' for x in sent))
+            sent=json.loads(model.call_args.args[0].data)['messages'][0]['content'];self.assertEqual(sum(x['type']=='image_url' for x in sent),1)
+            self.assertIn('教师参考答案',sent[0]['text'])
             for u in out['items']:
                 p=self.a.get('/api/practice/'+str(u['practice_id'])).json
                 self.assertEqual(p['projection']['suggested_score_cents'],470,p)
@@ -38,7 +39,7 @@ class TranslationImageTests(unittest.TestCase):
             self.assertEqual(self.b.get('/api/practice/translation-image/'+str(iid)).status_code,404)
     def test_bad_one_item_does_not_hide_other_scores_and_keeps_receipt(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
-        value=reply();value['items'][1]['scores']['grammar']=900
+        value=reply();value['items'][1]['grading']['scores']['grammar']=900
         with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)) as model:
             r=self.upload();self.assertEqual(r.status_code,202,r.json);self.app.extensions['grading_jobs'].drain()
             out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json
@@ -63,7 +64,7 @@ class TranslationImageTests(unittest.TestCase):
             self.assertEqual(out['state'],'failed');self.assertIn('本次未发送',out['error'])
     def test_cap_display_keeps_original_dimensions_with_explanation(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
-        value=reply();value['items'][0].update(core_reversal=True,scores=dict(semantic=0,grammar=100,completeness=100,expression=100))
+        value=reply();value['items'][0]['grading'].update(core_reversal=True,scores=dict(semantic=0,grammar=100,completeness=100,expression=100))
         with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)):
             r=self.upload();self.app.extensions['grading_jobs'].drain()
             out=self.a.get('/api/practice/translation-image/'+str(r.json['id'])).json['items'][0]
@@ -88,6 +89,68 @@ class TranslationImageTests(unittest.TestCase):
             out=self.a.get('/api/practice/translation-image/'+str(iid)).json
             self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470]*3)
             with self.app.extensions['grading_jobs'].db() as db:self.assertEqual(db.execute('select count(*) from scoring_attempts').fetchone()[0],before)
+            self.assertEqual(model.call_count,1)
+
+    def test_translation_requires_a_reference_before_any_model_call(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        with patch('settings._open') as model:
+            response=self.upload(extra=dict(reference_answers=''))
+            self.assertEqual(response.status_code,400,response.get_data(as_text=True))
+            model.assert_not_called()
+
+    def test_reference_answer_image_is_sent_with_student_sheet_and_saved(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        key_image=io.BytesIO();Image.new('RGB',(60,30),'white').save(key_image,'PNG');key_image.seek(0)
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(reply())) as model:
+            response=self.upload(extra=dict(reference_answers='',reference_image=(key_image,'answer.png')))
+            self.assertEqual(response.status_code,202,response.json)
+            self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470]*3)
+            content=json.loads(model.call_args.args[0].data)['messages'][0]['content']
+            self.assertEqual(sum(x['type']=='image_url' for x in content),2)
+            self.assertTrue(out.get('reference_image_url'))
+            with self.a.get(out['reference_image_url']) as image_response:self.assertEqual(image_response.status_code,200)
+            self.assertEqual(model.call_count,1)
+
+    def test_one_missing_numbered_teacher_answer_does_not_block_other_questions(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        value=reply()
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)) as model:
+            response=self.upload(extra=dict(reference_answers='1. Despite the rain, he chose to walk to school.\n3. Despite the rain, he chose to walk to school.'));self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
+            self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470,None,470])
+            self.assertIn('第 2 题',out['items'][1]['error'])
+            self.assertEqual(model.call_count,1)
+
+    def test_essay_photo_uses_existing_25_point_standard_in_same_page_route(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        value=dict(items=[dict(number=1,kind='essay',source_text='Write an email to Sam about a school activity.',student_answer='Dear Sam, Last Friday, our class held a science fair in the school hall. I joined a team that built a small model of a wind-powered car. At first, the wheels kept slipping, and we disagreed about how to fix them. I suggested changing their angle, while my partner tested different materials. After several attempts, the car finally crossed the table. I enjoyed the activity because everyone shared ideas and learned from the others. It also showed me that cooperation means listening carefully, not simply dividing tasks. The fair made science feel practical and exciting. Would you like to come to our next fair on Thursday? We could explore the new projects together. I am sure you will find something interesting. Let me know if you can join us. Best, Li Hua.',status='readable',grading=dict(status='normal',components=dict(content=dict(band_id='b1',score=10,reason='覆盖任务并提供具体内容。',issues=[]),language=dict(band_id='b1',score=10,reason='表达清楚，语言准确。',issues=[]),organization=dict(band_id='b1',score=5,reason='结构清晰，衔接自然。',issues=[])),feedback='任务完成，表达清楚。',priority_action='可补充活动细节。',comments=[],radar=dict(relevance=90,development=85,vocabulary=80,grammar=90,variety=80,coherence=85,structure=90)))])
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(value)) as model:
+            response=self.upload(extra=dict(kind='essay',points='25',reference_answers=''))
+            self.assertEqual(response.status_code,202,response.json)
+            self.app.extensions['grading_jobs'].drain()
+            out=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
+            self.assertEqual(out['items'][0]['suggested_score_cents'],2500,out)
+            practice=self.a.get('/api/practice/'+str(out['items'][0]['practice_id'])).json
+            self.assertEqual(practice['projection']['suggested_score_cents'],2500)
+            self.assertIsNone(practice['projection']['teacher_final_score_cents'])
+            self.assertEqual(model.call_count,1)
+
+    def test_uploaded_single_question_photo_can_continue_as_page_without_reupload(self):
+        self.app.config['PRACTICE_DIRECT_ENABLED']=True
+        created=self.post('/api/practice',dict(request_key='saved-photo-source',kind='translation',points=5,source_text='他喜欢阅读。',reference='He enjoys reading.')).json
+        image=io.BytesIO();Image.new('RGB',(80,40),'white').save(image,'PNG')
+        token=re.search('name="csrf-token" content="([^"]+)"',self.a.get('/').text)[1]
+        saved=self.a.post('/api/practice/'+str(created['id'])+'/image',data=dict(image=(io.BytesIO(image.getvalue()),'saved.png')),headers={'X-CSRF-Token':token})
+        self.assertEqual(saved.status_code,201,saved.json)
+        body=dict(source_practice_id=str(created['id']),kind='translation',points='5',requirements='接受合理改写',reference_answers='1. Despite the rain, he chose to walk to school.\n2. Despite the rain, he chose to walk to school.\n3. Despite the rain, he chose to walk to school.',request_key='reuse-saved-photo')
+        with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='synthetic-key',base_url='https://mock.invalid',model='mock-image')),patch('settings._open',side_effect=lambda *a,**k:self.provider(reply())) as model:
+            response=self.a.post('/api/practice/translation-image',data=body,headers={'X-CSRF-Token':token})
+            self.assertEqual(response.status_code,202,response.get_data(as_text=True))
+            self.app.extensions['grading_jobs'].drain()
+            result=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
+            self.assertEqual([item['suggested_score_cents'] for item in result['items']],[470]*3)
             self.assertEqual(model.call_count,1)
 
 if __name__=='__main__':unittest.main()

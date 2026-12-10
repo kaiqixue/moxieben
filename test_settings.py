@@ -20,6 +20,18 @@ class SettingsTests(TestCase):
             sent=json.loads(network.call_args.args[0].data)
             self.assertEqual(sent.get('thinking'),{'type':'disabled'} if expected else None)
 
+    def test_chat_sends_student_and_reference_images_in_one_request(self):
+        import settings
+        response=__import__('unittest').mock.MagicMock()
+        response.__enter__.return_value=response
+        response.read.return_value=json.dumps({'choices':[{'message':{'content':'{}'},'finish_reason':'stop'}]}).encode()
+        with patch('settings._open',return_value=response) as network:
+            settings._chat(dict(base_url='https://api.deepseek.com/v1',model='deepseek-flash',api_key='secret'),[b'student',b'answer-key'],'grade',2048)
+        sent=json.loads(network.call_args.args[0].data)
+        images=[part for part in sent['messages'][0]['content'] if part['type']=='image_url']
+        self.assertEqual(len(images),2)
+        self.assertEqual([base64.b64decode(part['image_url']['url'].split(',')[1]) for part in images],[b'student',b'answer-key'])
+
     def test_visual_provider_errors_keep_safe_failure_categories(self):
         import settings
         cases = [('接口返回 HTTP 400：private-key', 'request_rejected'),
