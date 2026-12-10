@@ -354,13 +354,31 @@
     }
   }
 
+  async function loadAdminAiSettings() {
+    const form = $('#admin-ai-settings-form');
+    if (!form) return;
+    try {
+      const cfg = await api('/api/admin/ai-settings');
+      form.elements.enabled.checked = Boolean(cfg.enabled);
+      form.elements.base_url.value = cfg.base_url || '';
+      form.elements.model.value = cfg.model || '';
+      form.elements.api_key.value = '';
+      form.elements.clear_key.checked = false;
+      const keyBadge = $('#admin-ai-key-status');
+      if (keyBadge) keyBadge.textContent = cfg.api_key_configured ? '（已配置密钥，不展示明文）' : '（尚未配置密钥）';
+    } catch (e) {
+      const st = $('#admin-ai-status');
+      if (st) st.textContent = e.message;
+    }
+  }
+
   async function refreshAll() {
     try {
       const [ov, ts] = await Promise.all([api('/api/admin/overview'), api('/api/admin/teachers')]);
       teachersCache = ts.teachers || [];
       renderOverview(ov);
       renderTeachers();
-      await loadFeedback();
+      await Promise.all([loadFeedback(), loadAdminAiSettings()]);
     } catch (e) {
       toast(e.message, true);
     }
@@ -530,6 +548,46 @@
       await refreshAll();
     } catch (err) {
       toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#admin-ai-settings-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, st = $('#admin-ai-status'), btn = f.querySelector('[type=submit]');
+    btn.disabled = true; st.textContent = '正在保存…';
+    try {
+      const body = {
+        enabled: f.elements.enabled.checked,
+        base_url: f.elements.base_url.value.trim(),
+        model: f.elements.model.value.trim(),
+        clear_key: f.elements.clear_key.checked,
+      };
+      if (f.elements.api_key.value.trim()) body.api_key = f.elements.api_key.value.trim();
+      const saved = await api('/api/admin/ai-settings', { method: 'POST', body });
+      f.elements.api_key.value = '';
+      f.elements.clear_key.checked = false;
+      const keyBadge = $('#admin-ai-key-status');
+      if (keyBadge) keyBadge.textContent = saved.api_key_configured ? '（已配置密钥，不展示明文）' : '（尚未配置密钥）';
+      st.textContent = '平台共享 AI 配置已保存。';
+      toast('平台共享 AI 配置已保存。');
+    } catch (err) {
+      st.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#admin-ai-test-btn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget, st = $('#admin-ai-status');
+    btn.disabled = true; st.textContent = '正在测试模型连通性…';
+    try {
+      const res = await api('/api/admin/ai-settings/test', { method: 'POST', body: {} });
+      st.textContent = `连通成功（模型：${res.model || '—'}）`;
+      toast('平台 AI 服务连通测试成功。');
+    } catch (err) {
+      st.textContent = err.message;
     } finally {
       btn.disabled = false;
     }

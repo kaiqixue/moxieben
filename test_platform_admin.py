@@ -340,6 +340,34 @@ class PlatformAdminTests(unittest.TestCase):
         self.assertEqual(ok_adm.status_code, 200, ok_adm.json)
         self.assertEqual(self.admin.get('/api/admin/overview').status_code, 200)
 
+    def test_admin_platform_ai_settings_and_teacher_fallback(self):
+        # Teacher cannot access /api/admin/ai-settings
+        self.assertEqual(self.teacher_a.get('/api/admin/ai-settings').status_code, 403)
+        self.assertEqual(
+            self._post(self.teacher_a, '/api/admin/ai-settings', dict(enabled=True)).status_code,
+            403,
+        )
+
+        # Admin saves shared platform AI config (raw API key is never returned)
+        saved = self._post(self.admin, '/api/admin/ai-settings', dict(
+            enabled=True,
+            base_url='https://api.deepseek.com/v1',
+            model='deepseek-flash',
+            api_key='sk-shared-platform-secret',
+        ))
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertTrue(saved.json['enabled'])
+        self.assertTrue(saved.json['api_key_configured'])
+        self.assertNotIn('api_key', saved.json)
+        self.assertNotIn('sk-shared-platform-secret', saved.get_data(as_text=True))
+
+        # Teacher without personal AI settings automatically inherits platform config
+        teacher_cfg = self.teacher_a.get('/api/settings/ai-review').json
+        self.assertTrue(teacher_cfg['enabled'])
+        self.assertEqual(teacher_cfg['model'], 'deepseek-flash')
+        self.assertTrue(teacher_cfg['api_key_configured'])
+        self.assertEqual(teacher_cfg['configuration_source'], 'platform')
+
 
 if __name__ == '__main__':
     unittest.main()

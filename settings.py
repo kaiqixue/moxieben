@@ -46,27 +46,44 @@ def settings_keys(defaults=None):
 AI_DEFAULTS = dict(enabled=False, limit=None, base_url='', model='', api_key='')
 
 
+def read_platform_ai_review(db):
+    production = has_app_context() and current_app.config.get('PRODUCTION_MODE')
+    env_platform = dict(AI_DEFAULTS, **((current_app.config.get('VISUAL_REVIEW_CONFIG') or {}) if has_app_context() else {}),
+                        enabled=(current_app.config.get('AI_REVIEW_AUTO', False) if has_app_context() else False))
+    with db() as conn:
+        found = conn.execute("SELECT value FROM settings WHERE key='platform:ai_review'").fetchone()
+    stored = json.loads(found['value']) if found else None
+    config = dict(AI_DEFAULTS, **(stored if stored is not None else env_platform if production else {}))
+    return config | {'limit': None, 'configuration_source': 'platform'}
+
+
 def read_ai_review(db):
     production = current_app.config.get('PRODUCTION_MODE')
     platform = dict(AI_DEFAULTS, **(current_app.config.get('VISUAL_REVIEW_CONFIG') or {}),
                     enabled=current_app.config.get('AI_REVIEW_AUTO', False))
-    if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
-        return platform | {'limit':None,'configuration_source':'platform'}
-    keys = settings_keys({'ai_review': ''})
     with db() as conn:
+        pf_row = conn.execute("SELECT value FROM settings WHERE key='platform:ai_review'").fetchone()
+        pf_stored = json.loads(pf_row['value']) if pf_row else None
+        if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
+            merged = dict(AI_DEFAULTS, **(pf_stored if pf_stored is not None else platform))
+            return merged | {'limit':None,'configuration_source':'platform'}
+        keys = settings_keys({'ai_review': ''})
         found = conn.execute('SELECT value FROM settings WHERE key=?', (next(iter(keys)),)).fetchone()
     stored = json.loads(found['value']) if found else None
-    config = dict(AI_DEFAULTS, **(stored if stored is not None else platform if production else {}))
+    fallback = pf_stored if pf_stored is not None else (platform if production else {})
+    config = dict(AI_DEFAULTS, **(stored if stored is not None else fallback))
     if production:
         if stored and stored.get('platform_key_reference') is True:
-            config['api_key'] = platform['api_key'] if config['base_url']==platform['base_url'] else ''
+            base_platform = pf_stored if pf_stored is not None else platform
+            config['api_key'] = base_platform['api_key'] if config['base_url']==base_platform['base_url'] else ''
         if config['base_url']:
             from production import hostname, validate_outbound_url
             host=urlsplit(config['base_url']).hostname
             if not hostname(host or ''):raise ValueError('AI 接口须为有效的公网 HTTPS 域名。')
             validate_outbound_url(config['base_url'],[host],resolve=False)
             config['outbound_hosts']=[host]
-    return config | {'limit':None,'configuration_source':'account' if found else 'platform' if production else 'account'}
+    src = 'account' if found else ('platform' if (pf_stored is not None or production) else 'account')
+    return config | {'limit':None,'configuration_source':src}
 
 
 def public_ai_review(config):

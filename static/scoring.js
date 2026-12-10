@@ -1,8 +1,9 @@
 'use strict';
 const Scoring = (() => {
   const labels={translation:'中译英',summary_cloze:'概要填空',summary:'概要写作',essay:'作文'};
-  const states={pending:'待评分',requesting:'正在请求',succeeded:'建议已保存',failed:'失败',unknown:'结果未知',needs_review:'需要复核',confirmed:'教师已确认',stale:'建议已过期',skipped:'复用已有结果'};
-  const types={teacher_custom:'教师自定义',regional_exam:'地区考试来源 · 须核验',classroom:'课堂练习'};
+  const dimLabels={content:'内容',language:'语言',organization:'组织结构',expression:'表达',semantic:'语义准确',completeness:'要点完整',grammar:'语法规范'};
+  const states={pending:'待批改',requesting:'批改中',succeeded:'待教师确认',failed:'批改失败',unknown:'待重试',needs_review:'待补充作答',confirmed:'已确认',stale:'作答已改·需重批',skipped:'已批改'};
+  const policyLabels={standard:'常规模拟（超 1–5 词扣 0.5 分，超 6 词及以上扣 1 分）',lenient:'宽松练习（超词仅提醒，不扣分）',strict:'严苛考场（超 1–10 词扣 1 分，超 11 词及以上扣 2 分）'};
   const busy=new Set(),intents=new Map(),selectedKeys=new Set();
   let overview=null,timer=null,currentAid=null,filters={q:'',status:'all',question:''};
   const enabled=()=>document.querySelector('meta[name=scoring-v2]')?.content==='enabled';
@@ -97,23 +98,20 @@ const Scoring = (() => {
   function questionTools(q){
     if(!enabled())return '';
     const id=q.question_id??q.id;
-    const r=q.ai_result||{},p=q.score_v2||{};
+    const p=q.score_v2||{};
     const kind=q.scoring_mode==='translation'?'translation':q.kind;
     const canQuick=['essay','summary','translation'].includes(kind);
-    const details='<details><summary>评分标准、语义单元与分项依据</summary><p>标准 '+escapeHTML(p.scoring_standard_id||'尚未绑定')+' · v'+escapeHTML(p.scoring_standard_version??'—')+'</p><ul>'+
-      (r.semantic_units||[]).map(u=>'<li>'+escapeHTML(u.unit_id)+' · '+escapeHTML(u.verdict)+' · '+escapeHTML(u.level)+'<blockquote>'+escapeHTML(u.evidence?.quote||'（无引文或遗漏锚点）')+'</blockquote><p>'+escapeHTML(u.explanation||'')+'</p></li>').join('')+
-      Object.entries(r.component_reviews||{}).map(([name,item])=>'<li>'+escapeHTML(name)+' · 档位 '+escapeHTML(bandNames[item.band_id]||item.band_id||'—')+'<p>'+escapeHTML(item.reason)+'</p>'+(item.evidence||[]).map(e=>'<blockquote>['+e.start+','+e.end+') '+escapeHTML(e.quote)+'</blockquote>').join('')+'</li>').join('')+
-      (r.observations||[]).map(o=>'<li>'+escapeHTML(o.kind)+' · '+escapeHTML(o.explanation)+'<blockquote>'+escapeHTML(o.student_evidence?.quote||'')+'</blockquote><p>阅读材料：'+escapeHTML(o.source_evidence?.quote||'无')+'</p></li>').join('')+
-      '</ul><p>程序规则：'+escapeHTML((r.applied_rules||[]).join('、')||'无额外扣分')+'</p></details>';
-    return '<div class="button-row">'+(canQuick&&!p.scoring_standard_id?'<button type="button" class="btn small primary" data-score-action="quick-classroom" data-id="'+id+'">一键启用新版课堂标准</button>':'')+button('standard','评分标准与版本',id)+(q.kind==='summary_cloze'?button('slots','逐空录入与核对',id):'')+button('grade-detail','本题评分 / 处理异常',id)+button('history-detail','请求与评分历史',id)+'</div>'+details;
+    return '<div class="button-row" style="margin-bottom:8px">'+(canQuick&&!p.scoring_standard_id?'<button type="button" class="btn small primary" data-score-action="quick-classroom" data-id="'+id+'">启用智能评分</button>':'')+button('standard','查看评分规则',id)+(q.kind==='summary_cloze'?button('slots','逐空录入与核对',id):'')+button('history-detail','评分记录',id)+'</div>';
   }
   function slotHTML(result){
     if(!result?.slot_results?.length)return '';
-    return '<div class="table-wrap"><table><thead><tr><th>空位</th><th>学生答案</th><th>建议分 / 满分</th><th>判断与依据</th></tr></thead><tbody>'+result.slot_results.map(s=>'<tr><td>'+escapeHTML(s.slot_id)+'</td><td>'+escapeHTML(s.student_answer||'（空白）')+'</td><td>'+money(s.suggested_score_cents)+' / '+money(s.total_score_cents)+'</td><td>'+escapeHTML(s.verdict)+' · '+escapeHTML(s.explanation||'')+'</td></tr>').join('')+'</tbody></table></div>';
+    return '<div class="table-wrap"><table><thead><tr><th>空位</th><th>学生答案</th><th>建议分 / 满分</th><th>评判说明</th></tr></thead><tbody>'+result.slot_results.map((s,i)=>'<tr><td>第 '+(i+1)+' 空</td><td>'+escapeHTML(s.student_answer||'（空白）')+'</td><td>'+money(s.suggested_score_cents)+' / '+money(s.total_score_cents)+'</td><td>'+escapeHTML(s.explanation||s.verdict||'')+'</td></tr>').join('')+'</tbody></table></div>';
   }
   function evidenceHTML(item){
     const p=item.score_v2,r=item.native?.ai_result||{},text=item.native?.transcript??item.native?.student_answer??'';
-    return '<details><summary>原答、分项、错误与证据</summary><div class="question-context">'+escapeHTML(text)+'</div><p>'+Object.entries(p?.component_scores_cents||{}).map(([k,v])=>escapeHTML(k)+' '+money(v)).join(' · ')+'</p><p>'+escapeHTML(r.feedback||'')+'</p><ul>'+(r.errors||[]).map(e=>'<li>'+escapeHTML(e.explanation||'')+'<blockquote>'+escapeHTML(e.quote??e.student_segment??'')+'</blockquote><p>'+escapeHTML(e.suggestion??e.suggested_correction??'')+'</p></li>').join('')+'</ul><ul>'+(p?.evidence||[]).map(e=>'<li>'+escapeHTML(e.snapshot_ref)+' ['+e.start+','+e.end+') <q>'+escapeHTML(e.quote)+'</q></li>').join('')+'</ul>'+slotHTML(r)+'<p>教师最终分 '+money(p?.teacher_final_score_cents)+'；AI 建议 '+money(p?.suggested_score_cents)+'</p></details>';
+    const compLine=Object.entries(p?.component_scores_cents||{}).map(([k,v])=>escapeHTML(dimLabels[k]||k)+' '+money(v)+' 分').join(' · ');
+    const errs=(r.errors||[]).map(e=>'<li>'+(e.quote??e.student_segment?'<strong>'+escapeHTML(e.quote??e.student_segment)+'</strong>':'')+(e.suggestion??e.suggested_correction?' → '+escapeHTML(e.suggestion??e.suggested_correction):'')+(e.explanation?'<p class="tiny muted">'+escapeHTML(e.explanation)+'</p>':'')+'</li>').join('');
+    return '<details><summary>查看作答与批改评语</summary><div class="question-context">'+escapeHTML(text||'（暂无作答文字）')+'</div>'+(compLine?'<p><strong>分项得分：</strong>'+compLine+'</p>':'')+(r.feedback?'<p>'+escapeHTML(r.feedback)+'</p>':'')+(errs?'<ul>'+errs+'</ul>':'')+slotHTML(r)+'</details>';
   }
   function matchesRow(s,q){
     const query=filters.q.trim().toLowerCase();
@@ -129,7 +127,7 @@ const Scoring = (() => {
     const job=data.jobs?.[0],locked=data.assignment.archived;
     const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
     const hasUnboundSummary=unbound.some(q=>q.kind==='summary');
-    const quickBindBanner=unbound.length&&!locked?`<div class="notice" style="margin-bottom:10px"><strong>有 ${unbound.length} 道题尚未绑定评分标准</strong>：可直接一键套用新版课堂标准（作文三维定档 / 上海概要 A–F 六档 / 中译英分项）并开始全班批量批改。${hasUnboundSummary?'<label class="inline-check" style="margin-left:8px">概要超词规则 <select id="batch-summary-word-policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''} <button type="button" class="btn small primary" data-score-action="bind-and-batch">一键绑定新版标准并全班批改</button></div>`:'';
+    const quickBindBanner=unbound.length&&!locked?`<div class="notice" style="margin-bottom:10px"><strong>有 ${unbound.length} 道题尚未启用评分方案</strong>：一键启用默认评分方案（作文三维定档 / 上海概要 A–F 六档 / 中译英分项）并开始全班批量批改。${hasUnboundSummary?'<label class="inline-check" style="margin-left:8px">概要超词规则 <select id="batch-summary-word-policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''} <button type="button" class="btn small primary" data-score-action="bind-and-batch">一键启用并全班批改</button></div>`:'';
     const allUnits=[];
     for(const s of data.students||[]){
       if(s.exempt)continue;
@@ -150,7 +148,7 @@ const Scoring = (() => {
       return `<tr><td>${canAdopt?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td><strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong>${srcBadge}<p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p></td><td>${badge(states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>AI <strong>${money(q.score_v2?.suggested_score_cents)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${escapeHTML(q.disposition)}</span>`:''}</td><td>${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
     }).join(''):'<tr><td colspan="5" class="muted">没有符合筛选条件的学生记录。</td></tr>';
     const photoOcrBtn=(data.photo_ocr_pending_count>0&&!locked)?`<button type="button" class="btn small soft" data-score-action="transcribe-photos">批量识图转写照片（${data.photo_ocr_pending_count} 份）</button>`:'';
-    return '<div class="card-header"><div><h2>英语批量评分与集中复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(locked?'':'<button type="button" class="btn small soft" data-score-action="bulk-text-import">批量导入文字作答</button>')+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k])=>k!=='total').map(([k,v])=>(states[k]||k)+' '+v).join(' · ')+'</p><div class="button-row">'+button('batch','生成缺失建议','',locked)+photoOcrBtn+button('retry-failed','重试已失败项','',locked)+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选建议（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未派发项',job.id,locked):'')+'</div><p class="notice">处理完成表示清单已遍历；失败、未知和待核查项单独显示。建议分须教师逐项或勾选核对后采纳；未确认不按零分统计。</p><p role="status" aria-live="polite">'+(job?'已处理 '+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'处理中',done:'本轮处理结束',interrupted:'已中断',failed:'任务失败'})[job.state]||'待核查')+' · '+escapeHTML(job.message):'尚无本轮任务')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录；小屏幕可左右滑动表格。</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>评价</th><th>教师操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>教师已确认的教学反馈</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
+    return '<div class="card-header"><div><h2>全班批量批改与复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(locked?'':'<button type="button" class="btn small soft" data-score-action="bulk-text-import">批量导入文字作答</button>')+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k,v])=>k!=='total'&&v>0).map(([k,v])=>(states[k]||k)+' '+v+' 人').join(' · ')+'</p><div class="button-row"><button type="button" class="btn small primary" data-score-action="batch" '+(locked?'disabled':'')+'>一键批量 AI 批改</button>'+photoOcrBtn+(data.counts?.failed?button('retry-failed','重试失败项','',locked):'')+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选成绩（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未完成项',job.id,locked):'')+'</div><p class="tiny muted" style="margin:8px 0">AI 建议分须经教师核对后逐份或勾选批量采纳，未确认成绩不计入总分统计。</p><p role="status" aria-live="polite">'+(job?'批改进度：'+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'正在批改',done:'已完成',interrupted:'已暂停',failed:'部分失败'})[job.state]||'处理中'):'')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>作答与评语</th><th>操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>已确认的班级讲评要点</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
   }
   async function mountAssignment(data){
     if(!enabled())return;
@@ -172,12 +170,12 @@ const Scoring = (() => {
     if(!questions.length)return;
     let host=document.querySelector('#scoring-standards');
     if(!host){host=document.createElement('section');host.id='scoring-standards';host.className='card';document.querySelector('#task-class-panel')?.after(host);}
-    host.innerHTML='<div class="card-header"><div><h2>英语评分标准</h2><p>作文、上海概要（A–F六档）和中译英支持一键启用新版课堂标准；也可进入高级编辑自定义版本。</p></div></div><div class="card-content">'+questions.map(q=>{
+    host.innerHTML='<div class="card-header"><div><h2>评分方案</h2><p>系统已为作文（三维定档）、上海概要（A–F 六档）和中译英自动配置默认评分规则，可按需调整概要超词扣分规则。</p></div></div><div class="card-content">'+questions.map(q=>{
       const qid=q.id??q.question_id,kind=q.scoring_mode==='translation'?'translation':q.kind;
       const bound=Boolean(q.scoring_standard_id);
       const canQuick=['essay','summary','translation'].includes(kind);
-      const policySel=kind==='summary'?' <select data-task-word-policy="'+qid+'"><option value="standard" selected>常规模拟（超1-5词-0.5，超6词-1）</option><option value="lenient">宽松练习（不扣分）</option><option value="strict">严苛考场（超1-10词-1，超11词-2）</option></select>':'';
-      return '<p>第 '+q.number+' 题 · '+escapeHTML(labels[kind])+' '+(bound?'<span class="badge green">已绑定标准 v'+escapeHTML(q.scoring_standard_version||1)+'</span> ':'<span class="badge amber">待绑定标准</span> ')+policySel+(canQuick?' <button type="button" class="btn small primary" data-score-action="quick-classroom-task" data-id="'+qid+'">'+(bound?'切换为新版课堂标准':'一键启用新版课堂标准')+'</button> ':'')+button('standard','管理 / 自定义标准',qid)+'</p>';
+      const policySel=kind==='summary'?' <select data-task-word-policy="'+qid+'"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select>':'';
+      return '<p>第 '+q.number+' 题 · '+escapeHTML(labels[kind])+'（'+q.points+' 分） '+(bound?'<span class="badge green">已启用评分方案</span> ':'<span class="badge amber">待启用</span> ')+policySel+(canQuick&&(!bound||kind==='summary')?' <button type="button" class="btn small primary" data-score-action="quick-classroom-task" data-id="'+qid+'">'+(bound?'应用超词规则':'启用默认评分方案')+'</button> ':'')+button('standard','查看评分规则',qid)+'</p>';
     }).join('')+'</div>';
   }
   function dialog(title,html){
@@ -188,38 +186,40 @@ const Scoring = (() => {
   }
 
   async function manageStandard(qid){
-    const [binding,list]=await Promise.all([api('/api/questions/'+qid+'/scoring-standard'),api('/api/scoring-standards')]);
-    let current=binding.standard;
-    const el=dialog('本题评分标准与版本','<p>分数单位为百分之一分整数（1000 = 10分）。草稿可编辑；审核发布后只能新建版本。地区考试必须填写正式来源，课堂预算不是官方档位。</p><label class="field">本教师的历史版本<select data-standard-list><option value="">新建课堂草稿</option>'+list.standards.filter(s=>s.question_type===binding.draft.question_type).map(s=>'<option value="'+s.scoring_standard_id+':'+s.version+'">'+types[s.standard_type]+' · '+escapeHTML(s.scoring_standard_id)+' v'+s.version+' · '+s.status+'</option>').join('')+'</select></label><p data-standard-state></p><label class="field">维度、档位、来源和逐空规则<textarea data-standard-json rows="18" spellcheck="false"></textarea></label><label class="field">审核说明<input data-standard-note maxlength="1000"></label><label class="inline-check"><input type="checkbox" data-standard-ack>我已核对来源、适用范围、各项预算及特殊情况</label><div class="button-row">'+button('save-standard','保存草稿')+button('review-standard','提交审核')+button('publish-standard','审核发布')+button('new-version','从当前版本新建草稿')+button('archive-standard','归档当前版本')+button('bind-standard','将已发布版本用于本题')+'</div>');
-    const select=el.querySelector('[data-standard-list]'),editor=el.querySelector('[data-standard-json]');
-    const render=()=>{editor.value=JSON.stringify(current?.definition||binding.draft,null,2);editor.readOnly=!!current&&current.status!=='draft';el.querySelector('[data-standard-state]').textContent=current?current.status+' · v'+current.version+' · '+(current.review_note||'尚未审核'):'未保存草稿';select.value=current?current.scoring_standard_id+':'+current.version:'';};
-    render();
-    select.onchange=async()=>{try{if(!select.value)current=null;else{const [sid,version]=select.value.split(':');current=(await api('/api/scoring-standards/'+sid+'/'+version)).standard;}render();}catch(e){el.querySelector('[role=alert]').textContent=e.message;}};
-    for(const control of el.querySelectorAll('[data-score-action]')){
-      if(control.dataset.scoreAction==='close')continue;
-      control.onclick=async()=>{
-        if(control.disabled)return;
-        const controls=Array.from(el.querySelectorAll('button'));
-        controls.forEach(b=>b.disabled=true);select.disabled=true;editor.readOnly=true;
+    const binding=await api('/api/questions/'+qid+'/scoring-standard');
+    const def=binding.standard?.definition||binding.draft||{};
+    const kind=def.question_type||'essay';
+    const totalPts=money(def.total_score_cents);
+    const dims=Object.entries(def.dimensions||{}).map(([k,v])=>`<li><strong>${escapeHTML(dimLabels[k]||k)}</strong>：${money(v)} 分</li>`).join('');
+    const currentPolicy=def.policy?.word_policy||'standard';
+    const policyControl=kind==='summary'
+      ?`<label class="field">概要超词扣分规则<select data-rule-word-policy><option value="standard" ${currentPolicy==='standard'?'selected':''}>${policyLabels.standard}</option><option value="lenient" ${currentPolicy==='lenient'?'selected':''}>${policyLabels.lenient}</option><option value="strict" ${currentPolicy==='strict'?'selected':''}>${policyLabels.strict}</option></select></label><div class="button-row" style="margin-bottom:10px"><button type="button" class="btn small primary" data-rule-save-policy>应用此超词规则</button></div>`:'';
+    const criteria=(def.policy?.criteria||[]).length
+      ?`<p><strong>评分要点</strong></p><ul>${def.policy.criteria.map(c=>`<li>${escapeHTML(c.description||'')}（${escapeHTML(dimLabels[c.dimension]||c.dimension)} · 满分 ${money(c.max_points_cents)} 分）</li>`).join('')}</ul>`:'';
+    const summaryNote=kind==='summary'?'<p class="tiny muted">按上海高考概要写作 A–F 六档规则分别评估内容（5 分）与语言（5 分），自动核对核心要点覆盖、词数与照抄改写。</p>'
+      :kind==='essay'?'<p class="tiny muted">按内容、语言、组织结构三个维度综合定档评分，并生成逐句修改建议与学生版反馈单。</p>'
+      :kind==='translation'?'<p class="tiny muted">按语义准确、要点完整、语法规范与表达地道四个维度分项评判，支持多种合理译法得分。</p>':'';
+    const el=dialog('本题评分规则',`
+      <p><strong>题型与满分：</strong>${escapeHTML(labels[kind]||kind)} · 满分 ${totalPts} 分</p>
+      ${summaryNote}
+      ${dims?`<p><strong>分项分值分配</strong></p><ul>${dims}</ul>`:''}
+      ${criteria}
+      ${policyControl}
+      <p class="tiny muted">所有 AI 评分结果仅作为批改建议，最终成绩以教师确认为准。</p>
+    `);
+    const saveBtn=el.querySelector('[data-rule-save-policy]');
+    if(saveBtn){
+      saveBtn.onclick=async()=>{
+        saveBtn.disabled=true;
         try{
-          const action=control.dataset.scoreAction,root=current?'/api/scoring-standards/'+current.scoring_standard_id+'/'+current.version:'';
-          let response;
-          if(action==='save-standard')response=await api(root?root+'/draft':'/api/scoring-standards',{method:'POST',body:{definition:JSON.parse(editor.value),...(current?{expected_revision:current.revision}:{})}});
-          else if(action==='bind-standard'){
-            if(!current)throw new Error('请先审核发布标准。');
-            response=await api('/api/questions/'+qid+'/scoring-standard',{method:'POST',body:{scoring_standard_id:current.scoring_standard_id,version:current.version,expected_revision:binding.binding_revision}});
-            binding.binding_revision=response.binding_revision;toast('已绑定审核版本；旧建议会失效。');
-          }else{
-            if(!current)throw new Error('请先保存草稿。');
-            const suffix={'review-standard':'review','publish-standard':'publish','new-version':'versions','archive-standard':'archive'}[action];
-            response=await api(root+'/'+suffix,{method:'POST',body:action==='new-version'?{}:{expected_revision:current.revision,review_note:el.querySelector('[data-standard-note]').value,acknowledged:el.querySelector('[data-standard-ack]').checked}});
-          }
-          current=response.standard;
-          if(!Array.from(select.options).some(o=>o.value===current.scoring_standard_id+':'+current.version)){
-            const option=document.createElement('option');option.value=current.scoring_standard_id+':'+current.version;option.textContent=current.scoring_standard_id+' v'+current.version;select.append(option);
-          }
-          render();el.querySelector('[role=alert]').textContent='已保存：'+current.status;
-        }catch(e){el.querySelector('[role=alert]').textContent=e.message;}finally{controls.forEach(b=>b.disabled=false);select.disabled=false;editor.readOnly=!!current&&current.status!=='draft';}
+          const policy=el.querySelector('[data-rule-word-policy]').value;
+          await bindClassroomStandard(qid,policy);
+          toast('已更新概要超词扣分规则。');
+          el.close();
+          if(location.pathname.startsWith('/submissions/'))await refreshDetail();
+          else if(overview)await mountAssignment(overview.assignment);
+        }catch(e){el.querySelector('[role=alert]').textContent=e.message;}
+        finally{saveBtn.disabled=false;}
       };
     }
   }
@@ -491,7 +491,18 @@ const Scoring = (() => {
     if(action==='grade-detail')return grade(state.submission.id,Number(id));
     if(action==='history-detail'){
       const history=await api('/api/submissions/'+state.submission.id+'/scoring-attempts');
-      dialog('评分请求历史','<pre>'+escapeHTML(JSON.stringify({attempts:history.attempts.filter(a=>a.question_id===Number(id)),teacher_events:history.events.filter(e=>e.question_id===Number(id))},null,2))+'</pre>');return;
+      const atts=(history.attempts||[]).filter(a=>a.question_id===Number(id));
+      const evs=(history.events||[]).filter(e=>e.question_id===Number(id));
+      const actionNames={writing_adopt:'教师采纳 AI 建议',writing_manual:'教师人工评分',writing_transcript:'修改学生作答',writing_undo:'撤销确认',translation_adopt:'教师采纳 AI 建议',translation_manual:'教师人工评分',translation_transcript:'修改学生作答',translation_reopen:'重新开启评分',bulk_text_import:'批量导入文字作答',classroom_photo_transcription:'手写照片识图转写',scoring_review_disposition:'标记处理状态'};
+      const attHtml=atts.length?'<ul>'+atts.map(a=>`<li>${escapeHTML(String(a.created_at||'').replace('T',' ').slice(0,16))} · <strong>${escapeHTML(states[a.state]||a.state||'已处理')}</strong></li>`).join('')+'</ul>':'<p class="tiny muted">暂无 AI 批改记录。</p>';
+      const evHtml=evs.length?'<ul>'+evs.map(e=>{
+        const snap=e.snapshot||{};
+        const label=actionNames[snap.action]||'评分记录更新';
+        const scorePart=snap.score!=null?` · ${numberText(snap.score)} 分`:(snap.after?.score_override!=null?` · ${numberText(snap.after.score_override)} 分`:'');
+        const reasonPart=snap.reason||snap.after?.reason?`（${escapeHTML(snap.reason||snap.after?.reason)}）`:'';
+        return `<li>${escapeHTML(String(e.created_at||'').replace('T',' ').slice(0,16))} · <strong>${escapeHTML(label)}</strong>${scorePart}${reasonPart}</li>`;
+      }).join('')+'</ul>':'<p class="tiny muted">暂无教师操作记录。</p>';
+      dialog('本题评分记录',`<p><strong>AI 批改记录</strong></p>${attHtml}<p><strong>教师核对与改分记录</strong></p>${evHtml}`);return;
     }
     if(!overview)return;
     if(action==='enter-text'){

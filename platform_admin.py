@@ -812,4 +812,55 @@ def register(app, db, stamp):
             feedback_items=fb_items,
         )
 
+    @app.get('/api/admin/ai-settings')
+    def admin_get_ai_settings():
+        import settings as settings_mod
+        return jsonify(settings_mod.public_ai_review(settings_mod.read_platform_ai_review(db)))
+
+    @app.post('/api/admin/ai-settings')
+    def admin_save_ai_settings():
+        import settings as settings_mod
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) - (set(settings_mod.AI_DEFAULTS) | {'clear_key'}):
+            abort(400, description='AI 配置参数无效')
+        config = settings_mod.read_platform_ai_review(db)
+        if 'enabled' in payload:
+            if type(payload['enabled']) is not bool:
+                abort(400, description='启用状态须为布尔值')
+            config['enabled'] = payload['enabled']
+        if 'base_url' in payload:
+            url = str(payload['base_url'] or '').strip()
+            if len(url) > 500 or (url and not url.startswith(('http://', 'https://'))):
+                abort(400, description='接口地址须以 http:// 或 https:// 开头')
+            config['base_url'] = url
+        if 'model' in payload:
+            model = str(payload['model'] or '').strip()
+            if len(model) > 120:
+                abort(400, description='模型名称过长')
+            config['model'] = model
+        if payload.get('clear_key'):
+            config['api_key'] = ''
+        elif 'api_key' in payload and str(payload['api_key'] or '').strip():
+            key_val = str(payload['api_key']).strip()
+            if len(key_val) > 500:
+                abort(400, description='API Key 过长')
+            config['api_key'] = key_val
+        stored = {k: config[k] for k in settings_mod.AI_DEFAULTS}
+        with db() as conn:
+            conn.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)', ('platform:ai_review', json.dumps(stored)))
+        return jsonify(settings_mod.public_ai_review(settings_mod.read_platform_ai_review(db)))
+
+    @app.post('/api/admin/ai-settings/test')
+    def admin_test_ai_settings():
+        import settings as settings_mod
+        cfg = settings_mod.read_platform_ai_review(db)
+        if not all(cfg.get(k) for k in ('base_url', 'model', 'api_key')):
+            abort(400, description='请先填写并保存接口地址、模型名称和 API Key')
+        usage = {}
+        try:
+            reply = settings_mod._chat(cfg, None, 'Reply with OK.', 16, timeout=25, response_metadata=usage)
+        except Exception:
+            abort(502, description='模型接口测试失败，请核对接口地址、模型名称与 API Key')
+        return jsonify(ok=True, model=usage.get('model', cfg['model']), preview=(reply or '').strip()[:40])
+
     app.extensions['admin_endpoints'] = set(app.view_functions) - before
