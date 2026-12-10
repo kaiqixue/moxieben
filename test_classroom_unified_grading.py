@@ -198,6 +198,23 @@ class ClassroomUnifiedGradingTests(unittest.TestCase):
         self.assertEqual(scores_by_sid[sids[1]]['suggested_score_cents'], 700)  # 70 words -> 8.0 - 1.0 = 7.0/10
         self.assertEqual(scores_by_sid[sids[1]]['total_adjustment_cents'], -100)
 
+        # 5b. Verify workbench assignment metadata, pure-AI flag, and writing class analysis!
+        wb = self.teacher.get('/api/workbench/assignments').json['assignments'][0]
+        self.assertEqual(wb['pending_ai_confirmations'], 2)
+        self.assertEqual(wb['task_kinds'], ['summary', 'essay', 'translation'])
+        asg_detail = self.teacher.get(f'/api/assignments/{aid}').json
+        self.assertTrue(asg_detail['is_pure_ai_scoring'])
+        analysis = self.teacher.get(f'/api/assignments/{aid}/analysis').json
+        wa = analysis['writing_analysis']
+        self.assertIsNotNone(wa)
+        self.assertEqual(wa['total_scored_units'], 2)
+        self.assertEqual(wa['total_confirmed_units'], 0)
+        q1_wa = wa['questions'][0]
+        self.assertEqual(q1_wa['avg_ai_score'], 7.5)
+        self.assertEqual(q1_wa['over_word_limit_count'], 1)
+        self.assertGreaterEqual(len(q1_wa['coverage_summary']), 2)
+        self.assertIn('content', q1_wa['band_distribution'])
+
         # 6. Teacher submits classroom feedback on Student 2 -> appears in /admin inbox & exports cleanly!
         fb_res = self._post(self.teacher, f"/api/submissions/{sids[1]}/reviews/{q_sum['id']}/feedback", dict(
             category='score_bias',

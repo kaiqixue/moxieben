@@ -71,10 +71,162 @@ def register(app, db, row, submission_summaries):
                 mistake['answer_group']=group['id']
             q['common_answers']=sorted(groups.values(),key=lambda g:(-g['count'],g['answer_status'],g['text']))
         counts['identity_photos']=len(pending_identity_photos(conn,[aid]))
+        writing_analysis=build_writing_analysis(conn,roster,questions)
         return {'assignment':assignment,'counts':counts,'students':students,
                 'questions':sorted(questions.values(),key=lambda q:(-q['wrong_count'],q['number'])),
+                'writing_analysis':writing_analysis,
                 'generated_at':datetime.now().astimezone().isoformat(timespec='seconds'),
                 'confirmed_scoring_feedback':app.extensions['scoring_confirmed_feedback'](conn,aid) if app.config.get('SCORE_V2_ENABLED') else None}
+
+    def build_writing_analysis(conn,roster,questions):
+        ai_qs=[q for q in sorted(questions.values(),key=lambda x:x['number'])
+               if q.get('scoring_mode')=='translation' or q['kind'] in ('essay','summary','summary_cloze')]
+        if not ai_qs:
+            return None
+        active_roster=[s for s in roster if not s['exempt'] and s.get('submission_id')]
+        sub_ids=[s['submission_id'] for s in active_roster]
+        stu_by_sub={s['submission_id']:s for s in active_roster}
+        review_map={}
+        if sub_ids:
+            for rv in conn.execute(
+                f'''SELECT submission_id,question_id,confirmed,score_override FROM reviews
+                    WHERE submission_id IN ({','.join('?' for _ in sub_ids)})''',
+                sub_ids,
+            ):
+                review_map[(rv['submission_id'],rv['question_id'])]=dict(rv)
+        writing_ai_map={}
+        trans_ai_map={}
+        if sub_ids:
+            try:
+                for ev in conn.execute(
+                    f'''SELECT id,submission_id,question_id,snapshot FROM review_events
+                        WHERE submission_id IN ({','.join('?' for _ in sub_ids)})
+                          AND json_extract(snapshot,'$.action')='writing_ai_result'
+                        ORDER BY id ASC''',
+                    sub_ids,
+                ):
+                    snap=json.loads(ev['snapshot'] or '{}')
+                    if isinstance(snap.get('result'),dict):
+                        writing_ai_map[(ev['submission_id'],ev['question_id'])]=snap['result']
+            except Exception:
+                pass
+            try:
+                for tr in conn.execute(
+                    f'''SELECT id,submission_id,question_id,result_json FROM translation_ai_runs
+                        WHERE submission_id IN ({','.join('?' for _ in sub_ids)}) AND state='succeeded' AND result_json IS NOT NULL
+                        ORDER BY id ASC''',
+                    sub_ids,
+                ):
+                    parsed=json.loads(tr['result_json'] or '{}')
+                    if isinstance(parsed,dict):
+                        if parsed.get('suggested_score') is None and parsed.get('total_score') is not None:
+                            parsed['suggested_score']=parsed['total_score']
+                        trans_ai_map[(tr['submission_id'],tr['question_id'])]=parsed
+            except Exception:
+                pass
+        total_scored=0
+        total_confirmed=0
+        q_reports=[]
+        for q in ai_qs:
+            qid=q['id']
+            kind='translation' if q.get('scoring_mode')=='translation' else q['kind']
+            ai_scores=[]
+            final_scores=[]
+            comp_sums={}
+            comp_counts={}
+            bands={}
+            coverage_stats={}
+            error_groups={}
+            over_word_count=0
+            copying_count=0
+            student_rows=[]
+            for sid in sub_ids:
+                stu=stu_by_sub[sid]
+                rv=review_map.get((sid,qid))
+                ai_res=trans_ai_map.get((sid,qid)) if kind=='translation' else writing_ai_map.get((sid,qid))
+                if not ai_res and not (rv and rv.get('confirmed') and rv.get('score_override') is not None):
+                    continue
+                ai_cents=None
+                if isinstance(ai_res,dict):
+                    raw_s=ai_res.get('suggested_score') if kind=='translation' else ai_res.get('score')
+                    if isinstance(raw_s,(int,float)):
+                        ai_cents=round(float(raw_s)*100)
+                final_cents=round(float(rv['score_override'])*100) if rv and rv.get('confirmed') and isinstance(rv.get('score_override'),(int,float)) else None
+                if ai_cents is not None:
+                    ai_scores.append(ai_cents/100)
+                    total_scored+=1
+                if final_cents is not None:
+                    final_scores.append(final_cents/100)
+                    total_confirmed+=1
+                if isinstance(ai_res,dict):
+                    if kind=='translation':
+                        for dim in ('semantic','completeness','grammar','expression'):
+                            val=ai_res.get(f'{dim}_score')
+                            if isinstance(val,(int,float)):
+                                comp_sums[dim]=comp_sums.get(dim,0.0)+float(val)
+                                comp_counts[dim]=comp_counts.get(dim,0)+1
+                    else:
+                        for dim,val in (ai_res.get('components') or {}).items():
+                            if isinstance(val,(int,float)):
+                                comp_sums[dim]=comp_sums.get(dim,0.0)+float(val)
+                                comp_counts[dim]=comp_counts.get(dim,0)+1
+                    adj_total=sum(a.get('delta_cents',0) for a in (ai_res.get('total_adjustments') or []) if isinstance(a,dict) and isinstance(a.get('delta_cents'),(int,float)))
+                    if adj_total<0:
+                        over_word_count+=1
+                    for dim,crev in (ai_res.get('component_reviews') or {}).items():
+                        bid=crev.get('band_id') if isinstance(crev,dict) else None
+                        if bid:
+                            dim_bands=bands.setdefault(dim,{})
+                            dim_bands[bid]=dim_bands.get(bid,0)+1
+                    if kind=='summary':
+                        for cov in (ai_res.get('coverage') or []):
+                            req=(cov.get('requirement') or '').strip()
+                            if not req:
+                                continue
+                            entry=coverage_stats.setdefault(req,{'requirement':req,'met':0,'partial':0,'missing':0,'unknown':0})
+                            v=cov.get('verdict')
+                            entry[v if v in ('met','partial','missing','unknown') else 'unknown']+=1
+                        has_copy=any(c.get('classification') in ('sentence_lifting','partial_lifting')
+                                     for c in (ai_res.get('copying_checks') or []) if isinstance(c,dict))
+                        if has_copy:
+                            copying_count+=1
+                    for err in (ai_res.get('errors') or []):
+                        if not isinstance(err,dict):
+                            continue
+                        etype=(err.get('error_type') or err.get('type') or 'expression').strip() or 'expression'
+                        grp=error_groups.setdefault(etype,{'type':etype,'count':0,'examples':[]})
+                        grp['count']+=1
+                        if len(grp['examples'])<3:
+                            quote=(err.get('quote') or err.get('student_segment') or '').strip()
+                            sugg=(err.get('suggestion') or err.get('suggested_correction') or '').strip()
+                            expl=(err.get('explanation') or '').strip()
+                            if quote or expl:
+                                grp['examples'].append({
+                                    'submission_id':sid,'student_code':stu['student_code'],'student_name':stu['name'],
+                                    'quote':quote[:160],'suggestion':sugg[:160],'explanation':expl[:200],
+                                })
+                if ai_cents is not None or final_cents is not None:
+                    student_rows.append({
+                        'submission_id':sid,'student_code':stu['student_code'],'student_name':stu['name'],
+                        'ai_score':round(ai_cents/100,2) if ai_cents is not None else None,
+                        'final_score':round(final_cents/100,2) if final_cents is not None else None,
+                    })
+            comp_avgs={d:round(comp_sums[d]/comp_counts[d],2) for d in comp_sums if comp_counts.get(d)}
+            cov_list=sorted(coverage_stats.values(),key=lambda x:(-(x['missing']*2+x['partial']),x['requirement']))
+            freq_errs=sorted(error_groups.values(),key=lambda x:(-x['count'],x['type']))[:8]
+            q_reports.append({
+                'question_id':qid,'number':q['number'],'kind':kind,'points':q['points'],
+                'scored_count':len(ai_scores),'confirmed_count':len(final_scores),
+                'avg_ai_score':round(sum(ai_scores)/len(ai_scores),2) if ai_scores else None,
+                'min_ai_score':round(min(ai_scores),2) if ai_scores else None,
+                'max_ai_score':round(max(ai_scores),2) if ai_scores else None,
+                'avg_final_score':round(sum(final_scores)/len(final_scores),2) if final_scores else None,
+                'component_averages':comp_avgs,'band_distribution':bands,
+                'coverage_summary':cov_list,'over_word_limit_count':over_word_count,
+                'copying_issue_count':copying_count,'frequent_errors':freq_errs,
+                'students':sorted(student_rows,key=lambda r:(r['ai_score'] if r['ai_score'] is not None else 9999,r['student_code'])),
+            })
+        return {'questions':q_reports,'total_scored_units':total_scored,'total_confirmed_units':total_confirmed}
 
     @app.get('/api/assignments/<int:aid>/analysis')
     def class_analysis_json(aid):

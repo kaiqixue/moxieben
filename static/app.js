@@ -493,15 +493,27 @@ async function createTask(form) {
   if ($('#word-source-name').value && !$('#word-confirmed').checked) throw new Error('请先核对 Word 候选内容并勾选确认。');
   const workflow=new URLSearchParams(location.search).get('workflow')==='1',class_ids=$$('input[name=workflow_classes]:checked',form).map(el=>Number(el.value));
   if(workflow&&!class_ids.length)throw new Error('请至少选择一个布置班级。');
+  const autoBind=typeof Scoring!=='undefined'&&Scoring.enabled()&&$('#auto-bind-classroom-standard')?.checked!==false;
+  const wordPolicy=$('#task-summary-word-policy')?.value||'standard';
   const data = await api('/api/tasks', {method:'POST',body:{...TaskCreate.creationPayload(),name:form.elements.task_name.value.trim(),questions,passage:$('#task-passage').value,instructions:$('#task-instructions').value,source_name:$('#word-source-name').value}});
+  let autoBoundCount=0;
+  if(autoBind&&Array.isArray(data.questions)){
+    for(const q of data.questions){
+      const kind=q.scoring_mode==='translation'?'translation':q.kind;
+      if(['essay','summary','translation'].includes(kind)){
+        try{await Scoring.bindClassroomStandard(q.id,kind==='summary'?wordPolicy:'');autoBoundCount++;}catch{}
+      }
+    }
+  }
   $('#word-file').value = '';
   $('#answer-word-file').value = '';
   state.newTaskDirty = false;
   state.busy = false;
+  const allAiScoring=Array.isArray(data.questions)&&data.questions.length>0&&data.questions.every(q=>q.scoring_mode==='translation'||['essay','summary','summary_cloze'].includes(q.kind));
   if(workflow){
-    try {const assigned=await api(`/api/tasks/${data.id}/assignments`,{method:'POST',body:{class_ids}});await navigate(assigned.assignments.length===1?`/assignments/${assigned.assignments[0].id}?tab=upload`:'/assignments?all=1');toast('作业已创建并布置。');}
+    try {const assigned=await api(`/api/tasks/${data.id}/assignments`,{method:'POST',body:{class_ids}});await navigate(assigned.assignments.length===1?`/assignments/${assigned.assignments[0].id}?tab=${allAiScoring?'grades':'upload'}`:'/assignments?all=1');toast(autoBoundCount?`作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。`:'作业已创建并布置。');}
     catch(error){await navigate(`/tasks/${data.id}`);toast(`标准答案已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`,true);}
-  }else{await navigate(`/tasks/${data.id}`);toast('标准答案已创建，可布置给班级。');}
+  }else{await navigate(`/tasks/${data.id}`);toast(autoBoundCount?`作业已创建并自动启用 ${autoBoundCount} 道新版课堂标准，可布置给班级。`:'标准答案已创建，可布置给班级。');}
 }
 
 function renderTask(task,refresh=false) {

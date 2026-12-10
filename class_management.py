@@ -126,7 +126,17 @@ def register_class_routes(app, db, body, row, submission_detail, task_detail, su
         result['archived'] = bool(result['archived'])
         result['class_archived'] = bool(row(conn, 'classes', result['class_id'])['archived'])
         task = task_detail(conn, result['task_id'],include_submissions=False)
+        task_kinds = []
+        for q in task['questions']:
+            k = 'translation' if q.get('scoring_mode') == 'translation' else q['kind']
+            if k not in task_kinds:
+                task_kinds.append(k)
+        is_pure_ai_scoring = bool(task['questions']) and all(
+            q.get('scoring_mode') == 'translation' or q['kind'] in ('essay', 'summary', 'summary_cloze')
+            for q in task['questions']
+        )
         result.update(task_name=task['name'], total_points=task['total_points'],
+                      task_kinds=task_kinds, is_pure_ai_scoring=is_pure_ai_scoring,
                       has_translation=any(q.get('scoring_mode') == 'translation' for q in task['questions']))
         items = []
         counts = {k: 0 for k in ('expected', 'submitted', 'not_submitted', 'ocr_pending', 'review_pending', 'completed', 'exempt',

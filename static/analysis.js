@@ -25,12 +25,47 @@ const Analysis=(()=>{
     const chosen=selected?report.students.filter(s=>String(s.id)===selected):report.students.filter(s=>s.errors?.length||s.pending?.length);
     return `<div class="card card-content analysis-picker"><label class="field">订正学生<select id="analysis-student"><option value="">全部有错题或待核对的学生</option>${report.students.map(s=>`<option value="${s.id}" ${String(s.id)===selected?'selected':''}>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</option>`).join('')}</select></label></div>`+chosen.map(s=>`<section class="card student-sheet"><div class="card-header"><h2>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</h2></div><div class="card-content">${[...(s.errors||[]),...(s.pending||[])].map(i=>`<article class="correction-question"><h3>第 ${i.number} 题</h3><p>原作答：${escapeHTML(actual(i))}</p><p>参考答案：${escapeHTML(i.answer)}</p><p>${studentLink(s,{id:i.question_id})}</p><div class="correction-line" aria-label="订正书写区"></div></article>`).join('')||'<p>该学生暂无明确错题或待核对题。</p>'}</div></section>`).join('');
   }
+  const dims={content:'内容',language:'语言',organization:'组织与连贯',semantic:'语义',completeness:'信息完整',grammar:'语法',expression:'表达'};
+  const bandLabels={A:'A档',B:'B档',C:'C档',D:'D档',E:'E档',F:'F档',b1:'一档',b2:'二档',b3:'三档',b4:'四档',b5:'五档'};
+  const errLabels={grammar:'语法',spelling:'拼写',vocabulary:'词汇',collocation:'搭配',syntax:'句法',punctuation:'标点',expression:'表达',coherence:'连贯',content:'内容',semantic:'语义',omission:'信息遗漏',addition:'多余信息',mistranslation:'误译',logic:'逻辑',word_order:'语序',copying:'照抄',task:'任务要求'};
+  function writingAnalysisHTML(wa){
+    if(!wa?.questions?.length)return '';
+    const qCards=wa.questions.map(q=>{
+      const compStrip=Object.entries(q.component_averages||{}).map(([d,v])=>`<span>${escapeHTML(dims[d]||d)}均分 <strong>${numberText(v)}</strong></span>`).join('');
+      const bandBlocks=Object.entries(q.band_distribution||{}).map(([dim,dist])=>{
+        const total=Object.values(dist).reduce((a,b)=>a+b,0)||1;
+        const order=['A','B','C','D','E','F','b1','b2','b3','b4','b5'];
+        const entries=Object.entries(dist).sort((a,b)=>(order.indexOf(a[0])===-1?99:order.indexOf(a[0]))-(order.indexOf(b[0])===-1?99:order.indexOf(b[0])));
+        return `<div style="margin:10px 0"><strong>${escapeHTML(dims[dim]||dim)}档位分布</strong><div style="display:grid;gap:6px;margin-top:6px">${entries.map(([bid,cnt])=>{const pct=Math.round(cnt*100/total);return `<div style="display:grid;grid-template-columns:64px 1fr 78px;align-items:center;gap:8px;font-size:13px"><span>${escapeHTML(bandLabels[bid]||bid)}</span><div style="height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#5B46F6;border-radius:99px"></div></div><span class="muted">${cnt} 人 (${pct}%)</span></div>`;}).join('')}</div></div>`;
+      }).join('');
+      const summaryWarn=q.kind==='summary'&&(q.over_word_limit_count||q.copying_issue_count)
+        ?`<p class="notice warn">上海概要专项提醒：超词扣分 <strong>${q.over_word_limit_count}</strong> 人 · 存在局部/整句照抄 <strong>${q.copying_issue_count}</strong> 人。</p>`:'';
+      const covHtml=q.coverage_summary?.length
+        ?`<div style="margin-top:12px"><h4>核心要点覆盖率（按遗漏率从高到低）</h4><div class="table-wrap"><table><thead><tr><th>核心要点</th><th>已覆盖</th><th>部分覆盖</th><th>遗漏</th></tr></thead><tbody>${q.coverage_summary.map(c=>`<tr><td>${escapeHTML(c.requirement)}</td><td>${c.met} 人</td><td>${c.partial} 人</td><td><strong>${c.missing} 人</strong></td></tr>`).join('')}</tbody></table></div></div>`:'';
+      const errHtml=q.frequent_errors?.length
+        ?`<div style="margin-top:12px"><h4>高频共性问题 Top ${q.frequent_errors.length}</h4><div style="display:grid;gap:8px">${q.frequent_errors.map(g=>`<article class="practice-correction"><p><strong>${escapeHTML(errLabels[g.type]||g.type)}</strong> · 出现 <strong>${g.count}</strong> 次</p>${g.examples.map(ex=>`<p class="tiny" style="margin:4px 0"><a data-nav href="/submissions/${ex.submission_id}?question=${q.question_id}">${escapeHTML(ex.student_code)} ${escapeHTML(ex.student_name)}</a>：${ex.quote?`<code>${escapeHTML(ex.quote)}</code>`:''}${ex.suggestion?` → <strong>${escapeHTML(ex.suggestion)}</strong>`:''}${ex.explanation?` <span class="muted">（${escapeHTML(ex.explanation)}）</span>`:''}</p>`).join('')}</article>`).join('')}</div></div>`:'';
+      const stuHtml=q.students?.length
+        ?`<details style="margin-top:12px"><summary>按学生查看本题得分（${q.students.length} 人，从低到高）</summary><div class="student-links" style="margin-top:8px">${q.students.map(s=>`<a data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">${escapeHTML(s.student_code)} ${escapeHTML(s.student_name)} · ${s.final_score!=null?'终 '+numberText(s.final_score):'AI '+numberText(s.ai_score)}</a>`).join('')}</div></details>`:'';
+      return `<section class="card analysis-question"><div class="card-header"><h2>第 ${q.number} 题 · ${escapeHTML(kindNames[q.kind]||(q.kind==='translation'?'中译英':q.kind))}（满分 ${numberText(q.points)} 分）</h2><span>已出 AI 建议 ${q.scored_count} 人 · 教师已确认 ${q.confirmed_count} 人</span></div><div class="card-content">${q.scored_count?`<div class="summary-strip" style="margin-bottom:12px"><span>AI 参考均分 <strong>${numberText(q.avg_ai_score)} / ${numberText(q.points)}</strong></span>${q.avg_final_score!=null?`<span>教师最终均分 <strong>${numberText(q.avg_final_score)}</strong></span>`:''}<span>最高 / 最低 <strong>${numberText(q.max_ai_score)} / ${numberText(q.min_ai_score)}</strong></span>${compStrip}</div>${summaryWarn}${bandBlocks}${covHtml}${errHtml}${stuHtml}`:'<p class="muted">本题尚无已评分的学生答卷，请先在「成绩」页完成批量批改。</p>'}</div></section>`;
+    }).join('');
+    return `<h2>写作 / 概要 / 中译英学情讲评</h2><p class="muted">统计数据包含已生成的 AI 建议分（参考）与教师确认分，帮助快速定位全班共性扣分点与薄弱要点。</p>${qCards}`;
+  }
   async function render(id){
     const version=state.routeVersion;const data=await api(`/api/assignments/${id}/analysis`);if(version!==state.routeVersion)return;
     report=data;selections={};expanded={};const p=new URLSearchParams(location.search),view=p.get('view')==='students'?'students':'class',selected=p.get('student')||'',counts=data.counts;
-    $('#main').innerHTML=Workspace.header(data.assignment,'analysis')+`<div class="analysis-page"><div class="analysis-tools"><div class="button-row"><a class="btn ${view==='class'?'primary':''}" ${view==='class'?'aria-current="page"':''} data-nav href="${escapeHTML(Workspace.analysisHref(id))}">全班讲评</a><a class="btn ${view==='students'?'primary':''}" ${view==='students'?'aria-current="page"':''} data-nav href="${escapeHTML(Workspace.analysisHref(id,'students'))}">按学生订正</a></div><div class="button-row"><button class="btn" data-analysis-print>打印${view==='students'?'订正单':'讲评报告'}</button><a class="btn" id="analysis-download" href="/assignments/${id}/analysis/download?view=${view}${selected?'&student='+encodeURIComponent(selected):''}">下载${view==='students'?'订正单':'讲评报告'}</a></div></div><div class="card card-content summary-strip"><span>已计分 <strong>${counts.final} / ${counts.expected}</strong> 人</span><span>明确错题 <strong>${counts.wrong_answers}</strong> 人次</span><span>待核对 <strong>${counts.pending_questions}</strong> 题</span></div><p class="muted">不确定题不混入明确错题；点击常见作答可查看提交该答案的学生。</p>${view==='class'?'<h2>优先讲评</h2>'+questions():students(selected)}</div>`;
+    const hasWriting=Boolean(data.writing_analysis?.questions?.length);
+    const hasDictation=(data.questions||[]).some(q=>q.scoring_mode!=='translation'&&!['essay','summary','summary_cloze'].includes(q.kind));
+    const batchPdfBtn=hasWriting&&data.writing_analysis.total_scored_units>0&&typeof Scoring!=='undefined'&&Scoring.openBatchStudentReports
+      ?`<button class="btn primary" type="button" data-analysis-batch-pdf="${id}">全班学生版 PDF（${data.writing_analysis.total_scored_units} 份）</button>`:'';
+    $('#main').innerHTML=Workspace.header(data.assignment,'analysis')+`<div class="analysis-page"><div class="analysis-tools"><div class="button-row"><a class="btn ${view==='class'?'primary':''}" ${view==='class'?'aria-current="page"':''} data-nav href="${escapeHTML(Workspace.analysisHref(id))}">全班讲评</a><a class="btn ${view==='students'?'primary':''}" ${view==='students'?'aria-current="page"':''} data-nav href="${escapeHTML(Workspace.analysisHref(id,'students'))}">按学生订正</a></div><div class="button-row">${batchPdfBtn}<button class="btn" data-analysis-print>打印${view==='students'?'订正单':'讲评报告'}</button><a class="btn" id="analysis-download" href="/assignments/${id}/analysis/download?view=${view}${selected?'&student='+encodeURIComponent(selected):''}">下载${view==='students'?'订正单':'讲评报告'}</a></div></div><div class="card card-content summary-strip"><span>已计分 <strong>${counts.final} / ${counts.expected}</strong> 人</span>${hasWriting?`<span>AI 已评答卷 <strong>${data.writing_analysis.total_scored_units}</strong> 份</span>`:''}<span>明确错题 <strong>${counts.wrong_answers}</strong> 人次</span><span>待核对 <strong>${counts.pending_questions}</strong> 题</span></div>${view==='class'?(hasWriting?writingAnalysisHTML(data.writing_analysis):'')+(hasDictation||!hasWriting?'<p class="muted">不确定题不混入明确错题；点击常见作答可查看提交该答案的学生。</p><h2>优先讲评</h2>'+questions():''):students(selected)}</div>`;
   }
-  document.addEventListener('click',e=>{
+  document.addEventListener('click',async e=>{
+    const pdfBtn=e.target.closest('[data-analysis-batch-pdf]');
+    if(pdfBtn&&location.pathname.endsWith('/analysis')){
+      const aid=Number(pdfBtn.dataset.analysisBatchPdf);
+      await busyAction(pdfBtn,async()=>{const ov=await api(`/api/assignments/${aid}/scoring`);await Scoring.openBatchStudentReports(ov);});
+      return;
+    }
     const b=e.target.closest('[data-answer-filter],[data-answer-more],[data-analysis-print]');if(!b||!location.pathname.endsWith('/analysis'))return;
     if(b.hasAttribute('data-analysis-print'))return print();
     const id=Number(b.closest('[data-analysis-question]').dataset.analysisQuestion),q=report.questions.find(q=>q.id===id);

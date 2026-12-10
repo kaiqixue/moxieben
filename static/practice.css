@@ -106,3 +106,5 @@
 .practice-shell .practice-component-details,.practice-shell .practice-diagnostic-details{padding:7px 10px;background:#f8fafc;border-radius:8px}
 .practice-shell .practice-score-calculation .tiny{font-size:11px;color:#64748b}
 .practice-shell .practice-grade{margin-top:4px}
+.sr-batch-page + .sr-batch-page { margin-top: 24px; padding-top: 24px; border-top: 2px dashed #cbd5e1; }
+@media print { .sr-batch-page { break-after: page; page-break-after: always; margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; } .sr-batch-page:last-child { break-after: auto; page-break-after: auto; } }

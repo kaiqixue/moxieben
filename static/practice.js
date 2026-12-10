@@ -618,6 +618,8 @@ const Practice=(()=>{
         if(e.target.closest('[data-sr-print]'))window.print();
       });
     }
+    const barTitle=dialog.querySelector('.sr-dialog-bar strong');
+    if(barTitle)barTitle.textContent='学生版批改报告预览';
     const renderBoth=()=>{
       const opts={includeRadar:dialog.querySelector('[data-sr-opt="radar"]').checked,includeAdvanced:dialog.querySelector('[data-sr-opt="advanced"]').checked,includeSample:dialog.querySelector('[data-sr-opt="sample"]').checked};
       const html=buildStudentReportHtml(item,opts);
@@ -635,5 +637,39 @@ const Practice=(()=>{
     if(typeof dialog.showModal==='function'){if(!dialog.open)dialog.showModal();}
     else dialog.setAttribute('open','');
   }
-  return{render,hasDirty:()=>location.pathname==='/practice'&&(dirty.size>0||typeof PracticeBatch!=='undefined'&&PracticeBatch.hasDirty()),scoreBars,scoreRadar,diffWords,buildCorrectionRows,dimensionLabelFor,reasonText,wordRangeLabel,buildStudentReportHtml,openStudentReport};
+  function openBatchStudentReport(items,headingTitle=''){
+    if(!Array.isArray(items)||!items.length)return;
+    let printRoot=document.getElementById('student-report-print-root');
+    if(!printRoot){printRoot=document.createElement('div');printRoot.id='student-report-print-root';document.body.append(printRoot);}
+    let dialog=document.getElementById('student-report-dialog');
+    if(!dialog){
+      dialog=document.createElement('dialog');dialog.id='student-report-dialog';dialog.className='student-report-dialog';
+      dialog.innerHTML='<div class="sr-dialog-bar"><strong>学生版批改报告预览</strong><div class="sr-dialog-controls"><label><input type="checkbox" data-sr-opt="radar" checked>含三维评分图</label><label><input type="checkbox" data-sr-opt="advanced" checked>含进阶表达</label><label><input type="checkbox" data-sr-opt="sample">附参考改写范文</label><button type="button" class="btn primary small" data-sr-print>打印 / 另存为 PDF</button><button type="button" class="btn small" data-sr-close>关闭</button></div></div><div class="sr-dialog-body"></div>';
+      document.body.append(dialog);
+      dialog.addEventListener('click',e=>{
+        if(e.target.closest('[data-sr-close]')||e.target===dialog)dialog.close();
+        if(e.target.closest('[data-sr-print]'))window.print();
+      });
+    }
+    const barTitle=dialog.querySelector('.sr-dialog-bar strong');
+    if(barTitle)barTitle.textContent=`全班学生版 PDF 预览（共 ${items.length} 份${headingTitle?' · '+headingTitle:''}）`;
+    const hasEssay=items.some(it=>(it.question?.kind||it.kind)==='essay');
+    const hasSample=items.some(it=>it.native?.ai_result?.sample_summary||it.question?.answer);
+    const radarOpt=dialog.querySelector('[data-sr-opt="radar"]');
+    radarOpt.closest('label').hidden=!hasEssay;
+    const sampleOpt=dialog.querySelector('[data-sr-opt="sample"]');
+    sampleOpt.checked=false;
+    sampleOpt.closest('label').hidden=!hasSample;
+    const renderAll=()=>{
+      const opts={includeRadar:radarOpt.checked,includeAdvanced:dialog.querySelector('[data-sr-opt="advanced"]').checked,includeSample:sampleOpt.checked};
+      const html=items.map(it=>`<div class="sr-batch-page">${buildStudentReportHtml(it,opts)}</div>`).join('');
+      dialog.querySelector('.sr-dialog-body').innerHTML=html;
+      printRoot.innerHTML=html;
+    };
+    dialog.onchange=renderAll;
+    renderAll();
+    if(typeof dialog.showModal==='function'){if(!dialog.open)dialog.showModal();}
+    else dialog.setAttribute('open','');
+  }
+  return{render,hasDirty:()=>location.pathname==='/practice'&&(dirty.size>0||typeof PracticeBatch!=='undefined'&&PracticeBatch.hasDirty()),scoreBars,scoreRadar,diffWords,buildCorrectionRows,dimensionLabelFor,reasonText,wordRangeLabel,buildStudentReportHtml,openStudentReport,openBatchStudentReport};
 })();

@@ -3,8 +3,8 @@ const Scoring = (() => {
   const labels={translation:'中译英',summary_cloze:'概要填空',summary:'概要写作',essay:'作文'};
   const states={pending:'待评分',requesting:'正在请求',succeeded:'建议已保存',failed:'失败',unknown:'结果未知',needs_review:'需要复核',confirmed:'教师已确认',stale:'建议已过期',skipped:'复用已有结果'};
   const types={teacher_custom:'教师自定义',regional_exam:'地区考试来源 · 须核验',classroom:'课堂练习'};
-  const busy=new Set(),intents=new Map();
-  let overview=null,timer=null;
+  const busy=new Set(),intents=new Map(),selectedKeys=new Set();
+  let overview=null,timer=null,currentAid=null,filters={q:'',status:'all',question:''};
   const enabled=()=>document.querySelector('meta[name=scoring-v2]')?.content==='enabled';
   const key=()=>crypto.randomUUID();
   const money=n=>n==null?'—':String(n/100);
@@ -15,13 +15,12 @@ const Scoring = (() => {
     if(wordPolicy)body.word_policy=wordPolicy;
     return api('/api/questions/'+qid+'/scoring-standard/classroom',{method:'POST',body});
   }
-  function openClassroomStudentReport(q,sub,studentMeta=null){
-    if(typeof Practice==='undefined'||!Practice.openStudentReport){toast('学生版 PDF 报告组件未加载。',true);return;}
+  function buildStudentReportItem(q,sub,studentMeta=null){
     const kind=q.scoring_mode==='translation'?'translation':(q.kind||'essay');
     const iden=studentMeta||sub?.identity||{};
     const r=q.ai_result?.result||q.ai_result||{};
     const text=q.transcript??q.student_answer??'';
-    const item={
+    return {
       question:{
         kind,
         scoring_mode:q.scoring_mode||(kind==='translation'?'translation':'strict'),
@@ -41,7 +40,27 @@ const Scoring = (() => {
       priority_action:(r.next_steps||[])[0]||'',
       student_label:[iden.class_name,iden.student_code,iden.name].filter(Boolean).join(' · '),
     };
-    Practice.openStudentReport(item);
+  }
+  function openClassroomStudentReport(q,sub,studentMeta=null){
+    if(typeof Practice==='undefined'||!Practice.openStudentReport){toast('学生版 PDF 报告组件未加载。',true);return;}
+    Practice.openStudentReport(buildStudentReportItem(q,sub,studentMeta));
+  }
+  async function openBatchStudentReports(data){
+    if(typeof Practice==='undefined'||!Practice.openBatchStudentReport){toast('批量学生版 PDF 组件未加载。',true);return;}
+    const pairs=[];
+    for(const s of data.students||[]){
+      if(s.exempt||!s.submission_id)continue;
+      for(const q of s.questions||[]){
+        if(q.score_v2?.suggested_score_cents!=null)pairs.push({s,q});
+      }
+    }
+    if(!pairs.length){toast('当前暂无已生成 AI 建议分的学生答卷。',true);return;}
+    const items=[];
+    for(const {s,q} of pairs){
+      const {q:nq,sub}=await nativeQuestion(s.submission_id,q.question_id);
+      items.push(buildStudentReportItem(nq,sub,{class_name:data.class_name,student_code:s.student_code,name:s.name}));
+    }
+    Practice.openBatchStudentReport(items,`${data.class_name} · ${data.task_name}`);
   }
   function openSubmissionFeedback(sid,qid,info={}){
     let dlg=document.getElementById('classroom-feedback-dialog');
@@ -96,17 +115,45 @@ const Scoring = (() => {
     const p=item.score_v2,r=item.native?.ai_result||{},text=item.native?.transcript??item.native?.student_answer??'';
     return '<details><summary>原答、分项、错误与证据</summary><div class="question-context">'+escapeHTML(text)+'</div><p>'+Object.entries(p?.component_scores_cents||{}).map(([k,v])=>escapeHTML(k)+' '+money(v)).join(' · ')+'</p><p>'+escapeHTML(r.feedback||'')+'</p><ul>'+(r.errors||[]).map(e=>'<li>'+escapeHTML(e.explanation||'')+'<blockquote>'+escapeHTML(e.quote??e.student_segment??'')+'</blockquote><p>'+escapeHTML(e.suggestion??e.suggested_correction??'')+'</p></li>').join('')+'</ul><ul>'+(p?.evidence||[]).map(e=>'<li>'+escapeHTML(e.snapshot_ref)+' ['+e.start+','+e.end+') <q>'+escapeHTML(e.quote)+'</q></li>').join('')+'</ul>'+slotHTML(r)+'<p>教师最终分 '+money(p?.teacher_final_score_cents)+'；AI 建议 '+money(p?.suggested_score_cents)+'</p></details>';
   }
+  function matchesRow(s,q){
+    const query=filters.q.trim().toLowerCase();
+    if(query&&!`${s.student_code||''} ${s.name||''}`.toLowerCase().includes(query))return false;
+    if(filters.question&&String(q.question_id)!==filters.question)return false;
+    if(filters.status==='pending_confirm')return q.score_v2?.suggested_score_cents!=null&&q.state!=='confirmed';
+    if(filters.status==='confirmed')return q.state==='confirmed';
+    if(filters.status==='not_submitted')return !s.submission_id;
+    if(filters.status==='issues')return ['failed','unknown','needs_review','stale'].includes(q.state);
+    return true;
+  }
   function overviewHTML(data){
     const job=data.jobs?.[0],locked=data.assignment.archived;
     const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
     const hasUnboundSummary=unbound.some(q=>q.kind==='summary');
     const quickBindBanner=unbound.length&&!locked?`<div class="notice" style="margin-bottom:10px"><strong>有 ${unbound.length} 道题尚未绑定评分标准</strong>：可直接一键套用新版课堂标准（作文三维定档 / 上海概要 A–F 六档 / 中译英分项）并开始全班批量批改。${hasUnboundSummary?'<label class="inline-check" style="margin-left:8px">概要超词规则 <select id="batch-summary-word-policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''} <button type="button" class="btn small primary" data-score-action="bind-and-batch">一键绑定新版标准并全班批改</button></div>`:'';
-    return '<div class="card-header"><div><h2>英语批量评分与集中复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div>'+button('refresh','刷新')+'</div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k])=>k!=='total').map(([k,v])=>(states[k]||k)+' '+v).join(' · ')+'</p><div class="button-row">'+button('batch','生成缺失建议','',locked)+button('retry-failed','重试已失败项','',locked)+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未派发项',job.id,locked):'')+'</div><p class="notice">处理完成表示清单已遍历；失败、未知和待核查项单独显示。建议分需教师确认；未确认不按零分统计。</p><p role="status" aria-live="polite">'+(job?'已处理 '+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'处理中',done:'本轮处理结束',interrupted:'已中断',failed:'任务失败'})[job.state]||'待核查')+' · '+escapeHTML(job.message):'尚无本轮任务')+'</p><div class="table-wrap"><p class="tiny muted">小屏幕可左右滑动表格，查看评价及教师操作。</p><table><thead><tr><th>学生 / 题目</th><th>状态与分数</th><th>评价</th><th>教师操作</th></tr></thead><tbody>'+data.students.map(s=>s.exempt?'<tr><td>'+escapeHTML(s.name)+'</td><td colspan="3">免交</td></tr>':s.questions.map(q=>'<tr><td>'+escapeHTML(s.student_code)+' '+escapeHTML(s.name)+'<p>第 '+q.number+' 题 · '+labels[q.kind]+'</p></td><td>'+states[q.state]+'<p>AI '+money(q.score_v2?.suggested_score_cents)+' / 最终 '+money(q.score_v2?.teacher_final_score_cents)+'</p>'+escapeHTML(q.disposition||'')+'</td><td>'+evidenceHTML(q)+'</td><td>'+(s.submission_id?(q.kind!=='translation'?'<label class="inline-check"><input type="checkbox" data-confirm-feedback="'+s.submission_id+':'+q.question_id+'">已核对批注，可用于讲评</label>':'')+button('adopt','采纳建议',s.submission_id+':'+q.question_id,locked||q.score_v2?.suggested_score_cents==null||q.state==='confirmed')+button('manual','教师改判',s.submission_id+':'+q.question_id,locked||q.state==='confirmed')+button('grade','重新评分 / 处理异常',s.submission_id+':'+q.question_id,locked||q.state==='confirmed')+(q.score_v2?.suggested_score_cents!=null?button('student-pdf','学生版 PDF',s.submission_id+':'+q.question_id):'')+button('feedback','反馈问题',s.submission_id+':'+q.question_id)+button('defer','暂缓处理',s.submission_id+':'+q.question_id,locked)+button('detail','标记详细批改',s.submission_id+':'+q.question_id,locked)+'<a class="btn small" data-nav href="/submissions/'+s.submission_id+'">打开详细答卷</a>':button('enter-text','录入并核对文字',s.id,locked))+'</td></tr>').join('')).join('')+'</tbody></table></div><details><summary>教师已确认的教学反馈</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
+    const allUnits=[];
+    for(const s of data.students||[]){
+      if(s.exempt)continue;
+      for(const q of s.questions||[])allUnits.push({s,q,key:s.submission_id?`${s.submission_id}:${q.question_id}`:''});
+    }
+    const adoptableKeys=new Set(allUnits.filter(u=>u.key&&u.q.score_v2?.suggested_score_cents!=null&&u.q.state!=='confirmed'&&!locked).map(u=>u.key));
+    for(const k of [...selectedKeys])if(!adoptableKeys.has(k))selectedKeys.delete(k);
+    const scoredCount=allUnits.filter(u=>u.q.score_v2?.suggested_score_cents!=null).length;
+    const visibleRows=allUnits.filter(u=>matchesRow(u.s,u.q));
+    const visibleAdoptable=visibleRows.filter(u=>adoptableKeys.has(u.key));
+    const allChecked=visibleAdoptable.length>0&&visibleAdoptable.every(u=>selectedKeys.has(u.key));
+    const filterBar=`<div class="recognition-toolbar" style="margin:10px 0"><label class="field recognition-search">搜索学生<input type="search" data-score-filter="q" value="${escapeHTML(filters.q)}" placeholder="姓名或学号"></label><label class="field">筛选状态<select data-score-filter="status"><option value="all" ${filters.status==='all'?'selected':''}>全部（${allUnits.length}）</option><option value="pending_confirm" ${filters.status==='pending_confirm'?'selected':''}>待确认 AI 建议（${adoptableKeys.size}）</option><option value="confirmed" ${filters.status==='confirmed'?'selected':''}>教师已确认</option><option value="not_submitted" ${filters.status==='not_submitted'?'selected':''}>尚未录入</option><option value="issues" ${filters.status==='issues'?'selected':''}>失败或待核查</option></select></label>${(data.questions||[]).length>1?`<label class="field">题号<select data-score-filter="question"><option value="">全部题目</option>${data.questions.map(q=>`<option value="${q.question_id}" ${filters.question===String(q.question_id)?'selected':''}>第 ${q.number} 题 · ${escapeHTML(labels[q.kind]||q.kind)}</option>`).join('')}</select></label>`:''}</div>`;
+    const rowsHtml=visibleRows.length?visibleRows.map(({s,q,key:rowKey})=>{
+      const canAdopt=adoptableKeys.has(rowKey),hasScore=q.score_v2?.suggested_score_cents!=null;
+      const moreMenu=s.submission_id?`<details class="action-menu"><summary class="btn small">更多</summary><div class="action-menu-content">${button('manual','教师改判',rowKey,locked||q.state==='confirmed')}${button('grade','重新评分 / 处理异常',rowKey,locked||q.state==='confirmed')}${button('feedback','反馈问题',rowKey)}${button('defer','暂缓处理',rowKey,locked)}${button('detail','标记详细批改',rowKey,locked)}</div></details>`:'';
+      return `<tr><td>${canAdopt?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td><strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong><p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p></td><td>${badge(states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>AI <strong>${money(q.score_v2?.suggested_score_cents)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${escapeHTML(q.disposition)}</span>`:''}</td><td>${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
+    }).join(''):'<tr><td colspan="5" class="muted">没有符合筛选条件的学生记录。</td></tr>';
+    return '<div class="card-header"><div><h2>英语批量评分与集中复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k])=>k!=='total').map(([k,v])=>(states[k]||k)+' '+v).join(' · ')+'</p><div class="button-row">'+button('batch','生成缺失建议','',locked)+button('retry-failed','重试已失败项','',locked)+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选建议（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未派发项',job.id,locked):'')+'</div><p class="notice">处理完成表示清单已遍历；失败、未知和待核查项单独显示。建议分须教师逐项或勾选核对后采纳；未确认不按零分统计。</p><p role="status" aria-live="polite">'+(job?'已处理 '+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'处理中',done:'本轮处理结束',interrupted:'已中断',failed:'任务失败'})[job.state]||'待核查')+' · '+escapeHTML(job.message):'尚无本轮任务')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录；小屏幕可左右滑动表格。</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>评价</th><th>教师操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>教师已确认的教学反馈</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
   }
   async function mountAssignment(data){
     if(!enabled())return;
     const version=state.routeVersion,result=await api('/api/assignments/'+data.id+'/scoring');
     if(version!==state.routeVersion||!result.questions.length)return;
+    if(currentAid!==data.id){currentAid=data.id;selectedKeys.clear();filters={q:'',status:'all',question:''};}
     overview=result;
     let host=document.querySelector('#scoring-overview');
     if(!host){host=document.createElement('section');host.id='scoring-overview';host.className='card';document.querySelector('#assignment-students')?.before(host);}
@@ -274,6 +321,21 @@ const Scoring = (() => {
     }
     const aid=overview.assignment.id;
     if(action==='refresh')return mountAssignment(overview.assignment);
+    if(action==='batch-student-pdf')return openBatchStudentReports(overview);
+    if(action==='batch-adopt'){
+      const keys=[...selectedKeys];
+      if(!keys.length)return;
+      let ok=0,fail=0;
+      for(const k of keys){
+        const [sid,qid]=k.split(':').map(Number);
+        try{await adopt(sid,qid,!!document.querySelector('[data-confirm-feedback="'+k+'"]')?.checked);selectedKeys.delete(k);ok++;}
+        catch{fail++;}
+      }
+      toast(fail?`已采纳 ${ok} 项建议，${fail} 项未成功（请逐项查看）。`:`已采纳 ${ok} 项 AI 建议为教师最终成绩。`,fail>0);
+      await mountAssignment(overview.assignment);
+      if(typeof Workspace!=='undefined'&&Workspace.refresh)await Workspace.refresh(false).catch(()=>{});
+      return;
+    }
     if(action==='bind-and-batch'){
       const policy=document.querySelector('#batch-summary-word-policy')?.value||'standard';
       const unbound=(overview.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
@@ -300,6 +362,34 @@ const Scoring = (() => {
     }
     await mountAssignment(overview.assignment);
   }
+  function rerenderOverview(){
+    const host=document.querySelector('#scoring-overview');
+    if(host&&overview)host.innerHTML=overviewHTML(overview);
+  }
+  document.addEventListener('input',event=>{
+    const el=event.target;
+    if(!el.dataset?.scoreFilter||el.type!=='search'||event.isComposing)return;
+    filters[el.dataset.scoreFilter]=el.value;
+    rerenderOverview();
+    const fresh=document.querySelector(`[data-score-filter="${el.dataset.scoreFilter}"]`);
+    if(fresh){fresh.focus();fresh.setSelectionRange(fresh.value.length,fresh.value.length);}
+  });
+  document.addEventListener('change',event=>{
+    const el=event.target;
+    if(el.dataset?.scoreFilter&&el.type!=='search'){
+      filters[el.dataset.scoreFilter]=el.value;rerenderOverview();return;
+    }
+    if(el.dataset?.scoreSelect){
+      if(el.checked)selectedKeys.add(el.dataset.scoreSelect);else selectedKeys.delete(el.dataset.scoreSelect);
+      rerenderOverview();return;
+    }
+    if(el.hasAttribute('data-score-select-all')){
+      for(const box of document.querySelectorAll('[data-score-select]')){
+        if(el.checked)selectedKeys.add(box.dataset.scoreSelect);else selectedKeys.delete(box.dataset.scoreSelect);
+      }
+      rerenderOverview();
+    }
+  });
   document.addEventListener('click',async event=>{
     const control=event.target.closest('[data-score-action]');
     if(!control||control.closest('[data-score-dialog]')||!enabled())return;
@@ -307,5 +397,5 @@ const Scoring = (() => {
     if(busy.has(token)||control.disabled)return;busy.add(token);control.disabled=true;
     try{await handle(control);}catch(e){toast(e.message,true);}finally{busy.delete(token);if(control.isConnected)control.disabled=false;}
   });
-  return {enabled,questionTools,slotHTML,evidenceHTML,overviewHTML,mountAssignment,mountTask,grade,refreshDetail,adopt,enqueue,money,bindClassroomStandard,openClassroomStudentReport,openSubmissionFeedback};
+  return {enabled,questionTools,slotHTML,evidenceHTML,overviewHTML,mountAssignment,mountTask,grade,refreshDetail,adopt,enqueue,money,bindClassroomStandard,openClassroomStudentReport,openBatchStudentReports,openSubmissionFeedback};
 })();

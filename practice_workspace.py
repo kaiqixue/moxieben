@@ -134,11 +134,29 @@ def register(app,db,row,stamp,uploads,decode_photo):
     @app.get('/api/practice')
     def practice_list():
         with db() as conn:
-            records=[dict(r) for r in conn.execute('''SELECT p.id,p.task_id,p.question_id,p.submission_id,p.created_at,p.revision,p.ocr_state,
+            rows=conn.execute('''SELECT p.id,p.task_id,p.question_id,p.submission_id,p.created_at,p.revision,p.ocr_state,
+                q.points,r.confirmed,r.score_override,
                 CASE WHEN q.scoring_mode='translation' THEN 'translation' ELSE q.kind END AS kind,
-                substr(CASE WHEN q.source_text!='' THEN q.source_text ELSE q.context END,1,80) AS title
+                substr(CASE WHEN q.source_text!='' THEN q.source_text ELSE q.context END,1,80) AS title,
+                (SELECT COALESCE(json_extract(tr.result_json,'$.suggested_score'), json_extract(tr.result_json,'$.total_score')) FROM translation_ai_runs tr
+                  WHERE tr.submission_id=p.submission_id AND tr.question_id=p.question_id AND tr.state='succeeded'
+                  ORDER BY tr.id DESC LIMIT 1) AS trans_score,
+                (SELECT json_extract(ev.snapshot,'$.result.score') FROM review_events ev
+                  WHERE ev.submission_id=p.submission_id AND ev.question_id=p.question_id
+                    AND json_extract(ev.snapshot,'$.action')='writing_ai_result'
+                  ORDER BY ev.id DESC LIMIT 1) AS writing_score
                 FROM practice_sessions p JOIN questions q ON q.id=p.question_id
-                WHERE p.owner_id=? ORDER BY p.id DESC LIMIT 100''',(g.teacher_id,))]
+                LEFT JOIN reviews r ON r.submission_id=p.submission_id AND r.question_id=p.question_id
+                WHERE p.owner_id=? ORDER BY p.id DESC LIMIT 100''',(g.teacher_id,)).fetchall()
+            records=[]
+            for row in rows:
+                d=dict(row)
+                raw_ai=d.pop('trans_score') if d['kind']=='translation' else d.pop('writing_score')
+                d.pop('trans_score',None);d.pop('writing_score',None)
+                confirmed=d.pop('confirmed',0);override=d.pop('score_override',None)
+                d['suggested_score_cents']=round(float(raw_ai)*100) if isinstance(raw_ai,(int,float)) else None
+                d['teacher_final_score_cents']=round(float(override)*100) if confirmed and isinstance(override,(int,float)) else None
+                records.append(d)
         return jsonify(sessions=records)
 
     def import_dto(record):

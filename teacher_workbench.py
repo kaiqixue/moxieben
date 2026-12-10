@@ -231,13 +231,54 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
             totals = {aid: {'submitted': 0, 'completed': 0} for aid in aids}
             for detail in summaries.values():
                 aid = detail['identity']['assignment_id']
-                totals[aid]['submitted'] += bool(detail['pages'])
+                totals[aid]['submitted'] += bool(has_submission_content(detail))
                 totals[aid]['completed'] += has_submission_content(detail) and detail['is_final']
+            task_ids = sorted({a['task_id'] for a in assignments})
+            task_kinds = {tid: [] for tid in task_ids}
+            if task_ids:
+                for qrow in conn.execute(
+                    f"SELECT task_id, kind, scoring_mode FROM questions WHERE task_id IN ({','.join('?' for _ in task_ids)}) ORDER BY number",
+                    task_ids,
+                ):
+                    k = 'translation' if qrow['scoring_mode'] == 'translation' else qrow['kind']
+                    if k not in task_kinds[qrow['task_id']]:
+                        task_kinds[qrow['task_id']].append(k)
+            pending_ai = {aid: 0 for aid in aids}
+            if aids:
+                for prow in conn.execute(
+                    f'''SELECT ast.assignment_id, COUNT(*) AS cnt
+                        FROM reviews r
+                        JOIN submissions s ON s.id=r.submission_id
+                        JOIN assignment_students ast ON ast.id=s.assignment_student_id
+                        JOIN questions q ON q.id=r.question_id
+                        WHERE ast.assignment_id IN ({','.join('?' for _ in aids)})
+                          AND ast.exempt=0
+                          AND r.confirmed=0
+                          AND (
+                            (q.scoring_mode='translation' AND EXISTS(
+                              SELECT 1 FROM translation_ai_runs tr
+                              WHERE tr.submission_id=r.submission_id AND tr.question_id=r.question_id
+                                AND tr.state='succeeded'
+                                AND COALESCE(json_extract(tr.result_json,'$.suggested_score'), json_extract(tr.result_json,'$.total_score')) IS NOT NULL
+                            ))
+                            OR (q.kind IN ('essay','summary','summary_cloze') AND EXISTS(
+                              SELECT 1 FROM review_events ev
+                              WHERE ev.submission_id=r.submission_id AND ev.question_id=r.question_id
+                                AND json_extract(ev.snapshot,'$.action')='writing_ai_result'
+                                AND json_extract(ev.snapshot,'$.result.score') IS NOT NULL
+                            ))
+                          )
+                        GROUP BY ast.assignment_id''',
+                    aids,
+                ):
+                    pending_ai[prow['assignment_id']] = prow['cnt']
             for assignment in assignments:
                 aid = assignment['id']
                 counts = snapshot[aid]
                 assignment['class_archived'] = bool(assignment['class_archived'])
                 assignment['archived'] = bool(assignment['archived'])
+                assignment['task_kinds'] = task_kinds.get(assignment['task_id'], [])
+                assignment['pending_ai_confirmations'] = pending_ai.get(aid, 0)
                 assignment.update(expected=roster_counts.get(aid, 0), **totals[aid],
                     attention_items=counts['attention_count'], attention_submissions=counts['attention_submissions'],
                     pending_identity_photos=counts['identity_photos'],
@@ -246,7 +287,7 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
                     uncertain_questions=counts['uncertain_questions'], first_uncertain=counts['first_uncertain'], status='ok')
                 if aid in unavailable:
                     assignment.update({key: None for key in ('expected', 'submitted', 'completed', 'attention_items',
-                        'attention_submissions', 'pending_identity_photos', 'processing', 'failed', 'ungraded', 'uncertain_questions', 'first_uncertain')})
+                        'attention_submissions', 'pending_identity_photos', 'processing', 'failed', 'ungraded', 'uncertain_questions', 'first_uncertain', 'pending_ai_confirmations')})
                     assignment['status'] = 'unavailable'
             return jsonify(assignments=assignments)
 
