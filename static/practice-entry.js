@@ -130,11 +130,11 @@ const PracticeEntry = (() => {
   }
   async function importFile(file,target='answer') {
     if(!file||importing) return;
-    if(target==='answer'&&['essay','application','translation'].includes(selected)&&['image/png','image/jpeg'].includes(file.type)){
+    if(target==='answer'&&['essay','application','translation','summary'].includes(selected)&&['image/png','image/jpeg'].includes(file.type)){
       if(file.size>10*1024*1024){(q('#practice-message')||q('#practice-quick-status')).textContent='图片超过10MB，请缩小后上传。';return;}
       const fields=q('#practice-text-quick')?.elements;
       capture();
-      await PracticeImage.openUpload(file,imageContext||{kind:selected==='application'?'essay':selected,points:fields?.points.value,reference:fields?.reference.value,requirements:fields?.instructions.value});
+      await PracticeImage.openUpload(file,imageContext||{kind:selected==='application'?'essay':selected,points:fields?.points.value,reference:fields?.reference.value,requirements:fields?.instructions.value,source_passage:fields?.source_passage?.value||'',key_points:fields?.key_points?.value||'',word_policy:fields?.word_policy?.value||'standard'});
       return;
     }
     const batch=target==='batch';

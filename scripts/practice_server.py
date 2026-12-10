@@ -35,6 +35,31 @@ def prompt_mock_open(request,**kwargs):
                     reasons=dict(semantic='合成流程：语义完整。',grammar='合成流程：语法正确。',completeness='合成流程：指定词使用正确。',expression='合成流程：表达自然。'),
                     core_reversal=False,unreadable=False,feedback='合成流程演示，不代表真实评分质量。',priority_action='无需修改。',comments=[])))
         return io.BytesIO(json.dumps(dict(model='synthetic-image-preview',usage=dict(total_tokens=20),choices=[dict(message=dict(content=json.dumps(dict(items=items),ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode())
+    if prompt.startswith('你是上海高中英语教师。逐篇识别图片中的学生手写概要全文'):
+        text='Many people experience post-holiday blues because vacations can be stressful or routine shifts feel hard. Healthy habits, exercise, and lighter tasks help, while sadness lasting over two weeks needs medical care.'
+        grading=dict(
+            status='normal',
+            components=dict(
+                content=dict(band_id='B',score=4.0,reason='合成图片流程：准确概括了假期综合征主旨与大部分要点。'),
+                language=dict(band_id='B',score=4.0,reason='合成图片流程：能用自己的语言较连贯地转述，表达清晰。'),
+            ),
+            coverage=[
+                dict(requirement_id='kp1',requirement='假期后情绪低落现象',verdict='met',evidence='Many people experience post-holiday blues',explanation='合成图片流程：准确涵盖主旨。'),
+                dict(requirement_id='kp2',requirement='成因与缓解建议',verdict='met',evidence='vacations can be stressful or routine shifts feel hard',explanation='合成图片流程：原因与应对措施均有体现。'),
+                dict(requirement_id='kp3',requirement='持续超两周需就医',verdict='met',evidence='sadness lasting over two weeks needs medical care',explanation='合成图片流程：结尾转折完整。'),
+            ],
+            copying_checks=[
+                dict(student_quote='post-holiday blues',source_quote='post-holiday blues',classification='acceptable_term',paraphrase_suggestion='',explanation='核心主题术语，保留不扣分。'),
+            ],
+            faithfulness_issues=[],
+            comments=[],
+            feedback='合成图片演示（上海概要A–F六档）：识别清晰、主旨完整、语言连贯。',
+            priority_action='可将 routine shifts feel hard 改写得更凝练书面。',
+            compression_tip='',
+            sample_summary='Many people feel low after holidays due to stressful breaks or routine shifts. Restoring healthy habits, exercising, and lighter tasks help, while sadness lasting over two weeks needs medical attention.',
+        )
+        item=dict(number='1',kind='summary',source_text='Summarize the main idea and the main point(s) of the passage in no more than 60 words.',student_answer=text,status='readable',grading=grading)
+        return io.BytesIO(json.dumps(dict(model='synthetic-image-preview',usage=dict(total_tokens=20),choices=[dict(message=dict(content=json.dumps(dict(items=[item]),ensure_ascii=False)),finish_reason='stop')]),ensure_ascii=False).encode())
     if prompt.startswith('你是高中英语教师。逐篇识别图片中的作文题目和学生全文'):
         text='Dear Sam, Last Friday our class held a science fair. I built a small wind-powered car with my friends. At first it did not move, so we tested different wheels and helped one another. Finally it crossed the table. I enjoyed the activity because we learned by sharing ideas. It also taught me that teamwork needs patience and listening. Would you like to join our next fair on Thursday? I think you will find the projects interesting. Let me know if you can come. Best, Li Hua.'
         grading=dict(status='normal',components=dict(content=dict(band_id='b1',score=9.5,reason='合成流程：任务信息完整，包含活动、原因和邀请。',issues=[]),language=dict(band_id='b1',score=9,reason='合成流程：表达清楚。',issues=[]),organization=dict(band_id='b1',score=4.5,reason='合成流程：结构连贯。',issues=[])),feedback='合成流程演示，不代表真实评分质量。',priority_action='可补充更具体的活动细节。',comments=[],radar=dict(relevance=90,development=85,vocabulary=80,grammar=90,variety=80,coherence=85,structure=90))

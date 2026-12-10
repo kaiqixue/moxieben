@@ -226,6 +226,66 @@ class SummaryDirectE2ETests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 400)
 
+    def test_summary_image_direct_grading_e2e_and_passage_validation(self):
+        import io
+        from PIL import Image
+        self.app.config['PRACTICE_DIRECT_ENABLED'] = True
+        buf = io.BytesIO()
+        Image.new('RGB', (40, 40), 'white').save(buf, format='PNG')
+        png_bytes = buf.getvalue()
+
+        with self.a.session_transaction() as sess:
+            csrf = sess.get('csrf_token')
+        if not csrf:
+            self.a.get('/')
+            with self.a.session_transaction() as sess:
+                csrf = sess['csrf_token']
+
+        # Missing source_passage -> 400
+        bad = self.a.post(
+            '/api/practice/translation-image',
+            data=dict(
+                request_key='sum-img-bad',
+                kind='summary',
+                points='10',
+                source_passage='',
+                image=(io.BytesIO(png_bytes), 'sum.png'),
+            ),
+            headers={'X-CSRF-Token': csrf},
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        # Valid summary image direct grading (zero manual key_points!)
+        with self._mock_ai(), patch('settings._open', side_effect=prompt_mock_open) as provider:
+            sub = self.a.post(
+                '/api/practice/translation-image',
+                data=dict(
+                    request_key='sum-img-ok-1',
+                    kind='summary',
+                    points='10',
+                    source_passage=PASSAGE,
+                    word_policy='standard',
+                    image=(io.BytesIO(png_bytes), 'sum.png'),
+                ),
+                headers={'X-CSRF-Token': csrf},
+                content_type='multipart/form-data',
+            )
+            self.assertEqual(sub.status_code, 202, sub.json)
+            iid = sub.json['id']
+            self.app.extensions['grading_jobs'].drain()
+            self.assertEqual(provider.call_count, 1)
+            done = self.a.get(f'/api/practice/translation-image/{iid}').json
+        self.assertEqual(done['state'], 'succeeded', done)
+        self.assertEqual(done['kind'], 'summary')
+        self.assertEqual(done['source_passage'], PASSAGE)
+        self.assertEqual(len(done['items']), 1)
+        item = done['items'][0]
+        self.assertEqual(item['suggested_score_cents'], 800)
+        self.assertIsNone(item['projection']['teacher_final_score_cents'])
+        self.assertEqual(item['native']['ai_result']['prompt_version'], summary_bands.VERSION)
+        self.assertEqual(len(item['native']['ai_result']['coverage']), 3)
+
 
 if __name__ == '__main__':
     unittest.main()
