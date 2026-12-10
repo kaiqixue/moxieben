@@ -15,6 +15,7 @@ const PracticeEntry = (() => {
   let lastResult = '';
   let pendingMixed=null;
   let sliderPosition=null;
+  let imageContext=null;
   const q = selector => document.querySelector(selector);
 
   function tabMarkup(active) {
@@ -40,6 +41,7 @@ const PracticeEntry = (() => {
     requestAnimationFrame(()=>{slider();if(pill)sliderPosition={width:pill.style.width,transform:pill.style.transform};});
   }
   function prepare(params) {
+    imageContext=null;
     selected=params.get('kind')||'essay';
     if(!modes[selected]) selected='essay';
     chrome(selected);
@@ -117,6 +119,13 @@ const PracticeEntry = (() => {
   }
   async function importFile(file,target='answer') {
     if(!file||importing) return;
+    if(target==='answer'&&['essay','application','translation'].includes(selected)&&['image/png','image/jpeg'].includes(file.type)){
+      if(file.size>10*1024*1024){(q('#practice-message')||q('#practice-quick-status')).textContent='图片超过10MB，请缩小后上传。';return;}
+      const fields=q('#practice-text-quick')?.elements;
+      capture();
+      await PracticeImage.openUpload(file,imageContext||{kind:selected==='application'?'essay':selected,points:fields?.points.value,reference:fields?.reference.value,requirements:fields?.instructions.value});
+      return;
+    }
     const batch=target==='batch';
     const form=q('#practice-text-quick'), field=batch?q('#batch-material'):q('#practice-answer')&&target==='answer'?q('#practice-answer'):form?.elements[target];
     if(!field) return;
@@ -170,6 +179,7 @@ const PracticeEntry = (() => {
   }
   function loaded(current) {
     const kind=current.question.scoring_mode==='translation'?'translation':current.question.kind==='essay'&&new URLSearchParams(location.search).get('kind')==='application'?'application':current.question.kind;
+    selected=kind;imageContext={kind:kind==='application'?'essay':kind,points:current.question.points,reference:current.question.answer||'',requirements:current.prompt_settings?.teacher_prompt||''};
     chrome(kind);
     const input=q('#practice-input'),content=input?.querySelector('.card-content');
     if(!content||content.dataset.organized) return;

@@ -24,10 +24,10 @@
   <script src="{{ url_for('static', filename='analysis.js') }}" defer></script>
   <script src="{{ url_for('static', filename='classes.js') }}" defer></script>
   <script src="{{ url_for('static', filename='task-create.js') }}" defer></script>
-  <script src="{{ url_for('static', filename='practice-entry.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='practice-entry.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
   <script src="{{ url_for('static', filename='practice-batch.js') }}" defer></script>
   <script src="{{ url_for('static', filename='practice.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
-  <script src="{{ url_for('static', filename='practice-image.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='practice-image.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>

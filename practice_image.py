@@ -86,6 +86,12 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
         return jsonify(images=[view(i) for i in ids])
     @app.get('/api/practice/translation-image/<int:iid>')
     def image_result(iid):return jsonify(view(iid))
+    @app.get('/api/practice/image-source/<int:iid>')
+    def image_source(iid):
+        with db() as conn:
+            record=conn.execute('SELECT id FROM practice_question_imports WHERE id=? AND owner_id=?',(iid,g.teacher_id)).fetchone()
+        if record is None:abort(404)
+        return jsonify(image_id=iid,image_url='/api/practice/import-images/'+str(iid))
     @app.get('/api/practice/translation-image/<int:iid>/reference')
     def image_reference(iid):
         with db() as conn:
@@ -106,8 +112,8 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
         if reference_answers and answer_raw:abort(400,description='教师答案请选文字或图片其中一种，避免两份答案互相冲突')
         if kind=='translation' and not reference_answers and not answer_raw:abort(400,description='中译英批改需要教师参考答案；请粘贴文字或上传答案图片')
         if len(reference_answers)>20000:abort(400,description='教师参考答案过长，请按题号整理后重试')
-        incoming=request.files.get('image');source_id=request.form.get('source_practice_id','').strip()
-        if incoming and incoming.filename and source_id:abort(400,description='请只使用已保存原图或重新上传图片其中一种')
+        incoming=request.files.get('image');source_id=request.form.get('source_practice_id','').strip();import_id=request.form.get('source_import_id','').strip()
+        if sum((bool(incoming and incoming.filename),bool(source_id),bool(import_id)))>1:abort(400,description='请只使用已保存原图或重新上传图片其中一种')
         if incoming and incoming.filename:
             raw=incoming.read(10*1024*1024+1);image,_=decode_photo(raw,incoming.filename)
         elif source_id:
@@ -116,9 +122,14 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             if not source.get('image_id'):abort(409,description='这道试批没有已保存图片，请重新上传')
             with db() as conn:page=dict(row(conn,'pages',source['image_id']))
             raw=(uploads/page['image']).read_bytes();image,_=decode_photo(raw,'saved-source.png')
+        elif import_id:
+            if not import_id.isdecimal():abort(400,description='原图记录无效')
+            with db() as conn:record=conn.execute('SELECT image FROM practice_question_imports WHERE id=? AND owner_id=?',(int(import_id),g.teacher_id)).fetchone()
+            if record is None:abort(404)
+            raw=(uploads/record['image']).read_bytes();image,_=decode_photo(raw,'saved-import.png')
         else:abort(400,description='请上传学生作业图片')
         if len(raw)+len(answer_raw)>20*1024*1024:abort(413,description='学生作业图与教师答案图合计不能超过20MB')
-        signature=sha256(raw+answer_raw+canonical(dict(kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_practice_id=source_id)).encode()).hexdigest()
+        signature=sha256(raw+answer_raw+canonical(dict(kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_practice_id=source_id,source_import_id=import_id)).encode()).hexdigest()
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             existing=conn.execute('SELECT * FROM practice_question_imports WHERE owner_id=? AND request_key=?',(g.teacher_id,key)).fetchone()
