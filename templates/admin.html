@@ -21,6 +21,7 @@
     </div>
     <div class="admin-user-bar">
       <span class="admin-badge">{{ admin_name }} · 平台管理员</span>
+      <button type="button" class="adm-btn" id="admin-change-pwd-btn">修改密码</button>
       <form method="post" action="{{ url_for('teacher_logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="adm-btn">退出登录</button>
@@ -190,6 +191,22 @@
       <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
     </div>
     <div id="admin-session-detail-body" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="admin-change-pwd-dialog" class="admin-dialog">
+    <div class="dialog-head">
+      <strong>修改管理员密码</strong>
+      <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+    </div>
+    <form id="admin-change-pwd-form" class="dialog-body form-stack">
+      <label class="field">当前密码<input name="current_password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      <label class="field">新密码（管理员须 12–128 位）<input name="new_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <label class="field">确认新密码<input name="confirm_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <div class="dialog-actions">
+        <button type="submit" class="adm-btn primary">保存新密码</button>
+        <span id="admin-change-pwd-status" class="muted small-text"></span>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

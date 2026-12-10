@@ -302,6 +302,44 @@ class PlatformAdminTests(unittest.TestCase):
         self.assertEqual(other['cost_rmb'], 0.0)
         self.assertEqual(other['total'], 600)
 
+    def test_self_service_password_change_and_favicon(self):
+        # Favicon accessible without auth (zero 403 in browser logs)
+        anon = self.app.test_client()
+        fav = anon.get('/favicon.ico')
+        self.assertEqual(fav.status_code, 200)
+        self.assertIn('image/svg+xml', fav.mimetype)
+
+        # Teacher second device session before password change
+        dev2 = self._login('zhang@school.test', 'TeacherPass123')
+        self.assertEqual(dev2.get('/api/practice').status_code, 200)
+
+        # Wrong current password -> 400
+        bad = self._post(self.teacher_a, '/api/account/password', dict(
+            current_password='WrongPassword', new_password='NewTeacherPass99', confirm_password='NewTeacherPass99',
+        ))
+        self.assertEqual(bad.status_code, 400)
+
+        # Valid change -> current session stays logged in, dev2 session revoked, new password logs in
+        ok = self._post(self.teacher_a, '/api/account/password', dict(
+            current_password='TeacherPass123', new_password='NewTeacherPass99', confirm_password='NewTeacherPass99',
+        ))
+        self.assertEqual(ok.status_code, 200, ok.json)
+        self.assertEqual(self.teacher_a.get('/api/practice').status_code, 200)
+        self.assertEqual(dev2.get('/api/practice').status_code, 401)
+        relogin = self._login('zhang@school.test', 'NewTeacherPass99')
+        self.assertEqual(relogin.get('/api/practice').status_code, 200)
+
+        # Admin password policy enforces >=12 chars
+        short_adm = self._post(self.admin, '/api/account/password', dict(
+            current_password='AdminSecret1234', new_password='Short10chr', confirm_password='Short10chr',
+        ))
+        self.assertEqual(short_adm.status_code, 400)
+        ok_adm = self._post(self.admin, '/api/account/password', dict(
+            current_password='AdminSecret1234', new_password='AdminNewStrong2026!', confirm_password='AdminNewStrong2026!',
+        ))
+        self.assertEqual(ok_adm.status_code, 200, ok_adm.json)
+        self.assertEqual(self.admin.get('/api/admin/overview').status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

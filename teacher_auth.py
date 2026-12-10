@@ -8,7 +8,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 import click
-from flask import abort, g, redirect, render_template, request, session, url_for
+from flask import abort, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -144,7 +144,7 @@ def register(app, db):
 
     @app.before_request
     def teacher_gate():
-        if not auth_required(app) or request.endpoint in ('static', 'teacher_login', 'teacher_register', 'healthz'):
+        if not auth_required(app) or request.endpoint in ('static', 'favicon', 'teacher_login', 'teacher_register', 'healthz'):
             return
         if request.environ.get('moxieben.internal_request') is _INTERNAL_REQUEST and not preview:
             if accounts:
@@ -299,6 +299,38 @@ def register(app, db):
             conn.execute(query, (session_hash(),))
         session.clear()
         return redirect(url_for('teacher_login'), code=303)
+
+    if accounts and not preview:
+        @app.post('/api/account/password')
+        def change_my_password():
+            uid = getattr(g, 'teacher_id', None) or getattr(g, 'admin_id', None)
+            role = getattr(g, 'user_role', '')
+            if not uid or role not in ('teacher', 'platform_admin'):
+                abort(401, description='请先登录账号。')
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or set(data) - {'current_password', 'new_password', 'confirm_password'}:
+                abort(400, description='请求字段无效。')
+            cur_pwd = str(data.get('current_password') or '')
+            new_pwd = str(data.get('new_password') or '')
+            cfm_pwd = str(data.get('confirm_password') or '')
+            if not allow_preview_attempt('change_password', 10, str(uid)):
+                abort(429, description='修改密码尝试过于频繁，请稍后再试。')
+            min_len = 12 if role == 'platform_admin' else 8
+            if not min_len <= len(new_pwd) <= 128:
+                abort(400, description=f'新密码长度须为 {min_len}–128 个字符。')
+            if new_pwd != cfm_pwd:
+                abort(400, description='两次输入的新密码不一致。')
+            if new_pwd == cur_pwd:
+                abort(400, description='新密码不能与当前密码相同。')
+            current_digest = session_hash()
+            with db() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                user = conn.execute('SELECT id,password_hash,disabled_at FROM users WHERE id=?', (uid,)).fetchone()
+                if user is None or user['disabled_at'] is not None or not check_password_hash(user['password_hash'], cur_pwd):
+                    abort(400, description='当前密码不正确。')
+                conn.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(new_pwd), uid))
+                conn.execute('DELETE FROM user_sessions WHERE user_id=? AND digest!=?', (uid, current_digest))
+            return jsonify(ok=True, message='密码已修改，其他设备会话已退出。')
 
     if preview:
         @app.get('/')

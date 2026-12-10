@@ -1341,6 +1341,24 @@ document.addEventListener('pointercancel', () => { drag = null; $('#draw-box')?.
 $('#guide-button').addEventListener('click', () => $('#guide-dialog').showModal());
 $('#close-guide').addEventListener('click', () => $('#guide-dialog').close());
 $('#guide-dialog').addEventListener('click', event => { if (event.target === $('#guide-dialog')) { const r = event.target.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) event.target.close(); } });
+if ($('#change-password-button') && $('#change-password-dialog')) {
+  const pwdDlg = $('#change-password-dialog'), pwdForm = $('#change-password-form'), pwdStatus = $('#change-password-status');
+  $('#change-password-button').addEventListener('click', () => { pwdForm.reset(); pwdStatus.textContent = ''; pwdDlg.showModal(); });
+  $('#close-change-password').addEventListener('click', () => pwdDlg.close());
+  pwdDlg.addEventListener('click', event => { if (event.target === pwdDlg) { const r = event.target.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) pwdDlg.close(); } });
+  pwdForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const btn = pwdForm.querySelector('[type=submit]');
+    btn.disabled = true; pwdStatus.textContent = '保存中…';
+    try {
+      const res = await api('/api/account/password', { method: 'POST', body: { current_password: pwdForm.elements.current_password.value, new_password: pwdForm.elements.new_password.value, confirm_password: pwdForm.elements.confirm_password.value } });
+      pwdStatus.textContent = res.message || '密码已修改。';
+      toast(res.message || '密码已修改。');
+      setTimeout(() => pwdDlg.close(), 500);
+    } catch (err) { pwdStatus.textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
+}
 Nav.init();route().then(()=>Nav.restore(Nav.current.view));
 
 

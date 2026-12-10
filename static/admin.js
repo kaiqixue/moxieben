@@ -416,6 +416,34 @@
     }
   });
 
+  // Admin self-service password change
+  $('#admin-change-pwd-btn')?.addEventListener('click', () => {
+    $('#admin-change-pwd-form').reset();
+    $('#admin-change-pwd-status').textContent = '';
+    $('#admin-change-pwd-dialog').showModal();
+  });
+  $('#admin-change-pwd-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, st = $('#admin-change-pwd-status'), btn = f.querySelector('[type=submit]');
+    btn.disabled = true; st.textContent = '保存中…';
+    try {
+      const res = await api('/api/account/password', {
+        method: 'POST',
+        body: {
+          current_password: f.elements.current_password.value,
+          new_password: f.elements.new_password.value,
+          confirm_password: f.elements.confirm_password.value,
+        },
+      });
+      $('#admin-change-pwd-dialog').close();
+      toast(res.message || '管理员密码已修改。');
+    } catch (err) {
+      st.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // Reset password modal
   $('#admin-reset-password-form')?.addEventListener('submit', async e => {
     e.preventDefault();

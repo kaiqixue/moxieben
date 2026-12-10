@@ -365,7 +365,11 @@ def create_app(config=None):
 
         @app.before_request
         def tenant_route_guard():
-            if request.endpoint in ('static', 'teacher_login', 'teacher_register', 'teacher_logout', 'healthz'):
+            if request.endpoint in ('static', 'favicon', 'teacher_login', 'teacher_register', 'teacher_logout', 'healthz'):
+                return
+            if request.endpoint == 'change_my_password':
+                if not (getattr(g, 'teacher_id', None) or getattr(g, 'admin_id', None)):
+                    fail('请先登录账号。', 401)
                 return
             admin_endpoints = app.extensions.get('admin_endpoints', set())
             if request.endpoint in admin_endpoints:
@@ -1846,6 +1850,18 @@ def create_app(config=None):
         if not app.config.get('SCORE_V2_ENABLED'):raise ValueError('试批需要在隔离库显式启用 V2 评分')
         import practice_workspace
         practice_workspace.register(app,db,row,now,uploads,decode_photo)
+    @app.get('/favicon.ico')
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            '<rect width="64" height="64" rx="14" fill="#5643CC"/>'
+            '<text x="32" y="42" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#FFFFFF">M✓</text>'
+            '</svg>'
+        )
+        resp = Response(svg, mimetype='image/svg+xml')
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return resp
+
     if tenant_mode:
         import platform_admin
         platform_admin.register(app, db, now)
