@@ -15,7 +15,8 @@ assert.equal(sandbox.adapter.validate(form('translation','He reads.','他读书�
 assert.throws(()=>sandbox.adapter.validate(form('translation','He reads.','')),/中文原题/);
 assert.equal(nodes.get('#entry-topic').open,true);
 assert.throws(()=>sandbox.adapter.validate(form('summary')),/阅读原文/);
-let f=form('summary');f.elements.source_passage.value='A reading passage.';f.elements.key_points.value='A core point.';assert.equal(sandbox.adapter.validate(f),false);
+let f=form('summary');f.elements.source_passage.value='A reading passage.';assert.equal(sandbox.adapter.validate(f),false);
+f.elements.key_points.value='A core point.';assert.equal(sandbox.adapter.validate(f),false);
 assert.throws(()=>sandbox.adapter.validate(form('summary_cloze')),/概要填空模板/);
 f=form('summary_cloze','s1: worked');f.elements.template.value='They {{s1}} together.';assert.equal(sandbox.adapter.validate(f),false);
 nodes.get('#entry-ocr-confirm').hidden=false;

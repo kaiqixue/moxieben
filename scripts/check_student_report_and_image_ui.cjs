@@ -74,6 +74,40 @@ const compactHtml=Practice.buildStudentReportHtml(sampleItem,{includeRadar:false
 assert.doesNotMatch(compactHtml,/作文三维评分雷达图/);
 assert.doesNotMatch(compactHtml,/in charge of watering the plants/);
 
+// Shanghai summary student report: A-F bands, copying checks, faithfulness, compression tip, optional sample_summary.
+const summaryItem={
+  owner_id:1,
+  question:{kind:'summary',scoring_mode:'strict',points:10,context:'Summarize in no more than 60 words.',writing_config:JSON.stringify({requirements:'Summarize in no more than 60 words.',source_passage:'Passage.'})},
+  transcript:'Many people feel sad after holidays.',
+  projection:{applicability:'valid',suggested_score_cents:750,max_points_cents:1000,component_scores_cents:{content:400,language:350},scoring_dimensions:{content:500,language:500}},
+  binding:{standard:{definition:{source_metadata:{source_version:'practice-summary-shanghai-v1'}}}},
+  native:{ai_result:{
+    prompt_version:'practice-summary-shanghai-v1',
+    word_count:63,word_max:60,word_range:[null,60],
+    feedback:'主旨清晰，略超字数。',
+    next_steps:['压缩次要细节并改写照搬短语。'],
+    compression_tip:'删去冗余定语即可控制在60词以内。',
+    sample_summary:'SAMPLE_REFERENCE_SUMMARY_TEXT',
+    component_reviews:{
+      content:{band_id:'B',score_cents:400,reason:'覆盖主要要点。'},
+      language:{band_id:'B',score_cents:350,reason:'表述连贯。'},
+    },
+    coverage:[{requirement:'主旨概括',verdict:'met',evidence:'Many people feel sad'}],
+    copying_checks:[{student_quote:'post-holiday blues',classification:'acceptable_term',explanation:'核心术语合理保留。'}],
+    faithfulness_issues:[{kind:'extraneous_info',quote:'I think so.',explanation:'原文未提及个人观点。'}],
+  }},
+};
+const sumDefault=Practice.buildStudentReportHtml(summaryItem,{});
+assert.match(sumDefault,/英语概要写作批改反馈（学生版）/);
+assert.match(sumDefault,/内容（B档）/);
+assert.match(sumDefault,/照抄与改写建议/);
+assert.match(sumDefault,/专名\/术语保留（不扣分）/);
+assert.match(sumDefault,/忠实度与去冗余提示/);
+assert.match(sumDefault,/超词精简建议/);
+assert.doesNotMatch(sumDefault,/SAMPLE_REFERENCE_SUMMARY_TEXT/);
+const sumWithSample=Practice.buildStudentReportHtml(summaryItem,{includeSample:true});
+assert.match(sumWithSample,/SAMPLE_REFERENCE_SUMMARY_TEXT/);
+
 // Ensure PracticeImage uses unified Practice helpers and print button.
 assert.match(imageSrc,/Practice\.scoreBars/);
 assert.match(imageSrc,/Practice\.scoreRadar/);
@@ -81,4 +115,4 @@ assert.match(imageSrc,/Practice\.openStudentReport/);
 assert.match(imageSrc,/data-img-print/);
 assert.match(imageSrc,/PracticeEntry\.chrome/);
 
-console.log('12 student report & unified image UI checks passed');
+console.log('20 student report & unified image UI checks passed');

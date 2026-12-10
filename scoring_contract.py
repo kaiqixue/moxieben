@@ -213,9 +213,12 @@ def _score(value, maximum, reasons):
 def _total_adjustment(result,kind,reasons):
     if 'total_adjustment_cents' not in result:return 0
     value=result['total_adjustment_cents'];entries=result.get('total_adjustments')
-    valid=(kind=='essay' and result.get('prompt_version')=='practice-essay-bands-v2'
+    essay_ok=kind=='essay' and result.get('prompt_version')=='practice-essay-bands-v2'
+    summary_ok=kind=='summary' and result.get('prompt_version')=='practice-summary-shanghai-v1'
+    allowed_rules=('word_count','special_cap') if essay_ok else ('summary_word_limit','summary_word_limit_notice')
+    valid=((essay_ok or summary_ok)
         and type(value) is int and value<=0 and isinstance(entries,list) and len(entries)<=2
-        and all(isinstance(e,dict) and e.get('rule') in ('word_count','special_cap')
+        and all(isinstance(e,dict) and e.get('rule') in allowed_rules
             and type(e.get('delta_cents')) is int and e['delta_cents']<=0 and isinstance(e.get('reason'),str) for e in entries))
     if not valid or len({e['rule'] for e in entries})!=len(entries) or sum(e['delta_cents'] for e in entries)!=value:
         _add(reasons,'component_total_mismatch');return 0
@@ -343,7 +346,12 @@ def _evidence(projected, result, snapshots, kind):
             if not isinstance(item, dict):
                 _add(projected['reason_codes'], 'evidence_span_invalid')
                 continue
-            if item.get('evidence') or item.get('verdict') in ('met', 'partial'):
+            if result.get('prompt_version') == 'practice-summary-shanghai-v1':
+                if item.get('start') is not None and item.get('end') is not None and item.get('evidence'):
+                    _emit(projected, snapshots, f'coverage:{index}', 'student_answer', 'student_answer',
+                          item.get('evidence'), item.get('start'), item.get('end'),
+                          requirement_id=item.get('requirement_id'), reason=item.get('requirement'))
+            elif item.get('evidence') or item.get('verdict') in ('met', 'partial'):
                 _emit(projected, snapshots, f'coverage:{index}', 'student_answer', 'student_answer',
                       item.get('evidence'), item.get('start'), item.get('end'),
                       requirement_id=item.get('requirement_id'), reason=item.get('requirement'))
@@ -603,7 +611,7 @@ def _project(engine, question, review, *, run=None, event=None, request_event=No
             projected['applicability'] = 'valid'
             projected['suggested_score_cents'] = score
             projected['component_scores_cents'] = components
-            if result.get('prompt_version')=='practice-essay-bands-v2':projected['total_adjustment_cents']=_total_adjustment(result,kind,reasons)
+            if result.get('prompt_version') in ('practice-essay-bands-v2','practice-summary-shanghai-v1'):projected['total_adjustment_cents']=_total_adjustment(result,kind,reasons)
     _teacher(projected, review, confirmation, kind, question.get('points'))
     _validate_shape(projected)
     return projected
