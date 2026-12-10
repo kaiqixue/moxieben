@@ -1,12 +1,12 @@
 .workbench-page {
   --sidebar-width: 168px;
-  --entry-primary: #5643cc;
-  --entry-muted: #64748b;
-  background: #f6f5f2;
-  color: #1e293b;
+  --entry-primary: var(--accent-primary, #6E529B);
+  --entry-muted: var(--content-muted, #706C77);
+  background: var(--surface-page, #FAF9F7);
+  color: var(--content-primary, #34343A);
   font-family: Inter, 'PingFang SC', 'Noto Sans SC', -apple-system, sans-serif;
 }
-.workbench-page .topbar { height: 54px; padding: 0 24px; background: #f6f5f2; }
+.workbench-page .topbar { height: 54px; padding: 0 24px; background: var(--surface-page, #FAF9F7); }
 .workbench-page #main { padding: 12px 24px 24px; }
 .workbench-page .page-footer { display: none; }
 .workbench-page .sidebar { padding: 24px 12px; background: #fcfbf9; }
@@ -19,11 +19,11 @@
   border: 0;
   border-radius: 20px;
   background: #fff;
-  box-shadow: 0 4px 20px -2px #0f172a0a, 0 1px 3px #0f172a05;
+  box-shadow: 0 4px 20px -2px #3326480A, 0 1px 3px #33264805;
 }
 .workbench-page .practice-shell .card-content { padding: 18px; }
 .workbench-page .practice-shell .btn.primary { background: var(--entry-primary); border-color: var(--entry-primary); border-radius: 12px; }
-.workbench-page .practice-shell .btn.primary:hover { background: #4936b7; }
+.workbench-page .practice-shell .btn.primary:hover { background: var(--accent-hover, #5A4183); border-color: var(--accent-hover, #5A4183); }
 .entry-tabs {
   position: relative;
   isolation: isolate;

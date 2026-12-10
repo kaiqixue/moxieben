@@ -47,7 +47,7 @@
         <button class="nav-item" id="guide-button" aria-label="操作指南" title="操作指南"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0"/></svg><span class="nav-label">操作指南</span></button>
       </div></details>
     </nav>
-    <div class="sidebar-note"><span class="privacy-dot"></span> {{ '个人工作空间' if tenant_mode else '本地工作空间' }}<p>{{ ('班级和成绩仅当前账号可见；云端识别使用你配置的服务。' if settings_available else '班级和成绩仅当前账号可见；云端识别会发送照片到平台配置的服务。') if tenant_mode else '记录保存在本机；云端模式会发送照片到配置服务。' }}<br>自动出成绩，老师可核对改判。</p></div>
+    <div class="sidebar-note"><span class="privacy-dot"></span><strong>{{ '个人空间 · 数据隔离' if tenant_mode else '本地工作空间' }}</strong><p>AI 建议须教师确认后入成绩</p></div>
     <div class="sidebar-footer">让批改更轻松，让反馈更清晰。</div>
   </aside>
   <div class="app-shell">

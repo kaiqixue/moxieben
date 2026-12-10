@@ -1,17 +1,17 @@
 :root{
   --adm-bg:#FAF9F7;
   --adm-card:#FFFFFF;
-  --adm-border:#E6E2DC;
-  --adm-text:#1E293B;
-  --adm-muted:#64748B;
-  --adm-accent:#5643CC;
-  --adm-accent-soft:#F5F2FF;
-  --adm-ok-bg:#EDF7F1;
-  --adm-ok-fg:#1F6A43;
-  --adm-warn-bg:#FFFBEB;
-  --adm-warn-fg:#B45309;
-  --adm-err-bg:#FFF1F2;
-  --adm-err-fg:#BE123C;
+  --adm-border:#E8E5E9;
+  --adm-text:#34343A;
+  --adm-muted:#706C77;
+  --adm-accent:#6E529B;
+  --adm-accent-soft:#F3EFF8;
+  --adm-ok-bg:#E2F0E8;
+  --adm-ok-fg:#285A43;
+  --adm-warn-bg:#F5EDCF;
+  --adm-warn-fg:#6B531B;
+  --adm-err-bg:#FBE9EC;
+  --adm-err-fg:#942E49;
 }
 *{box-sizing:border-box}
 body.admin-body{
