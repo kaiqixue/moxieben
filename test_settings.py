@@ -46,6 +46,22 @@ class SettingsTests(TestCase):
                 self.assertEqual(settings.visual_error_code(ValueError(message)),expected)
                 self.assertNotIn('private-key',settings.visual_error_message(expected))
 
+    def test_text_only_chat_errors_do_not_mention_photos_or_ocr(self):
+        import settings
+        cfg = dict(base_url='https://example.test/v1', model='text-model', api_key='sk-secret')
+        for payload in (
+            {'choices': [{'message': {'content': 'partial'}, 'finish_reason': 'length'}]},
+            {'choices': [{'message': {'content': ''}, 'finish_reason': 'stop'}]},
+        ):
+            response = __import__('unittest').mock.MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(payload).encode()
+            with patch('settings._open', return_value=response):
+                with self.assertRaises(settings.ModelResponseError) as ctx:
+                    settings._chat(cfg, None, 'grade', 2048, scoring=True)
+                self.assertNotIn('照片', str(ctx.exception))
+                self.assertNotIn('识别文字', str(ctx.exception))
+
     def setUp(self):
         import tempfile
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)

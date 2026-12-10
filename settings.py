@@ -181,26 +181,26 @@ def _chat(config, raw, prompt, max_tokens=4000, *, timeout=90, response_metadata
         with _open(req, timeout=timeout) as response:
             raw_response = response.read(2 * 1024 * 1024 + 1)
         if len(raw_response) > 2 * 1024 * 1024:
-            raise ModelResponseError('接口响应过大，请减少单张照片内容。')
+            raise ModelResponseError('接口响应过大，请减少单张照片内容。' if images else '模型返回内容过大，请稍后重试。')
         data = json.loads(raw_response)
         if response_metadata is not None and isinstance(data, dict):
             response_metadata.update(model=data.get('model', config['model']),
                                      usage=data.get('usage') or 'unavailable')
         choice = data['choices'][0]
         if choice.get('finish_reason') == 'length':
-            raise ModelResponseError('识别内容被接口截断，请拆分照片后重试。')
+            raise ModelResponseError('识别内容被接口截断，请拆分照片后重试。' if images else '模型回复被长度限制截断，未生成有效结果；系统不会自动重发。')
         content = choice['message']['content']
         if isinstance(content, list):
             content = ''.join(p.get('text', '') for p in content if isinstance(p, dict))
         if not isinstance(content, str) or not content.strip():
-            raise ModelResponseError('接口没有返回识别文字，请确认模型支持图片。')
+            raise ModelResponseError('接口没有返回识别文字，请确认模型支持图片。' if images else '模型没有返回有效内容，请确认服务配置和模型状态。')
         return content.strip()
     except urllib.error.HTTPError as exc:
         hints = {401: 'API Key 无效或已过期', 403: '接口拒绝访问，请检查权限',
                  404: '请检查 API 地址和模型名', 429: '请求过于频繁或额度不足'}
         raise ModelResponseError(f"接口返回 HTTP {exc.code}：{hints.get(exc.code, '请检查服务状态和模型配置')}。") from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise ValueError('无法连接识别服务或等待超时，请检查 API 地址、网络后重试。') from None
+        raise ValueError('无法连接识别服务或等待超时，请检查 API 地址、网络后重试。' if images else '无法连接 AI 服务或等待超时，请检查 API 地址和网络；系统不会自动重发。') from None
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
         raise ModelResponseError('接口响应不符合 Chat Completions 格式，请核对服务兼容性。') from None
 
