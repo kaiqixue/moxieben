@@ -46,6 +46,32 @@ def prompt_mock_open(request,**kwargs):
             coverage=[dict(requirement_id=p['requirement_id'],verdict='met',evidence=text) for p in data['key_points']],
             feedback='合成课堂档位流程控制。',priority_action='保留活动细节并核对交际目的。',comments=[],review_reason='')
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
+    if prompt.startswith('你是上海高中英语教师，按以下上海高三一模概要写作课堂试行细则'):
+        data=json.loads(prompt.split('数据：',1)[1]);text=data['student_answer'];points=data.get('key_points') or []
+        coverage=[dict(requirement_id=p['requirement_id'],requirement=p['text'],verdict='met',evidence=text[:60],explanation='合成流程：已涵盖该要点。') for p in points] or [
+            dict(requirement_id='kp1',requirement='主旨与核心问题概括',verdict='met',evidence=text[:60],explanation='合成流程：准确概括了文章主旨。'),
+            dict(requirement_id='kp2',requirement='原因或影响分析',verdict='partial',evidence=text[:60],explanation='合成流程：提及部分原因，可更精炼。'),
+            dict(requirement_id='kp3',requirement='建议或结论',verdict='met',evidence=text[-50:],explanation='合成流程：结尾建议已体现。'),
+        ]
+        value=dict(
+            status='normal',
+            components=dict(
+                content=dict(band_id='B',score=4.0,reason='合成流程：能准确概括文章主旨大意，涵盖大部分主要信息，仅略缺个别次要要点。'),
+                language=dict(band_id='B',score=4.0,reason='合成流程：能用自己的语言较连贯地转述，表达清晰，有个别局部照搬原文短语可优化。'),
+            ),
+            coverage=coverage,
+            copying_checks=[
+                dict(student_quote='post-holiday blues',source_quote='post-holiday blues',classification='acceptable_term',paraphrase_suggestion='',explanation='文章核心主题词，保留属于合理术语，不扣分。'),
+                dict(student_quote=text[:30],source_quote=data.get('reading_material','')[:30],classification='partial_lifting',paraphrase_suggestion='Try condensing this phrase in your own words.',explanation='合成演示：局部表达与原文较近，建议同义改写。'),
+            ],
+            faithfulness_issues=[],
+            comments=[],
+            feedback='合成流程演示（上海概要A–F六档）：主旨明确、结构紧凑，建议进一步压缩细节并用自己的语言转述核心句。',
+            priority_action='优先改写与原文相近的短语，并检查是否遗漏结尾转折要点。',
+            compression_tip='可将修饰细节合并为概括性名词短语，控制在60词以内。' if data.get('word_count',0)>data.get('word_max',60) else '',
+            sample_summary='Many people feel low after holidays due to travel stress, lack of upcoming breaks, or routine shifts. Restoring healthy habits, exercising, planning fun activities, and starting with lighter tasks help ease the mood, while sadness lasting over two weeks requires medical attention.',
+        )
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value,ensure_ascii=False)),finish_reason='stop')])).encode())
     if prompt.startswith('你是高中英语教师，按以下项目试行细则'):
         from test_essay_bands import reply
         return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=json.dumps(reply(),ensure_ascii=False)))])).encode())

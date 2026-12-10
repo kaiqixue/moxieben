@@ -367,12 +367,14 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
         with db() as conn:
             p=owned(conn,pid);q=dict(row(conn,'questions',p['question_id']))
             ordinary=q['kind']=='essay' and not __import__('writing_grading').config(q['writing_config'],'essay')['source_passage']
-            if q['scoring_mode']!='translation' and not ordinary or row_review(conn,p)['confirmed']:return
+            direct_summary=natural and q['kind']=='summary'
+            if q['scoring_mode']!='translation' and not ordinary and not direct_summary or row_review(conn,p)['confirmed']:return
             if q['scoring_standard_id']:
                 standard=standards.load(conn,q['scoring_standard_id'],q['scoring_standard_version'],g.teacher_id)
-                if (standard['status']!='published' or not standard['reviewed_by'] or standard['question_type']!=('essay' if ordinary else 'translation')
+                expected_type='essay' if ordinary else 'summary' if direct_summary else 'translation'
+                if (standard['status']!='published' or not standard['reviewed_by'] or standard['question_type']!=expected_type
                     or standard['total_score_cents']!=translation.points_to_cents(q['points'])
-                    or not ordinary and standard['definition']['policy']['source_text']!=q['source_text']):
+                    or expected_type=='translation' and standard['definition']['policy']['source_text']!=q['source_text']):
                     abort(409,description='已有标准与本题不一致，请在高级细则中核对，不会静默替换')
                 return
             idle(conn,p);review=row_review(conn,p)
@@ -382,7 +384,7 @@ def register(app,db,row,stamp,*,owned,idle,payload,call,dto,serialized):
             try:
                 if natural:
                     import practice_direct
-                    if not practice_direct.enabled(q):abort(400,description='普通直接评分仅用于文字应用文和中译英')
+                    if not practice_direct.enabled(q):abort(400,description='普通直接评分仅用于文字应用文、概要写作和中译英')
                     definition=practice_direct.definition(q,text)
                 elif ordinary:
                     import essay_trial

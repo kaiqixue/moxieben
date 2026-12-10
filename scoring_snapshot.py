@@ -62,4 +62,8 @@ def build(question,review,standard,model,*,prompt_version,ocr_revision=None):
             result['rendered_prompt']=prompt
             template=definition['policy'].get('essay_prompt_template')
             result['prompt_revision']=template['revision'] if template else 'legacy-unfrozen'
+        if kind=='summary' and definition.get('policy',{}).get('summary_prompt_template'):
+            result['rendered_prompt']=prompt
+            template=definition['policy'].get('summary_prompt_template')
+            result['prompt_revision']=template['revision'] if template else 'legacy-unfrozen'
     return result

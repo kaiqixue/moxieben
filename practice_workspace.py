@@ -197,13 +197,13 @@ def register(app,db,row,stamp,uploads,decode_photo):
             if any(not isinstance(v,str) or len(v)>4000 for v in texts.values()):raise ValueError('单项材料须在4000字以内')
             points=value.get('key_points',[])
             if not isinstance(points,list) or len(points)>40 or any(not isinstance(t,str) or not t.strip() or len(t)>500 for t in points):raise ValueError('内容要点无效')
-            direct=bool(app.config.get('PRACTICE_DIRECT_ENABLED') and kind in ('translation','essay'))
+            direct=bool(app.config.get('PRACTICE_DIRECT_ENABLED') and kind in ('translation','essay','summary'))
             if kind=='translation' and (not texts['source_text'].strip() or not direct and not texts['reference'].strip()):raise ValueError('翻译须有中文原题；高级逐点评分还须参考译文')
             if kind=='summary' and not texts['source_passage'].strip():raise ValueError('概要写作须有原文材料')
             if kind=='essay' and not direct and not texts['source_passage'].strip() and not points:
                 from essay_trial import task_points
                 points=task_points(texts['requirements'])
-            if kind in ('summary','essay') and not points and not (direct and not texts['source_passage'].strip()):raise ValueError('请先填写本题内容要点')
+            if kind in ('summary','essay') and not points and not (direct and (kind=='summary' or not texts['source_passage'].strip())):raise ValueError('请先填写本题内容要点')
             if kind=='essay' and not texts['requirements'].strip():raise ValueError('应用文写作须有题目要求')
             config=writing_grading.config(dict(profile='custom',source_passage=texts['source_passage'],requirements=texts['requirements'],key_points=[dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(points)]),kind) if kind!='translation' else {}
         except (ValueError,TypeError) as e:abort(400,description=str(e))

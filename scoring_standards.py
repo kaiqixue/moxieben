@@ -75,18 +75,35 @@ def validate(value):
     if not isinstance(policy,dict) or set(policy)-{
             'requirements','special_cases','criteria','source_text','template','slots','task_prompt',
             'word_min','word_max','word_penalty_cents','copying_limit','copying_penalty_cents','subcriteria',
-            'word_count_penalty_enabled','essay_prompt_template'}:
+            'word_count_penalty_enabled','essay_prompt_template','summary_word_policy','summary_prompt_template'}:
         raise ValueError('评分规则字段无效')
     if not isinstance(policy.get('requirements',''),str) or len(policy.get('requirements',''))>10000:
         raise ValueError('评分要求无效')
     if not isinstance(policy.get('task_prompt',''),str) or len(policy.get('task_prompt',''))>4000:raise ValueError('写作题目无效')
-    if 'word_count_penalty_enabled' in policy and (value['question_type']!='essay' or type(policy['word_count_penalty_enabled']) is not bool):raise ValueError('作文字数处罚开关无效')
+    if 'word_count_penalty_enabled' in policy and (value['question_type'] not in ('essay','summary') or type(policy['word_count_penalty_enabled']) is not bool):raise ValueError('字数处罚开关无效')
     if 'essay_prompt_template' in policy:
         template=policy['essay_prompt_template']
         if (value['question_type']!='essay' or not isinstance(template,dict) or set(template)!={'revision','text','sha256'}
             or not isinstance(template['revision'],str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',template['revision'])
             or not isinstance(template['text'],str) or not 1<=len(template['text'])<=40000
             or template['sha256']!=hashlib.sha256(template['text'].encode()).hexdigest()):raise ValueError('作文提示词冻结信息无效')
+    if 'summary_prompt_template' in policy:
+        template=policy['summary_prompt_template']
+        if (value['question_type']!='summary' or not isinstance(template,dict) or set(template)!={'revision','text','sha256'}
+            or not isinstance(template['revision'],str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}',template['revision'])
+            or not isinstance(template['text'],str) or not 1<=len(template['text'])<=40000
+            or template['sha256']!=hashlib.sha256(template['text'].encode()).hexdigest()):raise ValueError('概要提示词冻结信息无效')
+    if 'summary_word_policy' in policy:
+        swp=policy['summary_word_policy']
+        if (value['question_type']!='summary' or not isinstance(swp,dict)
+            or set(swp)-{'mode','label','word_max','near_over','near_penalty_cents','far_penalty_cents'}
+            or swp.get('mode') not in ('lenient','standard','strict')
+            or not isinstance(swp.get('label',''),str)):
+            raise ValueError('概要字数策略无效')
+        integer(swp.get('word_max'),2000)
+        integer(swp.get('near_over'),2000)
+        integer(swp.get('near_penalty_cents'),total)
+        integer(swp.get('far_penalty_cents'),total)
     for field in ('word_min','word_max','word_penalty_cents','copying_penalty_cents'):
         if policy.get(field) is not None:
             integer(policy[field])

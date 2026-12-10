@@ -354,7 +354,7 @@ def _cloze_v2(value,question,slot_answers):
 
 def score_v2_response(value,question,transcript,slot_answers=None,*,reanchor_unique=False):
     import practice_direct
-    if practice_direct.matches(question['scoring_standard']['definition']):return practice_direct.score(value,question['scoring_standard']['definition'],transcript)
+    if practice_direct.matches(question['scoring_standard']['definition']):return practice_direct.score(value,question['scoring_standard']['definition'],transcript,question=question)
     from scoring_standards import integer
     from scoring_contract import points_to_cents
     from copy import deepcopy

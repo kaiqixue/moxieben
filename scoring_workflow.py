@@ -49,7 +49,13 @@ def validation_failure(error):
         '作文分数与所选档位不一致':('essay_band_score_mismatch','模型给出的某项分数与其所选档位区间不一致（例如选了一档却给出二档分数），原回复已保存，未生成建议分；不会自动重发，明确重试可能计费。'),
         '作文分数必须在预算内且为0.5分单位':('essay_score_step_invalid','模型给出的分项分数超出预算或不符合 0.5 分步长，原回复已保存，未生成建议分；不会自动重发。'),
         '作文分档结果缺少内容、语言或组织':('essay_components_missing','模型未返回完整的内容、语言和组织结构分项，原回复已保存，未生成建议分；不会自动重发。'),
-        '作文分档缺少理由':('essay_reason_missing','模型缺少某项评分理由，原回复已保存，未生成建议分；不会自动重发。')})
+        '作文分档缺少理由':('essay_reason_missing','模型缺少某项评分理由，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要分数与所选档位不一致':('summary_band_score_mismatch','模型给出的概要分项分数与所选 A–F 档位区间不一致，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要分数必须在预算内且为0.5分单位':('summary_score_step_invalid','模型给出的概要分数超出预算或不符合 0.5 分步长，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要分档结果缺少内容或语言':('summary_components_missing','模型未返回完整的内容和语言分项，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要要点覆盖不完整':('summary_coverage_missing','模型未逐项判断教师给定的概要核心要点，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要分档缺少理由':('summary_reason_missing','模型缺少内容或语言评分理由，原回复已保存，未生成建议分；不会自动重发。'),
+        '概要评分缺少中文总评':('summary_feedback_missing','模型未返回概要中文总评，原回复已保存，未生成建议分；不会自动重发。')})
     message=str(error)
     if message.startswith('missing_deduction_evidence:') and message.split(':',1)[1] in ('content','language','organization'):
         dim={'content':'内容','language':'语言','organization':'组织'}[message.split(':',1)[1]]
