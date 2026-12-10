@@ -100,7 +100,7 @@ def prepare_live_app(source, target, *, testing=False):
     target.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps(purpose), encoding='utf-8')
     app = create_app(dict(TESTING=testing, DATA_DIR=str(target), TEACHER_TENANT_MODE=True,
-        SCORE_V2_ENABLED=True, PRACTICE_ENABLED=True, PRACTICE_MOCK=False,
+        SCORE_V2_ENABLED=True, PRACTICE_ENABLED=True, PRACTICE_DIRECT_ENABLED=True, PRACTICE_MOCK=False,
         SESSION_COOKIE_NAME='moxieben_practice_live', TEACHER_REGISTRATION_OPEN=False,
         GRADING_JOBS_AUTOSTART=not testing))
     with closing(sqlite3.connect(target / 'dictation.sqlite3')) as conn, conn:
@@ -126,7 +126,7 @@ def open_existing_live_app(target, *, testing=False):
         if not conn.execute('SELECT 1 FROM users WHERE email=? AND role=? AND disabled_at IS NULL',(purpose['email'],'teacher')).fetchone():
             raise ValueError('The isolated test account is missing or disabled')
     return create_app(dict(TESTING=testing,DATA_DIR=str(target),TEACHER_TENANT_MODE=True,
-        SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_MOCK=False,
+        SCORE_V2_ENABLED=True,PRACTICE_ENABLED=True,PRACTICE_DIRECT_ENABLED=True,PRACTICE_MOCK=False,
         SESSION_COOKIE_NAME='moxieben_practice_live',TEACHER_REGISTRATION_OPEN=False,
         GRADING_JOBS_AUTOSTART=not testing))
 
@@ -168,7 +168,7 @@ def main():
     import settings
     from scripts.check_score_master import mock_open
     app=create_app(dict(TESTING=True,DATA_DIR=str(BASE),TEACHER_TENANT_MODE=True,SCORE_V2_ENABLED=True,
-        PRACTICE_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='moxieben_practice_mock',GRADING_JOBS_AUTOSTART=True))
+        PRACTICE_ENABLED=True,PRACTICE_DIRECT_ENABLED=True,PRACTICE_MOCK=True,SESSION_COOKIE_NAME='moxieben_practice_mock',GRADING_JOBS_AUTOSTART=True))
     with app.test_client() as client:
         client.get('/teacher/register')
         with client.session_transaction() as session:token=session['csrf_token']

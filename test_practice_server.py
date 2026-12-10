@@ -28,6 +28,7 @@ class PracticeServerTests(unittest.TestCase):
             with patch('settings._open', side_effect=AssertionError('No provider calls')) as provider:
                 app = practice_server.prepare_live_app(source, target, testing=True)
                 self.assertEqual(app.config['SESSION_COOKIE_NAME'], 'moxieben_practice_live')
+                self.assertTrue(app.config.get('PRACTICE_DIRECT_ENABLED'))
                 self.assertFalse(app.config.get('PRACTICE_MOCK'))
                 client = app.test_client()
                 html = client.get('/teacher/login?next=/practice').text
