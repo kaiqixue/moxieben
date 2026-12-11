@@ -2,7 +2,7 @@
 
 const Analysis=(()=>{
   let report=null,selections={},expanded={};
-  const actual=i=>({blank:'教师已确认未作答',teacher_verdict:'教师原图判错，未补录作答文字',missing:'未取得作答文字（不代表未作答）'})[i.answer_status]??i.transcript??i.text??'';
+  const actual=i=>({blank:'教师已确认未作答',teacher_verdict:'教师原图判错，未补录作答文字',missing:'未取得作答文字（不代表未作答）',illegible:'字迹潦草 / 需对照原图'})[i.answer_status]??i.transcript??i.text??'';
   const fingerprint=g=>({answer_status:g.answer_status,text:g.text});
   const same=(a,b)=>a?.answer_status===b?.answer_status&&a?.text===b?.text;
   function capture(){return location.pathname.endsWith('/analysis')?{selections,expanded}:null;}

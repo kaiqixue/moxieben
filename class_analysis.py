@@ -2,6 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 import json
+import re
 
 from flask import Response, abort, jsonify, render_template, request
 
@@ -64,8 +65,16 @@ def register(app, db, row, submission_summaries):
             q['valid_count']=q['wrong_count']+q['correct_count']
             q['wrong_rate']=round(q['wrong_count']*100/q['valid_count'],1) if q['valid_count'] else None
             groups={}
+            ans_word_count=max(len(normalize(q.get('answer','')).split()),1)
             for mistake in q['mistakes']:
-                key=(mistake['answer_status'],normalize(mistake['transcript']))
+                norm=normalize(mistake['transcript'])
+                status=mistake['answer_status']
+                if (status=='text' and mistake.get('source')=='机器批改'
+                        and q['kind']=='grammar'
+                        and (not re.fullmatch(r"[A-Za-z0-9\s'’\-.,]+",norm) or len(norm.split())>=ans_word_count+2)):
+                    key=('illegible','字迹潦草 / 需对照原图')
+                else:
+                    key=(status,norm)
                 group=groups.setdefault(key,{'id':len(groups),'answer_status':key[0],'text':key[1],'count':0})
                 group['count']+=1
                 mistake['answer_group']=group['id']

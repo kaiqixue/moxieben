@@ -590,7 +590,7 @@ def create_app(config=None):
             if (not review['confirmed'] and q['kind'] != 'grammar'
                     and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
                 review['uncertain'] = True
-            review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind']))
+            review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind'] if q['kind'] == 'grammar' else None))
             review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
             review['needs_review'] = not review['graded'] or review['uncertain']
             if not review['confirmed'] and (review['uncertain'] or not review['graded']):
