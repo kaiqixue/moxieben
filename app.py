@@ -1420,15 +1420,12 @@ def create_app(config=None):
                         and ocr_corroborates(evidence, item['transcript'], q['kind'])
                         and bool(evidence.get('regions'))
                         and all(r['page_id']==pid for r in evidence['regions']))
-                    if automatic and corroborated:
-                        decisions.append((current_q,result,vid))
-                    elif (readable and not current_q['uncertain'] and score == q['points']
-                          and normalize_for_kind(item['transcript'], q['kind']) != normalize_for_kind(current_q['transcript'], q['kind'])):
-                        flagged = dict(evidence)
-                        flagged['uncertain'] = True
-                        flagged['reason'] = f'AI 视觉复读为「{item["transcript"]}」，与原 OCR 读法不同且命中标准答案，疑似 OCR 误读，请核对原图或一键采纳。'
-                        conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
-                                     (dumps(flagged), sid, q['question_id']))
+                    near_miss_resolved = (readable and unique_number
+                        and _suspected_ocr_misread(current_q)
+                        and score == q['points']
+                        and normalize_for_kind(item['transcript'], q['kind']) != normalize_for_kind(current_q['transcript'], q['kind']))
+                    if (automatic and corroborated) or near_miss_resolved:
+                        decisions.append((current_q, result, vid))
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)
                     resolved += 1

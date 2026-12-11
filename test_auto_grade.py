@@ -262,9 +262,11 @@ class AutoGradeTests(unittest.TestCase):
             reread=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
         self.assertEqual(reread.status_code,200,reread.json)
         self.assertEqual(reread.json['considered'],1)
+        self.assertEqual(reread.json['resolved'],1)
         after_vlm=self.client.get(f'/api/submissions/{sid}').json
-        self.assertTrue(after_vlm['reviews'][2]['uncertain'])
-        self.assertIn('incorporated',after_vlm['reviews'][2]['auto_result']['reason'])
+        self.assertFalse(after_vlm['reviews'][2]['uncertain'])
+        self.assertEqual(after_vlm['reviews'][2]['transcript'],'incorporated')
+        self.assertEqual(after_vlm['reviews'][2]['score'],1)
 
 
 class AutoIdentityTests(unittest.TestCase):
