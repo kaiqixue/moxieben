@@ -574,8 +574,11 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             students = [s for s in assignment_students(conn, item['assignment_id']) if not s['exempt']]
             conn.execute("UPDATE batch_photos SET status='identifying',error='',blocks='[]',ocr_result='{}',identified_text='',suggested_student_id=NULL,candidates='[]',updated_at=? WHERE id=?", (stamp(), pid))
         try:
-            from settings import recognize_selected, RecognitionError
-            result = recognize_selected(db, path, recognize)
+            from settings import recognize_selected, RecognitionError, task_prefers_vlm
+            with db() as conn:
+                task_id = conn.execute('SELECT task_id FROM assignments WHERE id=?', (item['assignment_id'],)).fetchone()['task_id']
+                prefer_vlm = task_prefers_vlm(conn, task_id)
+            result = recognize_selected(db, path, recognize, prefer_vlm=prefer_vlm)
             blocks = result.get('blocks') if isinstance(result, dict) else []
             if not isinstance(blocks, list):
                 blocks = []

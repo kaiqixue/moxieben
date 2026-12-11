@@ -98,6 +98,48 @@ class VlmDirectProviderTests(unittest.TestCase):
         texts = [b['text'] for b in result['blocks']]
         self.assertEqual(texts, ['学号：280110 姓名：谢思琦', '1. when', '3. is favored', '4. why'])
 
+    def test_auto_provider_routes_short_blanks_to_paddle_and_writing_to_vlm_direct(self):
+        self.client.patch('/api/settings/ai-review', json={
+            'enabled': True, 'base_url': 'https://fake.invalid/v1', 'model': 'vlm-test', 'api_key': 'sk-test-123'
+        }, headers=self.headers)
+        res = self.client.patch('/api/settings', json={
+            'provider': 'auto', 'paddle_token': 'ptok-123',
+            'paddle_url': 'https://paddleocr.aistudio-app.com/api/v2/ocr/jobs', 'paddle_model': 'PaddleOCR-VL-1.6',
+        }, headers=self.headers)
+        self.assertEqual(res.status_code, 200, res.json)
+        self.assertEqual(res.json['provider'], 'auto')
+
+        img_path = Path(self.tmp.name) / 'sheet2.png'
+        img_path.write_bytes(_desk_worksheet_png())
+        from settings import recognize_selected, task_prefers_vlm
+        db_fn = self.app.extensions['grading_jobs'].db
+
+        # Short-blank task -> routes to paddle_cloud
+        with self.app.app_context(), \
+             patch('paddle_cloud.recognize', return_value={'blocks': [{'id': 0, 'text': '1. when', 'box': [0, 0, 10, 10]}], 'provider': 'paddle_cloud'}) as p_mock, \
+             patch('settings._chat') as v_mock:
+            r_short = recognize_selected(db_fn, img_path, lambda p: None, prefer_vlm=False)
+        self.assertEqual(r_short['provider'], 'paddle_cloud')
+        p_mock.assert_called_once()
+        v_mock.assert_not_called()
+
+        # Essay / translation task -> routes to vlm_direct
+        reply = json.dumps({'student_name': '李华', 'student_code': '', 'class_name': '', 'items': [{'number': '1', 'answer': 'Dear Sam, hello.'}]})
+        with self.app.app_context(), \
+             patch('paddle_cloud.recognize') as p_mock, \
+             patch('settings._chat', return_value=reply) as v_mock:
+            r_long = recognize_selected(db_fn, img_path, lambda p: None, prefer_vlm=True)
+        self.assertEqual(r_long['provider'], 'vlm_direct')
+        p_mock.assert_not_called()
+        v_mock.assert_called_once()
+
+        # Verify task_prefers_vlm classification
+        t_grammar = self.client.post('/api/tasks', json={'name': 'G', 'questions': [{'number': 1, 'kind': 'grammar', 'answer': 'when', 'points': 1}]}, headers=self.headers).json['id']
+        t_essay = self.client.post('/api/tasks', json={'name': 'E', 'questions': [{'number': 1, 'kind': 'essay', 'answer': '', 'points': 25}]}, headers=self.headers).json['id']
+        with db_fn() as conn:
+            self.assertFalse(task_prefers_vlm(conn, t_grammar))
+            self.assertTrue(task_prefers_vlm(conn, t_essay))
+
 
 if __name__ == '__main__':
     unittest.main()

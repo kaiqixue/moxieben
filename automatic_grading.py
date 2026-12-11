@@ -124,12 +124,14 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
         return found
 
     def ocr_page(pid, supplementary=False, local_recognize=None, manual=False):
-        from settings import recognize_selected
+        from settings import recognize_selected, task_prefers_vlm
         with db() as conn:
             page = row(conn,'pages',pid)
+            sub_row = conn.execute('SELECT task_id FROM submissions WHERE id=?', (page['submission_id'],)).fetchone()
+            prefer_vlm = task_prefers_vlm(conn, sub_row['task_id']) if sub_row else False
             conn.execute("UPDATE pages SET status='running',needs_review=1 WHERE id=?",(pid,))
         try:
-            result = recognize_selected(db,uploads/page['image'],local_recognize or recognize)
+            result = recognize_selected(db,uploads/page['image'],local_recognize or recognize, prefer_vlm=prefer_vlm)
             if not isinstance(result,dict) or not isinstance(result.get('blocks'),list):
                 raise ValueError('invalid OCR result')
             with db() as conn:

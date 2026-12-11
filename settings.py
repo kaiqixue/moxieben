@@ -130,11 +130,36 @@ def public_settings(config):
         'configuration_source':config.get('configuration_source','account'), 'local_available':config.get('local_available',True)}
 
 
-def recognize_selected(db, path, local_recognize, *, layout_detection=True):
+def task_prefers_vlm(conn, task_id):
+    """Return True when a task contains only long-form/semantic questions (essay/summary/translation)."""
+    if not task_id:
+        return False
+    rows = conn.execute('SELECT kind, scoring_mode FROM questions WHERE task_id=?', (task_id,)).fetchall()
+    if not rows:
+        return False
+    return all(
+        (r['kind'] in ('essay', 'summary', 'summary_cloze') or r['scoring_mode'] == 'translation')
+        for r in rows
+    )
+
+
+def recognize_selected(db, path, local_recognize, *, layout_detection=True, prefer_vlm=False):
     config = read_settings(db)
-    if config['provider'] == 'local':
+    provider = config['provider']
+    if provider == 'auto':
+        has_paddle = bool(config.get('paddle_url') and config.get('paddle_model') and config.get('paddle_token'))
+        ai_cfg = read_ai_review(db)
+        has_vlm = bool(all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')))
+        has_openai = bool(all(config.get(k) for k in ('base_url', 'model', 'api_key')))
+        if prefer_vlm:
+            provider = 'vlm_direct' if has_vlm else ('paddle_cloud' if has_paddle else ('openai_compatible' if has_openai else 'local'))
+        else:
+            provider = 'paddle_cloud' if has_paddle else ('vlm_direct' if has_vlm else ('openai_compatible' if has_openai else 'local'))
+    if provider == 'local':
+        if has_app_context() and current_app.config.get('PRODUCTION_MODE'):
+            raise RecognitionError('OCR 与 AI 视觉服务均未配置完整，请先在设置中补充凭据。')
         return local_recognize(path)
-    if config['provider'] == 'vlm_direct':
+    if provider == 'vlm_direct':
         ai_cfg = read_ai_review(db)
         if not all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')):
             raise RecognitionError('AI 视觉直读复用「AI 服务设置」；请先在 AI 服务设置中配置支持图片的模型和密钥。')
@@ -146,11 +171,11 @@ def recognize_selected(db, path, local_recognize, *, layout_detection=True):
             raise RecognitionError(message) from None
         except Exception:
             raise RecognitionError('AI 视觉直读失败，请检查 AI 服务设置并重试；原图和复核记录保留。') from None
-    if has_app_context() and current_app.config.get('PRODUCTION_MODE') and not (config['paddle_token'] if config['provider']=='paddle_cloud'
+    if has_app_context() and current_app.config.get('PRODUCTION_MODE') and not (config['paddle_token'] if provider=='paddle_cloud'
             else all(config[k] for k in ('base_url','model','api_key'))):
         raise RecognitionError('OCR 服务未配置完整，请先在 OCR 服务设置中补充凭据。')
     try:
-        if config['provider'] == 'paddle_cloud':
+        if provider == 'paddle_cloud':
             from paddle_cloud import recognize
             return recognize(path, dict(config, paddle_layout_detection=layout_detection), db=db)
         return recognize_openai(path, config)
@@ -589,12 +614,19 @@ def register_settings_routes(app, db):
                 if not isinstance(payload[key], str) or len(payload[key]) > (4096 if key in ('api_key', 'paddle_token') else 2000):
                     fail('设置格式无效或过长。')
                 current[key] = payload[key].strip()
-        if current['provider'] not in ('local', 'openai_compatible', 'paddle_cloud', 'vlm_direct'):
+        if current['provider'] not in ('auto', 'local', 'openai_compatible', 'paddle_cloud', 'vlm_direct'):
             fail('不支持的识别方式。')
         if current['provider'] == 'vlm_direct':
             ai_cfg = read_ai_review(db)
             if not all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')):
                 fail('AI 视觉直读复用「AI 服务设置」；请先在 AI 服务设置中保存支持图片的模型和密钥。')
+        if current['provider'] == 'auto':
+            ai_cfg = read_ai_review(db)
+            has_paddle = bool(current.get('paddle_url') and current.get('paddle_model') and current.get('paddle_token'))
+            has_vlm = bool(all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')))
+            has_openai = bool(all(current.get(k) for k in ('base_url', 'model', 'api_key')))
+            if production and not (has_paddle or has_vlm or has_openai):
+                fail('智能自动选择模式至少需要配置 PaddleOCR 云端或 AI 视觉服务之一。')
         if production and current['provider']=='local':fail('服务器版请使用云端 OCR，本机 OCR 仅适用于本地运行环境。')
         try:
             address = urlsplit(current['base_url'])
@@ -647,6 +679,25 @@ def register_settings_routes(app, db):
         current = read_settings(db)
         if current['provider'] == 'local':
             return jsonify(ok=True, message='当前使用本机 OCR，不会调用云端接口。')
+        if current['provider'] == 'auto':
+            ai_cfg = read_ai_review(db)
+            has_paddle = bool(current.get('paddle_url') and current.get('paddle_model') and current.get('paddle_token'))
+            has_vlm = bool(all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')))
+            parts = []
+            try:
+                if has_paddle:
+                    from paddle_cloud import test_connection
+                    test_connection(current)
+                    parts.append('短答/语法填空：PaddleOCR 云端连接正常')
+                if has_vlm:
+                    test_openai_compatible(ai_cfg['base_url'], ai_cfg['model'], ai_cfg['api_key'],
+                        **({'outbound_hosts': ai_cfg['outbound_hosts']} if app.config.get('PRODUCTION_MODE') else {}))
+                    parts.append('写作/翻译：AI 视觉直读连接正常')
+            except Exception:
+                return jsonify(error='智能路由连接测试失败。请检查 PaddleOCR Token 或 AI 服务设置中的图片模型。', ok=False), 400
+            if not parts:
+                return jsonify(ok=True, message='智能路由已启用，当前未配置云端凭据，将回退至本机 OCR。')
+            return jsonify(ok=True, message='智能路由就绪：' + '；'.join(parts) + '。')
         if current['provider'] == 'vlm_direct':
             ai_cfg = read_ai_review(db)
             if not all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')):
