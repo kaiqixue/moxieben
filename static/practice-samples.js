@@ -6,6 +6,10 @@ const PracticeSamples = (() => {
   const e = value => escapeHTML(value);
   const points = value => value == null ? '—' : numberText(value / 100);
   const signed = value => value > 0 ? '+' + points(value) : points(value);
+  const submissionError = error => {
+    const message=error?.message||'提交未完成。';
+    return error?.status>=400&&error.status<500?message:`${message} 若请求中断，先查看历史记录；材料未改时再次点击会读取原批次，不重复安排评分。`;
+  };
   const report = item => ({...item, student_label:item.label, student_answer:item.transcript});
   const examples = {
     summary:['School gardens help students learn about nature and work together.', 'Students grow vegetables at school.', 'Gardens give students practical science experience and help them cooperate.'],
@@ -47,6 +51,8 @@ const PracticeSamples = (() => {
   }
 
   async function render() {
+    const breadcrumb=document.querySelector('#breadcrumb');
+    if(breadcrumb)breadcrumb.textContent='单独批改 / 批量样本批改';
     const root = document.querySelector('#main');
     const sid = new URLSearchParams(location.search).get('sample_set');
     root.innerHTML = `<div class="practice-shell practice-samples">
@@ -192,7 +198,7 @@ const PracticeSamples = (() => {
       try {
         const batch = await api(endpoint,{method:'POST',body:mode==='image'?body:{...Object.fromEntries(body),items}});
         if (page.isConnected) await navigate('/practice?sample_set='+batch.set.id);
-      } catch (error) { if (page.isConnected) message((error.message||'提交未完成。')+' 若请求中断，先查看历史记录；材料未改时再次点击会读取原批次，不重复安排评分。'); }
+      } catch (error) { if (page.isConnected) message(submissionError(error)); }
       finally { saving=false; form.querySelector('[type=submit]').disabled=false; }
     };
 
@@ -246,5 +252,5 @@ const PracticeSamples = (() => {
       find('[data-sample-history]').innerHTML=sets.length?sets.map(set=>`<p><a data-nav href="/practice?sample_set=${set.id}">${e(set.title)}</a> · ${e(set.kind_label)} · 已出分 ${set.succeeded_count}/${set.total_count} · 均分 ${set.average_score==null?'—':numberText(set.average_score)}</p>`).join(''):'暂无批量样本记录。';
     } catch (_) { find('[data-sample-history]').textContent='暂时无法读取历史记录。'; }
   }
-  return {render};
+  return {render,submissionError};
 })();

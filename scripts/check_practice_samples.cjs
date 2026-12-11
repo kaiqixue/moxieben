@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const code=fs.readFileSync('static/practice-samples.js','utf8');
 const scope={escapeHTML:x=>String(x),numberText:x=>String(x)};
 vm.createContext(scope);
-vm.runInContext(code.replace('return {render};','return {render,parseText,csvAnswers};')+';this.samples=PracticeSamples;',scope);
+vm.runInContext(code.replace('return {render,submissionError};','return {render,parseText,csvAnswers,submissionError};')+';this.samples=PracticeSamples;',scope);
 const parsed=scope.samples.parseText('=== A ===\nFirst paragraph.\n\nSecond paragraph.\n=== B ===\nAnother answer.');
 assert.equal(parsed.length,2);assert.equal(parsed[0].text,'First paragraph.\n\nSecond paragraph.');
 assert.equal(scope.samples.parseText('One.\n\nParagraph.\n---\nTwo.').length,2);
@@ -13,4 +13,14 @@ assert.equal(csv.length,2);assert.equal(csv[0],'First, answer.\nSecond paragraph
 assert.equal(csv[1],'A "quoted" answer.');
 assert.throws(()=>scope.samples.csvAnswers('answer,label\nhello,A'),/一列/);
 assert.throws(()=>scope.samples.csvAnswers('"Unclosed'),/引号/);
-console.log('8 sample import checks passed (no browser, no network).');
+assert.equal(scope.samples.submissionError({message:'原文超出限制',status:400}),'原文超出限制');
+assert.match(scope.samples.submissionError({message:'Failed to fetch'}),/Failed to fetch.*历史记录/);
+assert.match(scope.samples.submissionError({message:'服务暂不可用',status:503}),/服务暂不可用.*历史记录/);
+const breadcrumb={textContent:'上一页'};
+scope.document={querySelector:s=>s==='#breadcrumb'?breadcrumb:{set innerHTML(value){throw new Error('render reached');}}};
+scope.URLSearchParams=URLSearchParams;scope.location={search:'?view=samples'};
+(async()=>{
+ await assert.rejects(scope.samples.render(),/render reached/);
+ assert.equal(breadcrumb.textContent,'单独批改 / 批量样本批改');
+ console.log('12 sample import and feedback checks passed (no browser, no network).');
+})().catch(error=>{console.error(error);process.exitCode=1;});

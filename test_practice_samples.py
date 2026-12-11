@@ -163,6 +163,24 @@ class SampleTests(unittest.TestCase):
             self.assertIn('他坚持每天读书。（insist）',sent)
             self.assertIn('必须使用 insist',sent)
 
+    def test_all_photo_kinds_preserve_teacher_prompt_in_saved_provider_prompt(self):
+        instruction='Accept British spelling; do not deduct for word count.'
+        with patch('settings._open') as model:
+            for kind in ('summary','essay','translation'):
+                with self.subTest(kind=kind):
+                    response=self.a.post(self.endpoint,headers=self.csrf(self.a),data=dict(
+                        kind=kind,teacher_prompt=instruction,requirements='Describe a school activity.',
+                        source_passage='Students learn science by growing vegetables together.',
+                        source_text='他喜欢阅读。',reference_answers='He enjoys reading.',
+                        images=[self._photo(kind+'.png')]))
+                    self.assertEqual(response.status_code,202,response.json)
+                    iid=response.json['items'][0]['image_import_id']
+                    with self.app.extensions['grading_jobs'].db() as db:
+                        saved=json.loads(db.execute('SELECT result FROM practice_question_imports WHERE id=?',(iid,)).fetchone()[0])
+                    self.assertIn(instruction,saved['requirements'])
+                    self.assertIn(instruction,saved['prompt'])
+            model.assert_not_called()
+
     def test_missing_inputs_invalid_reference_and_unknown_requests_do_not_retry(self):
         with patch('settings._open',side_effect=TimeoutError()) as model:
             for body in (dict(kind='essay',items=[]),dict(kind='translation',items=[dict(text='He reads.')]),

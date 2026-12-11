@@ -6,14 +6,15 @@
 
 ## 已验证
 
-- `python -m unittest test_practice_samples test_classroom_batch_import_ocr test_classroom_unified_grading test_platform_admin test_scoring_contract test_summary_bands test_practice_feedback test_workflow_optimization -v`：50 项通过，全部隔离临时 SQLite / Mock。
+- `python -m unittest test_practice_samples test_classroom_batch_import_ocr test_classroom_unified_grading test_platform_admin test_scoring_contract test_summary_bands test_practice_feedback test_workflow_optimization -v`：51 项通过，全部隔离临时 SQLite / Mock。
 - `node scripts/check_practice_entry.cjs`：14 项通过，原单题切片函数签名保持。
-- `node scripts/check_practice_samples.cjs`：8 项通过，标签、分隔线、空行与单列 CSV 引号/换行。
+- `node scripts/check_practice_samples.cjs`：12 项通过，标签、分隔线、空行、单列 CSV 引号/换行、提交错误提示与面包屑。
 - `node --check`：practice-samples.js、practice.js、practice-image.js、practice-entry.js、app.js、workspace.js 通过。
 - 匿名作文和概要文字、双图翻译可入队、保存建议、回看；教师正式分保持空；跨教师读写返回404。
 - 人工参考分（含0分）、清空参考分、样本标签、分差、平均绝对分差和平均偏差计算通过；CSV有BOM与文字公式防护。
 - 单张小于10MB、合计超过10MB的双图请求通过；每张仍受10MB校验。整批数量上限30张照片/50份文字。
 - 同批相同提交标识重发不新增评分；缺输入、坏图片、失败/未知状态无自动付费重试。
+- 三种图片题型均保留教师补充要求；明确的校验错误显示原因，网络中断提示先查历史；面包屑更新为批量样本页。
 - 照片以教师提供的共用题目为准；多份作答放在一张样本图时不把第一份当整份样本成绩。
 
 ## 预览
