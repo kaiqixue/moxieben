@@ -590,7 +590,7 @@ def create_app(config=None):
             if (not review['confirmed'] and q['kind'] != 'grammar'
                     and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
                 review['uncertain'] = True
-            review.update(compare(review['transcript'], review['answer'], review['variants']))
+            review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind']))
             review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
             review['needs_review'] = not review['graded'] or review['uncertain']
             if not review['confirmed'] and (review['uncertain'] or not review['graded']):
@@ -1237,6 +1237,72 @@ def create_app(config=None):
         target = normalize_for_kind(transcript, kind)
         return bool(target and evidence.get('transcript') and normalize_for_kind(evidence['transcript'], kind) == target)
 
+    def _edit_distance(a, b):
+        if len(a) < len(b):
+            a, b = b, a
+        prev = list(range(len(b) + 1))
+        for i, ca in enumerate(a, 1):
+            curr = [i]
+            for j, cb in enumerate(b, 1):
+                curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (ca != cb)))
+            prev = curr
+        return prev[-1]
+
+    def _suspected_ocr_misread(q):
+        if (q.get('matched') or q.get('uncertain') or q.get('teacher_edited') or q.get('confirmed')
+                or q.get('confirmed_blank') or q.get('score_override') is not None
+                or q.get('kind') not in ('word', 'phrase', 'grammar')):
+            return False
+        actual = normalize_for_kind(q.get('transcript') or '', q['kind'])
+        if not actual:
+            return False
+        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
+        if not accepted:
+            return False
+        actual_low = actual.lower()
+        actual_compact = actual_low.replace(' ', '')
+        for ans in accepted:
+            ans_low = ans.lower()
+            if actual_low == ans_low or actual_compact == ans_low.replace(' ', ''):
+                return True
+            if len(ans_low) >= 4 and _edit_distance(actual_low, ans_low) <= 2:
+                return True
+            if len(ans_low) >= 3 and _edit_distance(actual_low, ans_low) <= 1:
+                return True
+        if len(actual.split()) >= max(len(a.split()) for a in accepted) + 2:
+            return True
+        return False
+
+    @app.post('/api/questions/<int:qid>/variants')
+    def add_question_variant(qid):
+        payload = body()
+        variant = text(payload.get('variant', ''), '可接受答案', 200)
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            q = conn.execute('SELECT * FROM questions WHERE id=?', (qid,)).fetchone()
+            if q is None:
+                fail('未找到该题目。', 404)
+            row(conn, 'tasks', q['task_id'])
+            if q['kind'] not in ('word', 'phrase', 'grammar'):
+                fail('当前题型不支持添加精确匹配变体。', 400)
+            variants = json.loads(q['variants'] or '[]')
+            norm_new = normalize_for_kind(variant, q['kind'])
+            existing_norms = {normalize_for_kind(v, q['kind']) for v in [q['answer'], *variants]}
+            if norm_new in existing_norms:
+                return jsonify(question_id=qid, variants=variants, affected_count=0)
+            if len(variants) >= 20:
+                fail('每题最多保存 20 个可接受写法。', 400)
+            variants.append(variant)
+            conn.execute('UPDATE questions SET variants=? WHERE id=?', (dumps(variants), qid))
+            affected = sum(
+                1 for r in conn.execute(
+                    'SELECT transcript, confirmed_blank, score_override FROM reviews WHERE question_id=?', (qid,)
+                ).fetchall()
+                if r['score_override'] is None and not r['confirmed_blank']
+                and normalize_for_kind(r['transcript'] or '', q['kind']) == norm_new
+            )
+        return jsonify(question_id=qid, variants=variants, affected_count=affected)
+
     @app.post('/api/submissions/<int:sid>/visual-reread-page')
     def visual_reread_page(sid):
         from settings import reread_page, visual_error_code, visual_error_message
@@ -1276,7 +1342,7 @@ def create_app(config=None):
         from answer_extraction import number_occurrences
         candidates = []
         for q in detail['reviews']:
-            if not q['uncertain'] or q['teacher_edited'] or q['confirmed'] or q['kind'] not in ('word','phrase','grammar'):
+            if (not q['uncertain'] and not _suspected_ocr_misread(q)) or q['teacher_edited'] or q['confirmed'] or q['kind'] not in ('word','phrase','grammar'):
                 continue
             previous = detail.get('visual_suggestions', {}).get(q['question_id'])
             if previous and not previous.get('error_code') and (
@@ -1356,6 +1422,13 @@ def create_app(config=None):
                         and all(r['page_id']==pid for r in evidence['regions']))
                     if automatic and corroborated:
                         decisions.append((current_q,result,vid))
+                    elif (readable and not current_q['uncertain'] and score == q['points']
+                          and normalize_for_kind(item['transcript'], q['kind']) != normalize_for_kind(current_q['transcript'], q['kind'])):
+                        flagged = dict(evidence)
+                        flagged['uncertain'] = True
+                        flagged['reason'] = f'AI 视觉复读为「{item["transcript"]}」，与原 OCR 读法不同且命中标准答案，疑似 OCR 误读，请核对原图或一键采纳。'
+                        conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
+                                     (dumps(flagged), sid, q['question_id']))
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)
                     resolved += 1

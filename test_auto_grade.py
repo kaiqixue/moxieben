@@ -235,6 +235,37 @@ class AutoGradeTests(unittest.TestCase):
         self.assertTrue(result['reviews'][0]['confirmed'])
         self.assertEqual(result['reviews'][0]['regions'],[])
 
+    def test_trailing_punct_and_one_click_variant_rescore_and_near_miss_vlm_flag(self):
+        task=self.post('/api/tasks',{'name':'Grammar Test','questions':[
+            {'number':1,'kind':'grammar','answer':'have adopted','points':1},
+            {'number':2,'kind':'grammar','answer':'is favored','points':1},
+            {'number':3,'kind':'grammar','answer':'incorporated','points':1},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        blocks=self.blocks('1. have adopted.','2. is favoured','3. uncorporated')
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        # Q1: trailing period stripped for grammar -> full score 1!
+        self.assertEqual(graded['reviews'][0]['score'],1)
+        # Q2: British spelling is favoured initially 0 -> add variant rescales automatically!
+        self.assertEqual(graded['reviews'][1]['score'],0)
+        q2_id=graded['reviews'][1]['question_id']
+        added=self.post(f'/api/questions/{q2_id}/variants',{'variant':'is favoured'})
+        self.assertEqual(added.status_code,200,added.json)
+        self.assertEqual(added.json['affected_count'],1)
+        after_variant=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual(after_variant['reviews'][1]['score'],1)
+        # Q3: suspected OCR near-miss (uncorporated vs incorporated) gets picked up by visual-reread-page!
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=[{'number':3,'status':'readable','transcript':'incorporated'}]):
+            reread=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(reread.status_code,200,reread.json)
+        self.assertEqual(reread.json['considered'],1)
+        after_vlm=self.client.get(f'/api/submissions/{sid}').json
+        self.assertTrue(after_vlm['reviews'][2]['uncertain'])
+        self.assertIn('incorporated',after_vlm['reviews'][2]['auto_result']['reason'])
+
 
 class AutoIdentityTests(unittest.TestCase):
     setUp = test_batch.BatchTests.setUp
