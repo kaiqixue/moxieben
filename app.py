@@ -1273,6 +1273,28 @@ def create_app(config=None):
             return True
         return False
 
+    def _clearly_wrong_vlm_read(transcript, q):
+        """Return True when VLM cleanly reads a wrong answer far enough (>=2 edits, non-case/space) from all accepted answers."""
+        if q.get('matched') or q.get('teacher_edited') or q.get('confirmed') or q.get('kind') not in ('word', 'phrase', 'grammar'):
+            return False
+        if not (q.get('transcript') or '').strip():
+            return False
+        vlm_norm = normalize_for_kind(transcript or '', q['kind'])
+        if not vlm_norm or not re.fullmatch(r"[A-Za-z0-9\s'’\-.,]+", vlm_norm):
+            return False
+        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
+        if not accepted:
+            return False
+        v_low = vlm_norm.lower()
+        v_compact = v_low.replace(' ', '')
+        for ans in accepted:
+            a_low = ans.lower()
+            if v_low == a_low or v_compact == a_low.replace(' ', ''):
+                return False
+            if _edit_distance(v_low, a_low) <= 1:
+                return False
+        return True
+
     @app.post('/api/questions/<int:qid>/variants')
     def add_question_variant(qid):
         payload = body()
@@ -1434,7 +1456,10 @@ def create_app(config=None):
                                         and sum(w.lower() in btxt.lower() for w in after_words) >= 2):
                                     missing_marker_corroborated = True
                                     break
-                    if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated:
+                    both_reject_resolved = (readable and unique_number and score == 0
+                        and current_q['uncertain']
+                        and _clearly_wrong_vlm_read(item['transcript'], current_q))
+                    if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or both_reject_resolved:
                         decisions.append((current_q, result, vid))
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)

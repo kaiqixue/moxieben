@@ -268,6 +268,36 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(after_vlm['reviews'][2]['transcript'],'incorporated')
         self.assertEqual(after_vlm['reviews'][2]['score'],1)
 
+    def test_both_reject_auto_resolves_clear_wrong_but_keeps_one_char_borderline_uncertain(self):
+        task=self.post('/api/tasks',{'name':'Both Reject Test','questions':[
+            {'number':1,'kind':'grammar','answer':'incorporated','points':1,'context':'The artists would over time become (1) ______ into Chinese culture.'},
+            {'number':2,'kind':'grammar','answer':'is favored','points':1,'context':'The group (2) ______ over the individual as a result.'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        blocks=self.blocks(
+            'The artists would over time become (1) more in\ufffd\u03a6erate into Chinese culture.',
+            'The group (2) (fav\ufffdred) over the individual as a result.',
+        )
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        self.assertTrue(graded['reviews'][0]['uncertain'])
+        self.assertTrue(graded['reviews'][1]['uncertain'])
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'to incorporate'},  # clearly wrong (dist>=2) -> auto-resolve 0
+            {'number':2,'status':'readable','transcript':'is favoured'},     # 1-char borderline -> keep uncertain!
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items):
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(res.json['resolved'],1)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][0]['transcript'],'to incorporate')
+        self.assertEqual(after['reviews'][0]['score'],0)
+        self.assertTrue(after['reviews'][1]['uncertain'])
+
 
 class AutoIdentityTests(unittest.TestCase):
     setUp = test_batch.BatchTests.setUp
