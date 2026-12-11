@@ -1248,6 +1248,30 @@ def create_app(config=None):
             prev = curr
         return prev[-1]
 
+    ENGLISH_FUNCTION_WORDS = frozenset({
+        'a', 'an', 'the',
+        'in', 'on', 'at', 'to', 'for', 'of', 'with', 'without', 'by', 'from', 'into', 'onto',
+        'out', 'off', 'up', 'down', 'over', 'under', 'above', 'below', 'between', 'among',
+        'through', 'throughout', 'across', 'along', 'around', 'about', 'after', 'before',
+        'during', 'since', 'until', 'till', 'against', 'toward', 'towards', 'within', 'beyond',
+        'beside', 'besides', 'behind', 'near', 'past', 'per', 'like', 'unlike', 'except',
+        'despite', 'via', 'as', 'than',
+        'and', 'or', 'but', 'nor', 'so', 'yet', 'if', 'unless', 'whether', 'that', 'which',
+        'who', 'whom', 'whose', 'what', 'whatever', 'whoever', 'whichever', 'when', 'whenever',
+        'where', 'wherever', 'why', 'how', 'however', 'because', 'although', 'though', 'while',
+        'whereas', 'once', 'lest', 'either', 'neither', 'both', 'not', 'only', 'also', 'still',
+        'then', 'thus', 'therefore', 'otherwise',
+        'i', 'me', 'my', 'mine', 'myself', 'you', 'your', 'yours', 'yourself', 'yourselves',
+        'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself', 'it', 'its', 'itself',
+        'we', 'us', 'our', 'ours', 'ourselves', 'they', 'them', 'their', 'theirs', 'themselves',
+        'this', 'these', 'those', 'one', 'ones', 'all', 'some', 'any', 'no', 'none', 'each',
+        'every', 'many', 'much', 'more', 'most', 'few', 'little', 'less', 'least', 'other',
+        'others', 'another', 'such', 'same', 'own', 'there', 'here',
+        'be', 'am', 'is', 'are', 'was', 'were', 'been', 'being', 'do', 'does', 'did', 'done',
+        'have', 'has', 'had', 'will', 'would', 'shall', 'should', 'can', 'could', 'may',
+        'might', 'must', 'ought', 'need', 'dare', 'used',
+    })
+
     def _suspected_ocr_misread(q, *, allow_uncertain=False):
         if (q.get('matched') or (not allow_uncertain and q.get('uncertain')) or q.get('teacher_edited') or q.get('confirmed')
                 or q.get('confirmed_blank') or q.get('score_override') is not None
@@ -1271,6 +1295,27 @@ def create_app(config=None):
                 return True
         if len(actual.split()) >= max(len(a.split()) for a in accepted) + 2:
             return True
+        # Grammar-specific OOD anomaly detection (catches OCR hallucinations like lunch/Nice/wrotil/maxed opted):
+        if q.get('kind') == 'grammar':
+            words = re.findall(r"[A-Za-z]+", actual_low)
+            hint = (q.get('hint') or '').strip().lower()
+            if not hint:
+                m_hint = re.search(rf'[（(]\s*{q.get("number")}\s*[)）]\s*[_＿]{{2,}}\s*[（(]([A-Za-z][A-Za-z -]{{0,39}})[)）]', q.get('context') or '')
+                if m_hint:
+                    hint = m_hint.group(1).strip().lower()
+            if hint:
+                hint_word = re.findall(r'[a-z]+', hint)
+                if hint_word and len(hint_word[0]) >= 4:
+                    stem = hint_word[0][:3] if len(hint_word[0]) >= 5 else hint_word[0][:2]
+                    has_stem = any(w.startswith(stem) for w in words)
+                    has_odd_extra = any((not w.startswith(stem)) and (w not in ENGLISH_FUNCTION_WORDS) for w in words)
+                    if not has_stem or has_odd_extra:
+                        return True
+            else:
+                ans_words = re.findall(r'[a-z]+', accepted[0].lower())
+                if ans_words and all(w in ENGLISH_FUNCTION_WORDS for w in ans_words):
+                    if not words or any(w not in ENGLISH_FUNCTION_WORDS for w in words):
+                        return True
         return False
 
     def _clearly_wrong_vlm_read(transcript, q):

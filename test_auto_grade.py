@@ -298,6 +298,35 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(after['reviews'][0]['score'],0)
         self.assertTrue(after['reviews'][1]['uncertain'])
 
+    def test_grammar_ood_anomaly_catches_implausible_ocr_reads_and_ignores_normal_wrong_answers(self):
+        task=self.post('/api/tasks',{'name':'Grammar OOD','questions':[
+            {'number':1,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':2,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+            {'number':4,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: 'lunch' (OOD non-function word on hintless blank -> caught!)
+        # Q2: 'before' (normal wrong function word -> NOT sent to VLM!)
+        # Q3: 'maxed opted' (missing 'adopt' stem on prompted blank -> caught!)
+        # Q4: 'adopted' (normal wrong tense containing 'adopt' stem -> NOT sent to VLM!)
+        blocks=self.blocks('1. lunch','2. before','3. maxed opted','4. adopted')
+        self.seed(sid,page['id'],blocks)
+        self.grade(sid)
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'until'},
+            {'number':3,'status':'readable','transcript':'have adopted'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items) as reread_mock:
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(reread_mock.call_args.args[2],[1,3])
+        self.assertEqual(res.json['resolved'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual([r['score'] for r in after['reviews']],[1,0,1,0])
+
 
 class AutoIdentityTests(unittest.TestCase):
     setUp = test_batch.BatchTests.setUp
