@@ -151,13 +151,14 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             record=owned(conn,iid);name=json.loads(record['result']).get('reference_image')
         if not name:abort(404)
         return send_file(uploads/name,mimetype='image/png',max_age=0)
-    @app.post('/api/practice/translation-image')
-    def image_submit():
+    def enqueue_image(*, incoming=None, raw_bytes=None, image_obj=None, kind='translation', points_raw='', requirements='', reference_answers='', answer_file=None, source_passage='', key_points=None, word_policy='', request_key='', source_id='', import_id='', check_unknown=True, shared_task=''):
         if not app.config.get('PRACTICE_DIRECT_ENABLED'):abort(409,description='本环境未启用直接图片试批')
-        key=request.form.get('request_key','');requirements=request.form.get('requirements','');kind=request.form.get('kind','translation');reference_answers=request.form.get('reference_answers','').strip()
-        source_passage=request.form.get('source_passage','').strip()
-        key_points=[t.strip() for t in request.form.get('key_points','').splitlines() if t.strip()]
-        word_policy=request.form.get('word_policy','').strip()
+        key=str(request_key or '');requirements=str(requirements or '');kind=str(kind or 'translation');reference_answers=str(reference_answers or '').strip()
+        source_passage=str(source_passage or '').strip()
+        shared_task=str(shared_task or '').strip()
+        if len(shared_task)>4000:abort(400,description='全组共用题目须在4000字以内')
+        key_points=[str(t).strip() for t in (key_points or []) if str(t).strip()]
+        word_policy=str(word_policy or '').strip()
         if kind not in ('translation','essay','summary'):abort(400,description='请选择支持的题型')
         if kind=='summary':
             if not source_passage or len(source_passage)>4000:abort(400,description='概要写作图片批改须提供 4000 字以内的阅读原文')
@@ -165,18 +166,21 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             policy_labels=dict(lenient='宽松练习（超词仅提醒，不扣分）',standard='常规模拟（超1–5词扣0.5分，超6词及以上扣1分）',strict='严苛考场（超1–10词扣1分，超11词及以上扣2分）')
             if word_policy in policy_labels:
                 requirements='\n'.join(part for part in (policy_labels[word_policy],requirements) if part)
-        try:points=points_to_cents(request.form.get('points',''))
+        try:points=points_to_cents(str(points_raw))
         except ValueError:abort(400,description='请填写有效的每题满分')
         if not 0<points<=100000 or not 1<=len(key)<=160 or len(requirements)>8000:abort(400,description='满分或要求无效')
-        answer_file=request.files.get('reference_image');answer_raw=b'';answer_image=None
+        answer_raw=b'';answer_image=None
         if answer_file and answer_file.filename:
             answer_raw=answer_file.read(10*1024*1024+1);answer_image,_=decode_photo(answer_raw,answer_file.filename)
         if reference_answers and answer_raw:abort(400,description='教师答案请选文字或图片其中一种，避免两份答案互相冲突')
         if kind=='translation' and not reference_answers and not answer_raw:abort(400,description='中译英批改需要教师参考答案；请粘贴文字或上传答案图片')
         if len(reference_answers)>20000:abort(400,description='教师参考答案过长，请按题号整理后重试')
-        incoming=request.files.get('image');source_id=request.form.get('source_practice_id','').strip();import_id=request.form.get('source_import_id','').strip()
-        if sum((bool(incoming and incoming.filename),bool(source_id),bool(import_id)))>1:abort(400,description='请只使用已保存原图或重新上传图片其中一种')
-        if incoming and incoming.filename:
+        source_id=str(source_id or '').strip();import_id=str(import_id or '').strip()
+        has_incoming=bool(incoming and getattr(incoming,'filename','')) or (raw_bytes is not None and image_obj is not None)
+        if sum((has_incoming,bool(source_id),bool(import_id)))>1:abort(400,description='请只使用已保存原图或重新上传图片其中一种')
+        if raw_bytes is not None and image_obj is not None:
+            raw,image=raw_bytes,image_obj
+        elif incoming and getattr(incoming,'filename',''):
             raw=incoming.read(10*1024*1024+1);image,_=decode_photo(raw,incoming.filename)
         elif source_id:
             try:source=dto(int(source_id))
@@ -191,7 +195,9 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             raw=(uploads/record['image']).read_bytes();image,_=decode_photo(raw,'saved-import.png')
         else:abort(400,description='请上传学生作业图片')
         if len(raw)+len(answer_raw)>20*1024*1024:abort(413,description='学生作业图与教师答案图合计不能超过20MB')
-        signature=sha256(raw+answer_raw+canonical(dict(kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_passage=source_passage,key_points=key_points,word_policy=word_policy,source_practice_id=source_id,source_import_id=import_id)).encode()).hexdigest()
+        signature_data=dict(kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_passage=source_passage,key_points=key_points,word_policy=word_policy,source_practice_id=source_id,source_import_id=import_id)
+        if shared_task:signature_data['shared_task']=shared_task
+        signature=sha256(raw+answer_raw+canonical(signature_data).encode()).hexdigest()
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             existing=conn.execute('SELECT * FROM practice_question_imports WHERE owner_id=? AND request_key=?',(g.teacher_id,key)).fetchone()
@@ -199,17 +205,37 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 if existing['image_hash']!=signature or json.loads(existing['result']).get('purpose') not in ('translation_image','practice_image'):abort(409,description='请求编号对应的图片或要求不同')
                 iid=existing['id']
             else:
-                unknown=conn.execute("SELECT id FROM practice_question_imports WHERE owner_id=? AND state IN ('requesting','unknown') AND json_extract(result,'$.purpose') IN ('translation_image','practice_image') LIMIT 1",(g.teacher_id,)).fetchone()
-                if unknown:abort(409,description='上一张图片请求结果未知，已保留记录；请先核查，不会自动重发')
+                if check_unknown:
+                    unknown=conn.execute("SELECT id FROM practice_question_imports WHERE owner_id=? AND state IN ('requesting','unknown') AND json_extract(result,'$.purpose') IN ('translation_image','practice_image') LIMIT 1",(g.teacher_id,)).fetchone()
+                    if unknown:abort(409,description='上一张图片请求结果未知，已保留记录；请先核查，不会自动重发')
                 name='practice-image-'+uuid4().hex+'.png';image.save(uploads/name,format='PNG')
                 reference_name='practice-reference-'+uuid4().hex+'.png' if answer_image else None
                 if answer_image:answer_image.save(uploads/reference_name,format='PNG')
                 prompt=page_prompt(kind,points/100,requirements,reference_answers,bool(answer_image),source_passage=source_passage,key_points=key_points)
+                if shared_task:prompt+='\n本照片仅是一份匿名样本的作答。以下教师提供的全组共用题目为本题唯一任务依据，不从照片中另猜题目；source_text逐字使用此题目：\n'+shared_task
                 data=dict(purpose='practice_image',kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_passage=source_passage,key_points=key_points,word_policy=word_policy,source_practice_id=int(source_id) if source_id else None,reference_image=reference_name,prompt=prompt,prompt_hash=sha256(prompt.encode()).hexdigest(),image_sha256=sha256((uploads/name).read_bytes()).hexdigest(),reference_image_sha256=sha256((uploads/reference_name).read_bytes()).hexdigest() if reference_name else None)
+                if shared_task:data['shared_task']=shared_task
                 iid=conn.execute("INSERT INTO practice_question_imports(owner_id,request_key,image_hash,image,state,result,created_at) VALUES(?,?,?,?,'queued',?,?)",(g.teacher_id,key,signature,name,canonical(data),stamp())).lastrowid
                 jid=conn.execute("INSERT INTO grading_jobs(owner_id,options,state,stage,message,photo_ids,grade_ids,total,created_at,updated_at) VALUES(?,?,'queued','practice_image','正在读取图片并批改','[]','[]',1,?,?)",(g.teacher_id,canonical(dict(image_import_id=iid)),stamp(),stamp())).lastrowid
                 data['job_id']=jid;conn.execute('UPDATE practice_question_imports SET result=? WHERE id=?',(canonical(data),iid))
-        runner.kick();return jsonify(view(iid)),202
+        runner.kick();return view(iid)
+
+    @app.post('/api/practice/translation-image')
+    def image_submit():
+        return jsonify(enqueue_image(
+            incoming=request.files.get('image'),
+            kind=request.form.get('kind','translation'),
+            points_raw=request.form.get('points',''),
+            requirements=request.form.get('requirements',''),
+            reference_answers=request.form.get('reference_answers',''),
+            answer_file=request.files.get('reference_image'),
+            source_passage=request.form.get('source_passage',''),
+            key_points=[t.strip() for t in request.form.get('key_points','').splitlines() if t.strip()],
+            word_policy=request.form.get('word_policy',''),
+            request_key=request.form.get('request_key',''),
+            source_id=request.form.get('source_practice_id',''),
+            import_id=request.form.get('source_import_id',''),
+        )),202
 
     def step(worker,job):
         iid=json.loads(job['options'])['image_import_id']
@@ -271,7 +297,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 if not isinstance(item,dict) or numbers.count(u['number'])!=1:raise ValueError('题号重复，未猜测对应')
                 if item.get('kind',data.get('kind'))!=data.get('kind'):raise ValueError('图片中混有不同题型，请按题型分别上传；原图已保留')
                 if item.get('status')!='readable':raise ValueError(item.get('feedback') or '题目或作答看不清，请对照原图')
-                source=item.get('source_text') or item.get('context');answer=item.get('student_answer')
+                source=data.get('shared_task') or item.get('source_text') or item.get('context');answer=item.get('student_answer')
                 if data.get('kind')=='essay' and not source:source='通用作文整体评分（未提供原题）'
                 if data.get('kind')=='summary' and not source:source='Summarize the main idea and the main point(s) of the passage in no more than 60 words.'
                 if not isinstance(source,str) or not source.strip() or len(source)>4000 or not isinstance(answer,str) or not answer.strip() or len(answer)>20000:raise ValueError('缺少可核验的题目或学生作答')
@@ -305,4 +331,4 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             with db() as conn:conn.execute('UPDATE practice_question_imports SET result=? WHERE id=?',(canonical(data),iid))
         with db() as conn:conn.execute("UPDATE practice_question_imports SET state='succeeded',result=? WHERE id=?",(canonical(data),iid))
         worker.save(job,state='done',completed=1,message='图片已处理，请查看逐题建议与未完成项。')
-    app.extensions['practice_image_step']=step
+    app.extensions.update(practice_image_step=step,practice_image_enqueue=enqueue_image,practice_image_view=view)

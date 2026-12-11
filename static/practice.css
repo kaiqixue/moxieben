@@ -108,3 +108,9 @@
 .practice-shell .practice-grade{margin-top:4px}
 .sr-batch-page + .sr-batch-page { margin-top: 24px; padding-top: 24px; border-top: 2px dashed #cbd5e1; }
 @media print { .sr-batch-page { break-after: page; page-break-after: always; margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; } .sr-batch-page:last-child { break-after: auto; page-break-after: auto; } }
+.practice-samples { background: #FAF9F7; }
+.practice-samples [aria-pressed="true"] { color: #6E529B; border-color: #6E529B; }
+.practice-samples progress { width: 100%; accent-color: #6E529B; }
+.practice-samples [data-ref] { width: 7rem; }
+.sample-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; margin-top: 12px; }
+.sample-photos img, .sample-thumb { width: 72px; height: 60px; object-fit: contain; }

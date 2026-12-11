@@ -21,7 +21,7 @@ const PracticeEntry = (() => {
   function tabMarkup(active) {
     return '<nav class="entry-tabs" aria-label="批改题型"><span class="entry-slider" aria-hidden="true"></span>' +
       Object.entries(modes).map(([id, mode]) => `<a data-nav data-entry-kind="${id}" href="/practice?kind=${id}" ${active===id?'aria-current="page"':''}>${mode.label}</a>`).join('') +
-      `<a data-nav data-entry-kind="mixed" href="/practice?view=batch&combined=1" ${active==='mixed'?'aria-current="page"':''}>综合作业</a></nav>`;
+      `<a data-nav data-entry-kind="mixed" href="/practice?view=batch&combined=1" ${active==='mixed'?'aria-current="page"':''}>综合作业</a><a data-nav data-entry-kind="samples" href="/practice?view=samples" ${active==='samples'?'aria-current="page"':''}>批量样本</a></nav>`;
   }
   function slider() {
     const nav=q('.entry-tabs'), active=nav?.querySelector('[aria-current="page"]'), pill=nav?.querySelector('.entry-slider');

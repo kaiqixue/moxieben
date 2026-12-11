@@ -1,0 +1,16 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const code=fs.readFileSync('static/practice-samples.js','utf8');
+const scope={escapeHTML:x=>String(x),numberText:x=>String(x)};
+vm.createContext(scope);
+vm.runInContext(code.replace('return {render};','return {render,parseText,csvAnswers};')+';this.samples=PracticeSamples;',scope);
+const parsed=scope.samples.parseText('=== A ===\nFirst paragraph.\n\nSecond paragraph.\n=== B ===\nAnother answer.');
+assert.equal(parsed.length,2);assert.equal(parsed[0].text,'First paragraph.\n\nSecond paragraph.');
+assert.equal(scope.samples.parseText('One.\n\nParagraph.\n---\nTwo.').length,2);
+assert.equal(scope.samples.parseText('One.\n\nTwo.').length,2);
+const csv=scope.samples.csvAnswers('answer\n"First, answer.\nSecond paragraph."\n"A ""quoted"" answer."');
+assert.equal(csv.length,2);assert.equal(csv[0],'First, answer.\nSecond paragraph.');
+assert.equal(csv[1],'A "quoted" answer.');
+assert.throws(()=>scope.samples.csvAnswers('answer,label\nhello,A'),/一列/);
+assert.throws(()=>scope.samples.csvAnswers('"Unclosed'),/引号/);
+console.log('8 sample import checks passed (no browser, no network).');

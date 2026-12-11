@@ -63,7 +63,7 @@ const Practice=(()=>{
     for(const el of $$('[data-question-field]',form)){const name=el.dataset.questionField;el.hidden=!allowed.includes(name);form.elements[name].required=required.includes(name);$(core.includes(name)?'#practice-core-fields':'#practice-optional-fields').append(el);}
   }
   function workbenchTabs(active){
-    const tabs=[['essay','作文批改','/practice'],['translation','中译英批改','/practice?kind=translation'],['summary','概要写作','/practice?kind=summary'],['batch','综合作业','/practice?view=batch']];
+    const tabs=[['essay','作文批改','/practice'],['translation','中译英批改','/practice?kind=translation'],['summary','概要写作','/practice?kind=summary'],['batch','综合作业','/practice?view=batch'],['samples','批量样本批改','/practice?view=samples']];
     return '<nav class="practice-modes" aria-label="批改题型">'+tabs.map(([kind,label,url])=>
       '<a data-nav href="'+url+'" data-workbench-kind="'+kind+'"'+(active===kind?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>';
   }
@@ -637,7 +637,7 @@ const Practice=(()=>{
     if(typeof dialog.showModal==='function'){if(!dialog.open)dialog.showModal();}
     else dialog.setAttribute('open','');
   }
-  function openBatchStudentReport(items,headingTitle=''){
+  function openBatchStudentReport(items,headingTitle='',groupLabel='全班'){
     if(!Array.isArray(items)||!items.length)return;
     let printRoot=document.getElementById('student-report-print-root');
     if(!printRoot){printRoot=document.createElement('div');printRoot.id='student-report-print-root';document.body.append(printRoot);}
@@ -652,7 +652,7 @@ const Practice=(()=>{
       });
     }
     const barTitle=dialog.querySelector('.sr-dialog-bar strong');
-    if(barTitle)barTitle.textContent=`全班学生版 PDF 预览（共 ${items.length} 份${headingTitle?' · '+headingTitle:''}）`;
+    if(barTitle)barTitle.textContent=`${groupLabel}学生版 PDF 预览（共 ${items.length} 份${headingTitle?' · '+headingTitle:''}）`;
     const hasEssay=items.some(it=>(it.question?.kind||it.kind)==='essay');
     const hasSample=items.some(it=>it.native?.ai_result?.sample_summary||it.question?.answer);
     const radarOpt=dialog.querySelector('[data-sr-opt="radar"]');

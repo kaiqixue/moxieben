@@ -22,7 +22,7 @@ f=form('summary_cloze','s1: worked');f.elements.template.value='They {{s1}} toge
 nodes.get('#entry-ocr-confirm').hidden=false;
 assert.throws(()=>sandbox.adapter.validate(form('essay')),/对照原图/);
 nodes.get('#entry-verified').checked=true;assert.equal(sandbox.adapter.validate(form('essay')),false);
-const tabs=sandbox.adapter.tabMarkup('application');assert.equal((tabs.match(/data-entry-kind=/g)||[]).length,6);assert.match(tabs,/kind=application[^>]*aria-current="page"/);
+const tabs=sandbox.adapter.tabMarkup('application');assert.equal((tabs.match(/data-entry-kind=/g)||[]).length,7);assert.match(tabs,/kind=application[^>]*aria-current="page"/);assert.match(tabs,/view=samples/);
 assert.equal(sandbox.adapter.slotAnswers('s1: worked','They {{s1}}.').s1,'worked');
 assert.throws(()=>sandbox.adapter.slotAnswers('s2: worked','They {{s1}}.'),/空号/);
 assert.throws(()=>sandbox.adapter.slotAnswers('s1: worked\ns1: run','They {{s1}}.'),/空号/);

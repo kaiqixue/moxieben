@@ -245,7 +245,7 @@ async function route() {
     if (await routeClasses(path)) return;
     if (path === '/ai-settings') { await renderAISettings(); return; }
     if (path === '/settings') { await renderSettings(); return; }
-    if (path === '/practice') { if(new URLSearchParams(location.search).get('view')==='image')await PracticeImage.render();else{await Practice.render();PracticeImage.entry();} return; }
+    if (path === '/practice') { const params=new URLSearchParams(location.search); if(params.get('view')==='samples'||params.has('sample_set')){await PracticeSamples.render();return;} if(new URLSearchParams(location.search).get('view')==='image')await PracticeImage.render();else{await Practice.render();PracticeImage.entry();} return; }
     if (path === '/tasks/new') { renderNewTask(); await Workbench.mountCreation(); return; }
     const taskMatch = path.match(/^\/tasks\/(\d+)\/?$/);
     const submissionMatch = path.match(/^\/submissions\/(\d+)\/?$/);
