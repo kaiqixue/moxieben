@@ -109,6 +109,13 @@ def local_tenant_dir():
 
 def create_app(config=None):
     app = Flask(__name__)
+    @app.url_defaults
+    def _static_asset_version(endpoint, values):
+        if endpoint == 'static' and 'filename' in values and not values.get('v'):
+            try:
+                values['v'] = str(int((Path(app.static_folder) / values['filename']).stat().st_mtime))
+            except OSError:
+                pass
     app.config.update(DATA_DIR=str(ROOT / 'data'), CSRF_TOKEN=secrets.token_hex(32),
                       MAX_CONTENT_LENGTH=IMAGE_LIMIT + 256 * 1024)
     if config:

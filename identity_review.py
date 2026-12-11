@@ -225,6 +225,45 @@ def _candidate_conflict(candidate, original, review, students, *, used=None):
                for e in prior_evidence if e['candidates'])
 
 
+def _complementary_match(original, review, students, *, used=None):
+    """ROVER-style cross-engine character coverage: OCR + AI err at different positions and cover all >=3 chars."""
+    used_ids = set(used or ())
+    if (original.get('exact_id') or original['blocked'] or review.get('class_conflict')
+            or review.get('read_code') or original.get('code')):
+        return None
+    verification = review.get('verification') or {}
+    if (verification.get('result') or {}).get('decision') == 'none':
+        return None
+    ai_name = str(review.get('read_name') or '').strip()
+    ocr_names = [str(n).strip() for n in (original.get('names') or []) if str(n).strip()]
+    if not ai_name or not ocr_names:
+        return None
+    ai_cmp = comparable_name(ai_name)
+    ocr_pairs = [(n, comparable_name(n)) for n in ocr_names]
+    all_student_cmps = {comparable_name(s['name']) for s in students if s.get('name')}
+    if ai_cmp in all_student_cmps or any(oc in all_student_cmps for _, oc in ocr_pairs):
+        return None
+    matches = []
+    for s in students:
+        if s['id'] in used_ids or not s.get('name'):
+            continue
+        target = comparable_name(s['name'])
+        if len(target) < 3 or sum(comparable_name(x['name']) == target for x in students if x.get('name')) != 1:
+            continue
+        if len(ai_cmp) != len(target) or sum(a != t for a, t in zip(ai_cmp, target)) != 1:
+            continue
+        covered_ocr = next(
+            (raw_n for raw_n, oc in ocr_pairs
+             if len(oc) == len(target)
+             and sum(o != t for o, t in zip(oc, target)) == 1
+             and all(o == t or a == t for o, a, t in zip(oc, ai_cmp, target))),
+            None,
+        )
+        if covered_ocr and not _candidate_conflict({'id': s['id']}, original, review, students, used=used_ids):
+            matches.append((s, covered_ocr, ai_name))
+    return matches[0] if len(matches) == 1 else None
+
+
 def reconcile(original, review, students, *, used=None):
     """Combine independent readings; global matching still enforces photo uniqueness."""
     if not review or review.get('status') not in ('completed','inconclusive'):
@@ -302,6 +341,10 @@ def reconcile(original, review, students, *, used=None):
         single_reason='相近姓名经签名逐字核验一致，本班最佳候选唯一；仍检查重复照片，可更正。'
         result.update(exact_id=verified_target['id'],blocked=False,method='ai_identity',
                       reason=roster_reason if verification.get('mode')=='roster' else single_reason)
+    elif (comp := _complementary_match(original, review, students, used=used_ids)) and len(unlinked_best) == 1 and unlinked_best[0]['id'] == comp[0]['id']:
+        comp_student, comp_ocr, comp_ai = comp
+        result.update(exact_id=comp_student['id'], blocked=False, method='ai_identity',
+                      reason=f'原始 OCR（{comp_ocr}）与 AI 复读（{comp_ai}）逐字互补完全覆盖本班唯一学生「{comp_student["name"]}」，无冲突；仍检查重复照片，可更正。')
     elif not name and not code:
         result['reason']='AI 未读清姓名和学号，请对照原图手动确认。'
     elif len(best)>1:

@@ -537,6 +537,42 @@ class IdentityReviewTests(unittest.TestCase):
             with self.assertRaises(VisualReviewError):
                 verify_from_roster({},b'fake',['张同学','李同学'])
 
+    def test_rover_complementary_ocr_and_ai_auto_matches_and_skips_second_verify(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈铂豪',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('陈思远',self.students[1]['id']))
+        # OCR reads 汝铂豪 (misses pos 0), AI reads 沈锦豪 (misses pos 1) -> 100% complementary coverage of 沈铂豪
+        pid=self.photo('汝铂豪')
+        ai_low=json.dumps(dict(name='沈锦豪',student_code='',class_name='',confidence='low'))
+        with patch('settings._chat',side_effect=[ai_low,ai_low]) as model:
+            res=self.post(f'/api/batch-photos/{pid}/identity-review',{})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(model.call_count,2)  # No 3rd verification call needed!
+        self.assertIsNotNone(res.json['submission_id'])
+        self.assertEqual(res.json['suggested_student_id'],self.students[0]['id'])
+
+    def test_rover_complementary_guards_short_names_same_pos_errors_and_competing_students(self):
+        from identity_matching import identity_evidence
+        from identity_review import reconcile, _response_object
+        # 1. Two-char name must NOT auto-match
+        students2=[dict(id=1,student_code='01',name='张伟')]
+        orig2=identity_evidence([{'text':'姓名：章伟'}],students2)
+        res2=reconcile(orig2,dict(status='inconclusive',read_name='张纬',read_code='',confidence='low'),students2)
+        self.assertIsNone(res2['exact_id'])
+        # 2. Same-position error (both miss pos 0: 汝铂豪 & 沐铂豪) must NOT auto-match
+        students3=[dict(id=1,student_code='01',name='沈铂豪')]
+        orig3=identity_evidence([{'text':'姓名：汝铂豪'}],students3)
+        res3=reconcile(orig3,dict(status='inconclusive',read_name='沐铂豪',read_code='',confidence='low'),students3)
+        self.assertIsNone(res3['exact_id'])
+        # 3. Competing student matching AI read (沈锦豪 exists in class!) must NOT auto-match
+        students_comp=[dict(id=1,student_code='01',name='沈铂豪'),dict(id=2,student_code='02',name='沈锦豪')]
+        orig_c=identity_evidence([{'text':'姓名：汝铂豪'}],students_comp)
+        res_c=reconcile(orig_c,dict(status='inconclusive',read_name='沈锦豪',read_code='',confidence='low'),students_comp)
+        self.assertIsNone(res_c['exact_id'])
+        # 4. Tolerant JSON parsing handles prose around JSON object
+        parsed=_response_object('核验结果如下：\n{"name":"费一山","decision":"match","confidence":"high","evidence":"清晰"}\n以上。')
+        self.assertEqual(parsed['name'],'费一山')
+
 
 if __name__ == '__main__':
     unittest.main()
