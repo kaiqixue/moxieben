@@ -198,3 +198,33 @@ class PaddleCloudTests(unittest.TestCase):
             linked=post(f"/api/batch-photos/{photo['id']}/confirm",{'assignment_student_id':assignment['students'][0]['id'],'confirmed':True})
             post(f"/api/pages/{linked['page_id']}/ocr",{})
             self.assertEqual(engine.call_count,2)
+
+    def test_large_png_compressed_to_jpeg_scales_boxes_and_get_retries(self):
+        import paddle_cloud, requests
+        big_path = Path(self.tmp.name) / 'big.png'
+        Image.new('RGB', (3024, 3024), 'white').save(big_path, format='PNG')
+        upload_bytes, upload_name, upload_mime, orig_w, orig_h, send_w, send_h = paddle_cloud._prepare_upload(big_path)
+        self.assertEqual((orig_w, orig_h), (3024, 3024))
+        self.assertEqual((send_w, send_h), (2200, 2200))
+        self.assertEqual(upload_name, 'photo.jpg')
+        self.assertEqual(upload_mime, 'image/jpeg')
+        self.assertLess(len(upload_bytes), 512 * 1024)
+
+        raw = json.dumps({'result': {'layoutParsingResults': [{
+            'prunedResult': {'doc_preprocessor_res': {'angle': 0}, 'parsing_res_list': [
+                {'block_order': 0, 'block_content': '1. hello', 'block_bbox': [110, 220, 1100, 440]}
+            ]},
+            'markdown': {'text': '1. hello'}
+        }]}}).encode('utf-8')
+        parsed = paddle_cloud._parse_result(raw, orig_w, orig_h, send_width=send_w, send_height=send_h)
+        self.assertEqual(parsed['blocks'][0]['box'], [151, 302, 1512, 605])
+
+        done = self.response({'data': {'jobId': 'j-retry', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
+        get_seq = [requests.ConnectionError('transient drop'), done, self.response(text=raw.decode('utf-8'))]
+        with patch('paddle_cloud.requests.post', return_value=self.response({'data': {'jobId': 'j-retry'}})) as post_mock, \
+             patch('paddle_cloud.requests.get', side_effect=get_seq) as get_mock, \
+             patch('paddle_cloud.time.sleep'):
+            res = paddle_cloud.recognize(big_path, self.config)
+        self.assertEqual(post_mock.call_count, 1)
+        self.assertEqual(get_mock.call_count, 3)
+        self.assertEqual(res['blocks'][0]['box'], [151, 302, 1512, 605])
