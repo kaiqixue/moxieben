@@ -327,6 +327,44 @@ class AutoGradeTests(unittest.TestCase):
         after=self.client.get(f'/api/submissions/{sid}').json
         self.assertEqual([r['score'] for r in after['reviews']],[1,0,1,0])
 
+    def test_ood_vlm_ambiguous_or_still_ood_flags_uncertain_instead_of_silent_zero(self):
+        task=self.post('/api/tasks',{'name':'Grammar OOD Uncertain Fallback','questions':[
+            {'number':1,'kind':'grammar','answer':'is favored','points':1,'hint':'favor'},
+            {'number':2,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'until','points':1,'hint':''},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: 'favored is a kind of code' (OOD) -> VLM returns 'ambiguous' -> must become uncertain!
+        # Q2: 'lunch' (OOD) -> VLM returns 'learn' (still OOD on hintless blank) -> must become uncertain!
+        # Q3: 'before' (normal wrong) -> NOT sent to VLM, stays 0 pts & certain.
+        blocks=self.blocks('1. favored is a kind of code','2. lunch','3. before')
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        self.assertFalse(graded['reviews'][0]['uncertain'])
+        self.assertFalse(graded['reviews'][1]['uncertain'])
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'ambiguous','transcript':''},
+            {'number':2,'status':'readable','transcript':'learn'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items) as reread_mock:
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(reread_mock.call_args.args[2],[1,2])
+        self.assertEqual(res.json['resolved'],0)
+        self.assertEqual(res.json['pending'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertTrue(after['reviews'][0]['uncertain'])
+        self.assertIsNone(after['reviews'][0]['score'])
+        self.assertIn('涂改或字迹难辨',after['reviews'][0]['auto_result']['reason'])
+        self.assertTrue(after['reviews'][1]['uncertain'])
+        self.assertIsNone(after['reviews'][1]['score'])
+        self.assertIn('learn',after['reviews'][1]['auto_result']['reason'])
+        self.assertFalse(after['reviews'][2]['uncertain'])
+        self.assertEqual(after['reviews'][2]['score'],0)
+        self.assertFalse(after['is_final'])
+
 
 class AutoIdentityTests(unittest.TestCase):
     setUp = test_batch.BatchTests.setUp

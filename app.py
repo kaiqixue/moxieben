@@ -1482,6 +1482,7 @@ def create_app(config=None):
                 saved = reused = resolved = 0
                 records = []
                 decisions = []
+                flagged_uncertain = False
                 for q in candidates:
                     current_q = latest_q[q['question_id']]
                     if visual_revision(detail,q,revisions) != visual_revision(latest,current_q,review_page_revision(conn,sid)):
@@ -1530,17 +1531,26 @@ def create_app(config=None):
                         and _clearly_wrong_vlm_read(item['transcript'], current_q))
                     if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or both_reject_resolved:
                         decisions.append((current_q, result, vid))
+                    elif not current_q['uncertain'] and _suspected_ocr_misread(current_q) and error_code is None:
+                        vlm_still_ood = readable and _suspected_ocr_misread(dict(current_q, transcript=item['transcript']))
+                        if (not readable and item.get('status') in ('ambiguous', 'unreadable')) or vlm_still_ood:
+                            flagged = dict(evidence, uncertain=True,
+                                reason=(f'AI 视觉复读为「{item["transcript"]}」，仍疑似涂改或字迹潦草，请对照原图确认。'
+                                        if vlm_still_ood else 'AI 视觉复读发现涂改或字迹难辨，请对照原图确认。'))
+                            conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
+                                         (dumps(flagged), sid, q['question_id']))
+                            flagged_uncertain = True
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)
                     resolved += 1
-                if decisions:
+                if decisions or flagged_uncertain:
                     # All suggestions came from the same unchanged snapshot; our audit events must not invalidate siblings.
                     fresh = submission_detail(conn,sid)
                     fresh_q = {q['question_id']:q for q in fresh['reviews']}
                     for vid,qid in records:
                         conn.execute('UPDATE visual_suggestions SET revision=? WHERE id=?',
                             (visual_revision(fresh,fresh_q[qid],review_page_revision(conn,sid)),vid))
-                remaining = fresh if decisions else latest
+                remaining = fresh if (decisions or flagged_uncertain) else latest
                 candidate_ids = {q['question_id'] for q in candidates}
                 pending = sum(q['question_id'] in candidate_ids and q['uncertain'] and not q['confirmed']
                               and not q['teacher_edited'] for q in remaining['reviews'])
