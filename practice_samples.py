@@ -7,6 +7,7 @@ from hashlib import sha256
 
 from flask import Response, abort, g, jsonify, request
 from grading_jobs import active_submission_job
+from practice_image import extract_inline_points_cents, parse_translation_tasks
 from scoring_snapshot import canonical
 from scoring_contract import points_to_cents
 from werkzeug.exceptions import HTTPException
@@ -88,7 +89,25 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             abort(404, description='未找到该批量样本组')
         return dict(s)
 
-    def _item_dto(conn, item_row, points_cents):
+    def _multi_translation_meta(kind, cfg, base_points_cents):
+        if kind != 'translation':
+            return None
+        q_pts = cfg.get('question_points')
+        q_nums = cfg.get('question_numbers')
+        if isinstance(q_pts, dict) and len(q_pts) >= 2:
+            nums = [str(n) for n in q_nums] if isinstance(q_nums, list) and len(q_nums) == len(q_pts) else [str(k) for k in q_pts]
+            clean = {str(k): int(v) for k, v in q_pts.items()}
+            return dict(numbers=nums, question_points=clean, total_points_cents=sum(clean.values()))
+        try:
+            tasks = parse_translation_tasks(cfg.get('source_text') or '')
+        except ValueError:
+            tasks = {}
+        if len(tasks) >= 2:
+            derived = {n: extract_inline_points_cents(txt) or base_points_cents for n, txt in tasks.items()}
+            return dict(numbers=list(tasks.keys()), question_points=derived, total_points_cents=sum(derived.values()))
+        return None
+
+    def _item_dto(conn, item_row, points_cents, multi_meta=None):
         item = dict(item_row)
         out = dict(
             id=item['id'],
@@ -111,6 +130,8 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             native=None,
             question=None,
             binding=None,
+            sub_items=[],
+            recomputable=False,
         )
         if item.get('error'):
             out.update(state='failed',error=item['error'])
@@ -166,42 +187,103 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             img_view = app.extensions['practice_image_view'](item['image_import_id'])
             out['image_url'] = img_view.get('image_url')
             items = img_view.get('items') or []
-            multiple_responses = img_view.get('state') == 'succeeded' and len(items) != 1
-            first = items[0] if items else None
-            if first and not multiple_responses:
-                first_native = first.get('native') or {}
-                first_ai = first_native.get('ai_result') or {}
-                out.update(
-                    practice_id=first.get('practice_id') or item['practice_id'],
-                    suggested_score_cents=first.get('suggested_score_cents'),
-                    transcript=first.get('transcript') or first.get('student_answer') or '',
-                    feedback=first.get('feedback') or first_ai.get('feedback') or '',
-                    priority_action=first.get('priority_action') or (first_ai.get('next_steps') or [''])[0],
-                    component_reviews=first.get('component_reviews') or first_ai.get('component_reviews') or {},
-                    errors=first.get('errors') or first_ai.get('errors') or [],
-                    projection=first.get('projection'),
-                    native=first_native,
-                    question=first.get('question'),
-                    binding=first.get('binding'),
-                    error=first.get('error') or '',
-                )
             st = img_view.get('state') or 'queued'
-            if multiple_responses:
-                out['state'] = 'failed'
-                out['error'] = f'这张照片识别出 {len(items)} 份作答；每张样本照片须对应一份作答，请裁成单份后重新提交。'
-            elif st == 'requesting':
-                out['state'] = 'running'
-            elif st == 'succeeded':
-                if out['suggested_score_cents'] is not None:
-                    out['state'] = 'succeeded'
+            if multi_meta:
+                q_pts_map = multi_meta['question_points']
+                sub_items = []
+                for sub in items:
+                    sub_native = sub.get('native') or {}
+                    sub_ai = sub_native.get('ai_result') or {}
+                    num = str(sub.get('number') or '')
+                    sub_items.append(dict(
+                        number=num,
+                        practice_id=sub.get('practice_id'),
+                        suggested_score_cents=sub.get('suggested_score_cents'),
+                        max_points_cents=q_pts_map.get(num, sub.get('max_points_cents') or points_cents),
+                        source_text=sub.get('source_text') or '',
+                        transcript=sub.get('transcript') or sub.get('student_answer') or '',
+                        reference_answer=sub.get('reference_answer') or '',
+                        feedback=sub.get('feedback') or sub_ai.get('feedback') or '',
+                        priority_action=sub.get('priority_action') or (sub_ai.get('next_steps') or [''])[0],
+                        component_reviews=sub.get('component_reviews') or sub_ai.get('component_reviews') or {},
+                        errors=sub.get('errors') or sub_ai.get('errors') or [],
+                        projection=sub.get('projection'),
+                        native=sub_native,
+                        question=sub.get('question'),
+                        binding=sub.get('binding'),
+                        error=sub.get('error') or '',
+                    ))
+                out['sub_items'] = sub_items
+                expected_count = len(multi_meta['numbers'])
+                if st == 'requesting':
+                    out['state'] = 'running'
+                elif st == 'succeeded':
+                    scored = [s for s in sub_items if s['suggested_score_cents'] is not None]
+                    failed_subs = [s for s in sub_items if s['suggested_score_cents'] is None]
+                    if sub_items and not failed_subs and len(sub_items) <= expected_count:
+                        out['state'] = 'succeeded'
+                        out['suggested_score_cents'] = sum(s['suggested_score_cents'] for s in scored)
+                        out['practice_id'] = scored[0].get('practice_id')
+                        out['projection'] = scored[0].get('projection')
+                        out['transcript'] = '\n'.join(f"{s['number']}. {s['transcript']}" for s in sub_items if s['transcript'])
+                        out['feedback'] = '；'.join(f"第{s['number']}题：{s['feedback']}" for s in sub_items if s['feedback'])
+                    else:
+                        out['state'] = 'failed'
+                        if len(sub_items) > expected_count:
+                            out['error'] = f'这张照片识别出 {len(sub_items)} 题，超出本题组设定的 {expected_count} 题；请检查照片是否拍到多份卷子。'
+                        elif failed_subs:
+                            out['error'] = '；'.join(f"第{s['number']}题：{s['error'] or '未出分'}" for s in failed_subs)
+                        else:
+                            out['error'] = img_view.get('error') or '图片已识别但未能生成建议分'
+                        if img_view.get('has_raw_response'):
+                            out['recomputable'] = True
+                elif st in ('failed', 'unknown'):
+                    out['state'] = st
+                    out['error'] = img_view.get('error') or '图片批改未完成'
+                    if img_view.get('can_recheck') or img_view.get('has_raw_response'):
+                        out['recomputable'] = True
                 else:
-                    out['state'] = 'failed'
-                    out['error'] = out['error'] or img_view.get('error') or '图片已识别但未能生成建议分'
-            elif st in ('failed', 'unknown'):
-                out['state'] = st
-                out['error'] = img_view.get('error') or out['error'] or '图片批改未完成'
+                    out['state'] = 'queued'
             else:
-                out['state'] = 'queued'
+                multiple_responses = st == 'succeeded' and len(items) != 1
+                first = items[0] if items else None
+                if first and not multiple_responses:
+                    first_native = first.get('native') or {}
+                    first_ai = first_native.get('ai_result') or {}
+                    out.update(
+                        practice_id=first.get('practice_id') or item['practice_id'],
+                        suggested_score_cents=first.get('suggested_score_cents'),
+                        transcript=first.get('transcript') or first.get('student_answer') or '',
+                        feedback=first.get('feedback') or first_ai.get('feedback') or '',
+                        priority_action=first.get('priority_action') or (first_ai.get('next_steps') or [''])[0],
+                        component_reviews=first.get('component_reviews') or first_ai.get('component_reviews') or {},
+                        errors=first.get('errors') or first_ai.get('errors') or [],
+                        projection=first.get('projection'),
+                        native=first_native,
+                        question=first.get('question'),
+                        binding=first.get('binding'),
+                        error=first.get('error') or '',
+                    )
+                if multiple_responses:
+                    out['state'] = 'failed'
+                    out['error'] = f'这张照片识别出 {len(items)} 份作答；每张样本照片须对应一份作答，请裁成单份后重新提交。'
+                elif st == 'requesting':
+                    out['state'] = 'running'
+                elif st == 'succeeded':
+                    if out['suggested_score_cents'] is not None:
+                        out['state'] = 'succeeded'
+                    else:
+                        out['state'] = 'failed'
+                        out['error'] = out['error'] or img_view.get('error') or '图片已识别但未能生成建议分'
+                        if img_view.get('has_raw_response'):
+                            out['recomputable'] = True
+                elif st in ('failed', 'unknown'):
+                    out['state'] = st
+                    out['error'] = img_view.get('error') or out['error'] or '图片批改未完成'
+                    if img_view.get('can_recheck'):
+                        out['recomputable'] = True
+                else:
+                    out['state'] = 'queued'
 
         if out['suggested_score_cents'] is not None and out['teacher_ref_score_cents'] is not None:
             out['diff_cents'] = out['suggested_score_cents'] - out['teacher_ref_score_cents']
@@ -210,13 +292,14 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
         out['max_points_cents'] = points_cents
         return out
 
-    def _summarize(items):
+    def _summarize(items, multi_meta=None):
         total = len(items)
         succeeded_scores = [it['suggested_score_cents'] for it in items if it['state'] == 'succeeded' and it['suggested_score_cents'] is not None]
         failed_count = sum(1 for it in items if it['state'] in ('failed', 'unknown'))
         pending_count = sum(1 for it in items if it['state'] in ('queued', 'running'))
         completed_count = total - pending_count
         diffs = [it['diff_cents'] for it in items if it.get('diff_cents') is not None]
+        recomputable_count = sum(1 for it in items if it.get('recomputable'))
         band_counts = {}
         for it in items:
             for dimension, review in (it.get('component_reviews') or {}).items():
@@ -224,12 +307,28 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                 if band:
                     counts=band_counts.setdefault(dimension,{})
                     counts[band]=counts.get(band,0)+1
+        question_stats = []
+        if multi_meta:
+            for num in multi_meta['numbers']:
+                scores = [
+                    sub['suggested_score_cents']
+                    for it in items
+                    for sub in (it.get('sub_items') or [])
+                    if str(sub.get('number')) == str(num) and sub.get('suggested_score_cents') is not None
+                ]
+                question_stats.append(dict(
+                    number=num,
+                    max_points_cents=multi_meta['question_points'].get(num),
+                    succeeded=len(scores),
+                    avg_score_cents=round(sum(scores) / len(scores)) if scores else None,
+                ))
         return dict(
             total=total,
             completed=completed_count,
             succeeded=len(succeeded_scores),
             failed=failed_count,
             pending=pending_count,
+            recomputable_count=recomputable_count,
             avg_score_cents=round(sum(succeeded_scores) / len(succeeded_scores)) if succeeded_scores else None,
             min_score_cents=min(succeeded_scores) if succeeded_scores else None,
             max_score_cents=max(succeeded_scores) if succeeded_scores else None,
@@ -237,23 +336,28 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             mae_cents=round(sum(abs(d) for d in diffs) / len(diffs)) if diffs else None,
             mean_bias_cents=round(sum(diffs) / len(diffs)) if diffs else None,
             band_counts=band_counts,
+            question_stats=question_stats,
         )
 
     def view_set(sid):
         with db() as conn:
             s = owned_set(conn, sid)
             rows = conn.execute('SELECT * FROM practice_sample_items WHERE set_id=? ORDER BY seq, id', (sid,)).fetchall()
-            pts_cents = points_to_cents(s['points'])
-            items = [_item_dto(conn, r, pts_cents) for r in rows]
-        cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
-        summary = _summarize(items)
+            cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
+            base_pts_cents = points_to_cents(s['points'])
+            multi_meta = _multi_translation_meta(s['kind'], cfg, base_pts_cents)
+            pts_cents = multi_meta['total_points_cents'] if multi_meta else base_pts_cents
+            items = [_item_dto(conn, r, pts_cents, multi_meta=multi_meta) for r in rows]
+        summary = _summarize(items, multi_meta=multi_meta)
         return dict(
             set=dict(
                 id=s['id'],
                 kind=s['kind'],
                 kind_label=KIND_LABELS.get(s['kind'], s['kind']),
                 title=s['title'],
-                points=s['points'],
+                points=pts_cents / 100,
+                question_points=multi_meta['question_points'] if multi_meta else {},
+                question_numbers=multi_meta['numbers'] if multi_meta else [],
                 source_type=s['source_type'],
                 total_count=s['total_count'],
                 created_at=s['created_at'],
@@ -300,6 +404,51 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
     @app.get('/api/practice/sample-sets/<int:sid>')
     def get_sample_set(sid):
         return jsonify(view_set(sid))
+
+    @app.post('/api/practice/sample-sets/<int:sid>/recompute')
+    def recompute_sample_set(sid):
+        requeued = 0
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            owned_set(conn, sid)
+            rows = conn.execute(
+                "SELECT image_import_id FROM practice_sample_items WHERE set_id=? AND source_type='image' AND image_import_id IS NOT NULL ORDER BY seq, id",
+                (sid,),
+            ).fetchall()
+            for r in rows:
+                iid = r['image_import_id']
+                imp = conn.execute(
+                    'SELECT id, state, result FROM practice_question_imports WHERE id=? AND owner_id=?',
+                    (iid, g.teacher_id),
+                ).fetchone()
+                if not imp:
+                    continue
+                data = json.loads(imp['result'])
+                if not data.get('raw_response'):
+                    continue
+                imp_items = data.get('items') or []
+                needs = imp['state'] == 'failed' or not imp_items or any(
+                    not isinstance(u, dict) or not u.get('practice_id') or u.get('error') for u in imp_items
+                )
+                if not needs:
+                    continue
+                jid = data.get('job_id')
+                job = conn.execute('SELECT state FROM grading_jobs WHERE id=? AND owner_id=?', (jid, g.teacher_id)).fetchone() if jid else None
+                if not job or job['state'] in ('queued', 'running'):
+                    continue
+                data['recompute_round'] = int(data.get('recompute_round') or 0) + 1
+                data['items'] = []
+                data.pop('error', None)
+                data.pop('error_code', None)
+                conn.execute("UPDATE practice_question_imports SET state='queued', result=? WHERE id=?", (canonical(data), iid))
+                conn.execute(
+                    "UPDATE grading_jobs SET state='queued', completed=0, message='本地重新解析与算分，不重复调用模型。', updated_at=? WHERE id=?",
+                    (stamp(), jid),
+                )
+                requeued += 1
+        if requeued:
+            app.extensions['grading_jobs'].kick()
+        return jsonify(requeued=requeued, **view_set(sid)), 202
 
     @app.post('/api/practice/sample-sets')
     def create_sample_set():
@@ -356,6 +505,37 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                 except Exception:
                     custom_labels = []
 
+            shared_tasks = {}
+            question_points = {}
+            if kind == 'translation':
+                try:
+                    shared_tasks = parse_translation_tasks(source_text)
+                except ValueError as err:
+                    abort(400, description=str(err))
+                if shared_tasks:
+                    qp_raw = request.form.get('question_points_json', '').strip()
+                    qp_parsed = {}
+                    if qp_raw:
+                        try:
+                            qp_obj = json.loads(qp_raw)
+                            if isinstance(qp_obj, dict):
+                                qp_parsed = qp_obj
+                        except Exception:
+                            abort(400, description='分题满分格式无效')
+                    for num, txt in shared_tasks.items():
+                        raw_q_pts = qp_parsed.get(num)
+                        if raw_q_pts not in (None, ''):
+                            try:
+                                q_cents = points_to_cents(raw_q_pts)
+                            except (ValueError, TypeError):
+                                abort(400, description=f'第 {num} 题的分值格式无效')
+                        else:
+                            q_cents = extract_inline_points_cents(txt) or pts_cents
+                        if not 0 < q_cents <= 100000:
+                            abort(400, description=f'第 {num} 题的分值须在 0.01 到 1000 之间')
+                        question_points[num] = q_cents
+                    points_val = sum(question_points.values()) / 100
+
             cfg = dict(
                 source_text=source_text,
                 source_passage=source_passage,
@@ -365,6 +545,9 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                 word_policy=word_policy,
                 key_points=key_points,
             )
+            if question_points:
+                cfg['question_points'] = question_points
+                cfg['question_numbers'] = list(shared_tasks.keys())
             rows=[dict(seq=i,label=custom_labels[i-1] if i<=len(custom_labels) and custom_labels[i-1] else f'样本 {i}',image_sha256=sha256(raw).hexdigest()) for i,(raw,_,_) in enumerate(decoded,1)]
             set_id,created=create_group(kind,title,points_val,'image',cfg,rows,request.form.get('request_key') or uuid4().hex)
             if not created:return jsonify(view_set(set_id)),202
@@ -377,7 +560,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     raw_bytes=raw,
                     image_obj=img_obj,
                     kind=kind,
-                    points_raw=str(points_val),
+                    points_raw=str(pts_cents / 100),
                     requirements='\n'.join(t for t in (teacher_prompt,) if t),
                     shared_task=source_text if kind=='translation' else requirements if kind=='essay' else 'Summarize the main idea and main points in no more than 60 words.',
                     reference_answers=reference_answers,
@@ -386,6 +569,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     word_policy=word_policy if kind == 'summary' else '',
                     request_key=f'sample-img-{set_id}-{idx}',
                     check_unknown=False,
+                    question_points=question_points or None,
                     )
                     save_item(set_id,idx,image_import_id=res['id'])
                 except HTTPException as error:save_item(set_id,idx,error=error.description)
@@ -520,7 +704,10 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                         ref_cents = points_to_cents(raw_score)
                     except (ValueError, TypeError):
                         abort(400, description='人工参考分格式无效')
-                    if not 0 <= ref_cents <= points_to_cents(s['points']):
+                    cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
+                    multi_meta = _multi_translation_meta(s['kind'], cfg, points_to_cents(s['points']))
+                    max_cents = multi_meta['total_points_cents'] if multi_meta else points_to_cents(s['points'])
+                    if not 0 <= ref_cents <= max_cents:
                         abort(400, description='人工参考分不能超出本题满分')
             conn.execute(
                 'UPDATE practice_sample_items SET label=?, teacher_ref_score_cents=? WHERE id=?',
@@ -535,30 +722,53 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
         s = data['set']
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(['样本编号', '题型', '状态', 'AI建议分', '满分', '人工参考分', '分差(AI-人工)', '分项得分', '学生作答', 'AI总评'])
+        q_nums = s.get('question_numbers') or []
+        if q_nums:
+            writer.writerow(['样本编号', '题型', '状态', 'AI总建议分', '总满分', *[f'第{n}题' for n in q_nums], '人工参考分', '分差(AI-人工)', '学生作答', 'AI总评'])
+        else:
+            writer.writerow(['样本编号', '题型', '状态', 'AI建议分', '满分', '人工参考分', '分差(AI-人工)', '分项得分', '学生作答', 'AI总评'])
         state_names = {'succeeded': '已完成', 'failed': '批改未完成', 'unknown': '结果待核查', 'queued': '排队中', 'running': '批改中'}
         dim_names = {'content': '内容', 'language': '语言', 'organization': '组织结构', 'expression': '表达', 'semantic': '语义', 'completeness': '要点完整', 'grammar': '语法'}
         for it in data['items']:
             ai_pts = f"{it['suggested_score_cents'] / 100:.2f}".rstrip('0').rstrip('.') if it['suggested_score_cents'] is not None else ''
             ref_pts = f"{it['teacher_ref_score_cents'] / 100:.2f}".rstrip('0').rstrip('.') if it['teacher_ref_score_cents'] is not None else ''
             diff_pts = f"{it['diff_cents'] / 100:+.2f}".rstrip('0').rstrip('.') if it.get('diff_cents') is not None else ''
-            comp_parts = []
-            for k, v in (it.get('component_reviews') or {}).items():
-                if isinstance(v, dict) and v.get('score_cents') is not None:
-                    sc = f"{v['score_cents'] / 100:.2f}".rstrip('0').rstrip('.')
-                    comp_parts.append(f"{dim_names.get(k, k)} {sc}")
-            writer.writerow([
-                _csv_safe(it['label']),
-                s['kind_label'],
-                state_names.get(it['state'], it['state']),
-                ai_pts,
-                s['points'],
-                ref_pts,
-                diff_pts,
-                _csv_safe(' / '.join(comp_parts)),
-                _csv_safe(it.get('transcript') or ''),
-                _csv_safe(it.get('feedback') or it.get('error') or ''),
-            ])
+            if q_nums:
+                sub_map = {str(sub.get('number')): sub for sub in (it.get('sub_items') or [])}
+                sub_cols = [
+                    (f"{sub_map[n]['suggested_score_cents'] / 100:.2f}".rstrip('0').rstrip('.') if n in sub_map and sub_map[n].get('suggested_score_cents') is not None else '')
+                    for n in q_nums
+                ]
+                writer.writerow([
+                    _csv_safe(it['label']),
+                    s['kind_label'],
+                    state_names.get(it['state'], it['state']),
+                    ai_pts,
+                    s['points'],
+                    *sub_cols,
+                    ref_pts,
+                    diff_pts,
+                    _csv_safe(it.get('transcript') or ''),
+                    _csv_safe(it.get('feedback') or it.get('error') or ''),
+                ])
+            else:
+                comp_parts = []
+                for k, v in (it.get('component_reviews') or {}).items():
+                    if isinstance(v, dict) and v.get('score_cents') is not None:
+                        sc = f"{v['score_cents'] / 100:.2f}".rstrip('0').rstrip('.')
+                        comp_parts.append(f"{dim_names.get(k, k)} {sc}")
+                writer.writerow([
+                    _csv_safe(it['label']),
+                    s['kind_label'],
+                    state_names.get(it['state'], it['state']),
+                    ai_pts,
+                    s['points'],
+                    ref_pts,
+                    diff_pts,
+                    _csv_safe(' / '.join(comp_parts)),
+                    _csv_safe(it.get('transcript') or ''),
+                    _csv_safe(it.get('feedback') or it.get('error') or ''),
+                ])
         csv_bytes = ('\ufeff' + buf.getvalue()).encode('utf-8')
         return Response(
             csv_bytes,

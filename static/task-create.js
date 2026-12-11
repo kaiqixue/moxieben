@@ -5,6 +5,7 @@ const TaskCreate = (() => {
     essay: ['应用文写作', '内容 / 语言 / 组织'],
     translation: ['中译英', '逐句语义与表达'],
     dictation: ['单词默写', '词组短语精确匹配'],
+    grammar: ['语法填空', '语篇内嵌空精确匹配'],
     summary_cloze: ['概要填空', '逐空核对与部分分'],
     mixed: ['综合试卷', '多题型 Word 导入']
   };
@@ -18,6 +19,7 @@ const TaskCreate = (() => {
     if (selected === 'summary') return {kind: 'summary', points: 10, writing_config: {profile: 'shanghai-summary', word_max: 60, requirements: 'Summarize the main idea and the main point(s) of the passage in no more than 60 words.'}};
     if (selected === 'essay') return {kind: 'essay', points: 25, writing_config: {profile: 'shanghai-essay', word_min: 120, word_max: 150}};
     if (selected === 'summary_cloze') return {kind: 'summary_cloze', points: 2};
+    if (selected === 'grammar') return {kind: 'grammar', points: 1};
     return {kind: 'word', points: 1};
   }
 
@@ -28,6 +30,7 @@ const TaskCreate = (() => {
   function example() {
     const examples = {
       dictation: '1. apple\n2. go to school',
+      grammar: 'Grammar 每题一分，共两分，区分大小写。\nSection B\nIt is the time (1) ________ they work hard (2) ________ (make) progress.\n\n答案：\n1. when  2. making',
       translation: '中译英（5分）\n1. 他每天步行去学校。\n参考译文：He walks to school every day.',
       summary_cloze: '概要填空（2分）\n阅读材料：Students worked in the garden.\n写作要求：Complete: Students {{s1}} in the garden.\n参考答案：worked',
       summary: '概要写作（10分）\n阅读材料：在此粘贴英文原文。\n写作要求：Summarize the passage in no more than 60 words.\n参考范文：可选，粘贴参考概要。',
@@ -193,7 +196,7 @@ const TaskCreate = (() => {
     if (!initial && selected !== type && state.newTaskDirty && !confirm('切换题型会清空当前未保存的填写内容，是否继续？')) return;
     selected = type;
     importedDraft = false;
-    mode = type === 'mixed' ? 'word' : 'direct';
+    mode = (type === 'mixed' || type === 'grammar') ? 'word' : 'direct';
     transItems = [{source_text: '', answer: '', translation_requirements: '', points: 5}];
     $$('#task-type-cards button').forEach(b => {
       const active = b.dataset.taskType === type;
@@ -267,6 +270,7 @@ const TaskCreate = (() => {
       if (version === state.routeVersion && $('#material-error')) {
         $('#material-error').textContent = error.message;
         $('#material-error').hidden = false;
+        return;
       }
       throw error;
     }

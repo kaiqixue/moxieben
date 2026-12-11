@@ -11,6 +11,26 @@ const PracticeSamples = (() => {
     return error?.status>=400&&error.status<500?message:`${message} 若请求中断，先查看历史记录；材料未改时再次点击会读取原批次，不重复安排评分。`;
   };
   const report = item => ({...item, student_label:item.label, student_answer:item.transcript});
+  const itemReports = item => item.sub_items?.length > 1
+    ? item.sub_items.filter(sub => sub.suggested_score_cents != null).map(sub => ({...sub, student_label:`${item.label} · 第 ${sub.number} 题`, student_answer:sub.transcript}))
+    : (item.suggested_score_cents != null ? [report(item)] : []);
+  function parseTranslationTasks(raw) {
+    const text = (raw || '').replace(/\r\n?/g, '\n');
+    const re = /^\s*(?:第\s*)?(\d+)\s*(?:题\s*)?[.．、:：)）-]\s*/gm;
+    const markers = [...text.matchAll(re)];
+    if (markers.length < 2) return [];
+    const seen = new Set(), list = [];
+    markers.forEach((m, i) => {
+      const num = m[1];
+      if (seen.has(num)) return;
+      seen.add(num);
+      const body = text.slice(m.index + m[0].length, markers[i + 1]?.index).trim();
+      if (!body) return;
+      const ptMatch = body.match(/[（(\[]\s*(\d+(?:\.\d{1,2})?)\s*分\s*[）)\]]/);
+      list.push({num, body, inlinePoints: ptMatch ? ptMatch[1] : ''});
+    });
+    return list.length >= 2 ? list : [];
+  }
   const examples = {
     summary:['School gardens help students learn about nature and work together.', 'Students grow vegetables at school.', 'Gardens give students practical science experience and help them cooperate.'],
     essay:['Dear Sam, our school garden opened last week. We planted vegetables together. Would you like to visit it? Best, Li Hua', 'Dear Sam, I like our school garden. Come and see it! Li Hua', 'Dear Sam, I am writing to invite you to visit our new school garden. Our class grows vegetables there and learns how plants develop. Best, Li Hua'],
@@ -77,14 +97,14 @@ const PracticeSamples = (() => {
             <button type="button" class="btn" data-examples>填入 3 份示例样本</button>
             <div data-text-preview></div>
           </div>
-          <div data-sample-images hidden><label class="field" data-drop>选择或拖入 JPG / PNG 照片（最多 30 张，每张最多 10 MB）<input type="file" accept=".jpg,.jpeg,.png" multiple data-photo-file></label><p class="tiny muted">每张照片对应一份作答，使用上方全组共用题目；请勿把多位学生的作答放进同一张照片。</p><div data-photo-preview class="sample-photos"></div></div>
+          <div data-sample-images hidden><label class="field" data-drop>选择或拖入 JPG / PNG 照片（最多 30 张，每张最多 10 MB）<input type="file" accept=".jpg,.jpeg,.png" multiple data-photo-file></label><p class="tiny muted">每张照片对应一位学生的作答（中译英含多道小题时，请在上方按 1. 2. 3. 编号填写）；请勿把多位学生的作答放进同一张照片。</p><div data-photo-preview class="sample-photos"></div></div>
           <p class="tiny muted">每份样本分别请求一次评分，可能计费。失败不自动重试，刷新只查看保存结果。</p><div><button type="submit" class="btn primary">开始批改</button></div>
         </div></section>
       </form>
       <section class="card" data-sample-results ${sid?'':'hidden'}><div class="card-content form-grid">
         <h2 data-result-title>批量批改结果与校准对照</h2>
-        <div class="button-row"><button type="button" class="btn" data-group-pdf disabled>导出全组学生版 PDF</button><a class="btn" href="${endpoint}/${encodeURIComponent(sid||'')}/export.csv">导出对照表 CSV</a><a class="btn" data-nav href="${home}">新一批样本</a></div>
-        <progress data-progress aria-label="批改进度"></progress><p data-metrics></p><p data-bands class="tiny muted"></p>
+        <div class="button-row"><button type="button" class="btn" data-group-pdf disabled>导出全组学生版 PDF</button><button type="button" class="btn" data-recompute hidden>本地重新算分（不重调模型）</button><a class="btn" href="${endpoint}/${encodeURIComponent(sid||'')}/export.csv">导出对照表 CSV</a><a class="btn" data-nav href="${home}">新一批样本</a></div>
+        <progress data-progress aria-label="批改进度"></progress><p data-metrics></p><p data-question-stats class="tiny muted"></p><p data-bands class="tiny muted"></p>
         <div class="table-wrap"><table><thead><tr><th>样本</th><th>状态与建议分</th><th>评语</th><th>人工参考分</th><th>分差</th><th>操作</th></tr></thead><tbody data-sample-rows></tbody></table></div>
       </div></section>
       <details class="card"><summary class="card-content">历史批量样本组</summary><div class="card-content" data-sample-history>正在读取…</div></details>
@@ -94,7 +114,7 @@ const PracticeSamples = (() => {
     const message = text => { find('[data-sample-message]').textContent = text; };
     const form = find('[data-sample-form]');
     const fields = form.elements;
-    let mode = 'text', photos = [], data, saving = false, requestKey=crypto.randomUUID();
+    let mode = 'text', photos = [], data, saving = false, requestKey=crypto.randomUUID(), customQuestionPoints = {};
     form.addEventListener('input',()=>{if(!saving)requestKey=crypto.randomUUID();});
     form.addEventListener('change',()=>{if(!saving)requestKey=crypto.randomUUID();});
     const pendingEdits = new Set();
@@ -106,16 +126,50 @@ const PracticeSamples = (() => {
     });
     observer.observe(root,{childList:true});
 
+    function syncQuestionPoints() {
+      const box = find('[data-question-points]');
+      if (!box) return;
+      const tasks = fields.kind.value === 'translation' ? parseTranslationTasks(fields.source_text?.value) : [];
+      if (!tasks.length) { box.hidden = true; box.innerHTML = ''; return; }
+      const fallback = fields.points.value || String(defaults.translation);
+      const total = tasks.reduce((sum, t) => {
+        const val = Number(customQuestionPoints[t.num] ?? (t.inlinePoints || fallback));
+        return sum + (Number.isFinite(val) ? val : 0);
+      }, 0);
+      box.hidden = false;
+      box.innerHTML = `<div class="tiny muted">已识别 ${tasks.length} 道编号小题（合计满分 ${numberText(total)} 分），可分别设置每题分值：</div><div class="sample-qpoints-row">${tasks.map(t => {
+        const val = customQuestionPoints[t.num] ?? (t.inlinePoints || fallback);
+        return `<label class="field sample-qpoint-item">第 ${e(t.num)} 题<input type="number" min=".01" max="1000" step=".01" data-qpoint="${e(t.num)}" value="${e(val)}"></label>`;
+      }).join('')}</div>`;
+    }
+
     function configure() {
       const kind = fields.kind.value;
       fields.points.value = defaults[kind];
+      customQuestionPoints = {};
       find('[data-sample-fields]').innerHTML = kind === 'summary'
         ? '<label class="field">阅读原文<textarea name="source_passage" maxlength="4000" rows="4" required></textarea></label><label class="field">超词规则<select name="word_policy"><option value="standard">常规模拟</option><option value="lenient">宽松练习</option><option value="strict">严苛考场</option></select></label>'
         : kind === 'essay'
           ? '<label class="field">写作要求<textarea name="requirements" maxlength="4000" rows="4" required></textarea></label>'
-          : '<label class="field">中文原题<textarea name="source_text" maxlength="4000" rows="3" required></textarea></label><label class="field">参考译文<textarea name="reference" maxlength="4000" rows="3" required></textarea></label>';
+          : '<label class="field">中文原题<textarea name="source_text" maxlength="4000" rows="4" placeholder="单题直接填写；多题请按 1. 2. 3. 编号换行填写" required></textarea></label><div data-question-points class="sample-qpoints" hidden></div><label class="field">参考译文<textarea name="reference" maxlength="4000" rows="4" placeholder="多题请按对应题号 1. 2. 3. 换行填写" required></textarea></label>';
+      if (kind === 'translation') {
+        fields.source_text.addEventListener('input', syncQuestionPoints);
+        find('[data-question-points]').addEventListener('input', ({target}) => {
+          if (!target.matches('[data-qpoint]')) return;
+          customQuestionPoints[target.dataset.qpoint] = target.value;
+          const tasks = parseTranslationTasks(fields.source_text?.value);
+          const fallback = fields.points.value || String(defaults.translation);
+          const total = tasks.reduce((sum, t) => {
+            const val = Number(customQuestionPoints[t.num] ?? (t.inlinePoints || fallback));
+            return sum + (Number.isFinite(val) ? val : 0);
+          }, 0);
+          const tip = find('[data-question-points] .muted');
+          if (tip) tip.textContent = `已识别 ${tasks.length} 道编号小题（合计满分 ${numberText(total)} 分），可分别设置每题分值：`;
+        });
+      }
     }
     fields.kind.onchange = configure;
+    fields.points.addEventListener('input', syncQuestionPoints);
     configure();
 
     function setMode(value) {
@@ -192,6 +246,15 @@ const PracticeSamples = (() => {
         photos.forEach(photo=>body.append('images',photo.file));
         body.set('labels_json',JSON.stringify(photos.map(photo=>photo.label)));
         body.set('reference_answers',body.get('reference')||'');
+        if (fields.kind.value === 'translation') {
+          const tasks = parseTranslationTasks(fields.source_text?.value);
+          if (tasks.length) {
+            const qp = {};
+            const fallback = fields.points.value || String(defaults.translation);
+            tasks.forEach(t => { qp[t.num] = customQuestionPoints[t.num] ?? (t.inlinePoints || fallback); });
+            body.set('question_points_json', JSON.stringify(qp));
+          }
+        }
       }
       saving=true; form.querySelector('[type=submit]').disabled=true;
       message('正在保存样本并安排批改…');
@@ -210,17 +273,33 @@ const PracticeSamples = (() => {
       progress.max=set.total_count; progress.value=summary.completed;
       find('[data-metrics]').textContent=`已处理 ${summary.completed}/${set.total_count} · 已出分 ${summary.succeeded} · AI 均分 ${points(summary.avg_score_cents)} · 最高 / 最低 ${points(summary.max_score_cents)} / ${points(summary.min_score_cents)} · 已对照 ${summary.ref_compared_count} · 平均绝对分差 ${points(summary.mae_cents)} · 平均偏差 ${signed(summary.mean_bias_cents)}`;
       find('[data-group-pdf]').disabled=!summary.succeeded;
+      const recomputeBtn = find('[data-recompute]');
+      if (recomputeBtn) recomputeBtn.hidden = !(summary.recomputable_count > 0);
+      const qStats = find('[data-question-stats]');
+      if (qStats) qStats.textContent = (summary.question_stats||[]).length
+        ? '分题均分：' + summary.question_stats.map(q => `第 ${q.number} 题 ${points(q.avg_score_cents)} / ${points(q.max_points_cents)}`).join(' · ')
+        : '';
       const dimNames={content:'内容',language:'语言',organization:'组织结构',grammar:'语法',semantic:'语义',expression:'表达',completeness:'指定词'};
       const bandNames={b1:'一档',b2:'二档',b3:'三档',b4:'四档',b5:'五档'};
       find('[data-bands]').textContent=Object.entries(summary.band_counts||{}).map(([dim,counts])=>(dimNames[dim]||'分项')+'：'+Object.entries(counts).map(([band,count])=>(bandNames[band]||band+'档')+' '+count+'份').join('、')).join('；');
       const rows=find('[data-sample-rows]');
       if (pendingEdits.size || rows.contains(document.activeElement) && document.activeElement.matches('input')) return;
-      rows.innerHTML=items.map(item=>`<tr><td><label class="field"><span class="sr-only">样本 ${item.seq} 备注名</span><input data-label="${item.id}" aria-label="样本 ${item.seq} 备注名" maxlength="60" value="${e(item.label)}"></label>${item.image_url?`<br><a href="${e(item.image_url)}" target="_blank" rel="noopener"><img class="sample-thumb" src="${e(item.image_url)}" alt="查看原图"></a>`:''}</td>
-        <td>${states[item.state]||'待核查'}<br>${points(item.suggested_score_cents)} / ${numberText(set.points)}</td>
-        <td>${e(item.error||item.feedback?.slice(0,160)||'—')}</td>
+      rows.innerHTML=items.map(item=>{
+        const subs = item.sub_items || [];
+        const isMulti = subs.length > 1;
+        const subChips = isMulti
+          ? `<div class="sample-subchips">${subs.map(sub => `<span class="sample-subchip${sub.suggested_score_cents==null?' is-err':''}">第${e(sub.number)}题 ${sub.suggested_score_cents!=null?`${points(sub.suggested_score_cents)}/${points(sub.max_points_cents)}`:'未出分'}</span>`).join('')}</div>`
+          : '';
+        const actionLinks = isMulti
+          ? subs.filter(sub => sub.practice_id).map(sub => `<a class="btn small" data-nav href="/practice?id=${sub.practice_id}">第${e(sub.number)}题详批</a>`).join(' ')
+          : (item.practice_id ? `<a class="btn small" data-nav href="/practice?id=${item.practice_id}">查看详批</a>` : '');
+        const hasPdf = itemReports(item).length > 0;
+        return `<tr><td><label class="field"><span class="sr-only">样本 ${item.seq} 备注名</span><input data-label="${item.id}" aria-label="样本 ${item.seq} 备注名" maxlength="60" value="${e(item.label)}"></label>${item.image_url?`<br><a href="${e(item.image_url)}" target="_blank" rel="noopener"><img class="sample-thumb" src="${e(item.image_url)}" alt="查看原图"></a>`:''}</td>
+        <td>${states[item.state]||'待核查'}<br>${points(item.suggested_score_cents)} / ${numberText(set.points)}${subChips}</td>
+        <td>${e(item.error||item.feedback?.slice(0,180)||'—')}</td>
         <td><input aria-label="${e(item.label)}人工参考分" data-ref="${item.id}" type="number" min="0" max="${set.points}" step=".01" value="${item.teacher_ref_score_cents==null?'':item.teacher_ref_score_cents/100}"></td>
-        <td>${signed(item.diff_cents)}</td><td>${item.practice_id?`<a class="btn small" data-nav href="/practice?id=${item.practice_id}">查看详批</a>`:''}
-        ${item.suggested_score_cents!=null?`<button class="btn small" type="button" data-item-pdf="${item.id}">学生版 PDF</button>`:''}</td></tr>`).join('');
+        <td>${signed(item.diff_cents)}</td><td><div class="sample-actions">${actionLinks}${hasPdf?`<button class="btn small" type="button" data-item-pdf="${item.id}">学生版 PDF</button>`:''}</div></td></tr>`;
+      }).join('');
     }
     find('[data-sample-rows]').addEventListener('focusout',async ({target})=>{
       if (!target.matches('[data-ref],[data-label]') || target.value===target.defaultValue) return;
@@ -234,9 +313,25 @@ const PracticeSamples = (() => {
       } catch (_) { target.value=target.defaultValue; message('保存失败，已恢复原值，请再试一次。'); }
       finally { pendingEdits.delete(target); }
     });
-    find('[data-group-pdf]').onclick=()=>Practice.openBatchStudentReport(data.items.filter(item=>item.suggested_score_cents!=null).map(report),data.set.title,'全组');
+    find('[data-group-pdf]').onclick=()=>Practice.openBatchStudentReport(data.items.flatMap(itemReports),data.set.title,'全组');
+    find('[data-recompute]').onclick=async ()=>{
+      const btn=find('[data-recompute]');
+      btn.disabled=true;
+      message('正在基于已保存的识图结果本地重新算分（不重调模型）…');
+      try {
+        const res=await api(`${endpoint}/${encodeURIComponent(sid)}/recompute`,{method:'POST'});
+        show(res);
+        message(res.requeued?`已安排 ${res.requeued} 份样本本地重新算分…`:'没有需要重新算分的样本。');
+        if (res.summary.pending) poll();
+      } catch (error) { message(error?.message||'本地重新算分失败，请稍后重试。'); }
+      finally { btn.disabled=false; }
+    };
     find('[data-sample-rows]').onclick=({target})=>{
-      if (target.matches('[data-item-pdf]')) Practice.openStudentReport(report(data.items.find(item=>item.id===Number(target.dataset.itemPdf))));
+      if (!target.matches('[data-item-pdf]')) return;
+      const item=data.items.find(it=>it.id===Number(target.dataset.itemPdf));
+      const list=itemReports(item);
+      if (list.length > 1) Practice.openBatchStudentReport(list, data.set.title, item.label);
+      else if (list.length === 1) Practice.openStudentReport(list[0]);
     };
     async function poll() {
       try {

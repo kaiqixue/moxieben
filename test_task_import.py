@@ -210,3 +210,117 @@ class TaskMaterialRoutes(unittest.TestCase):
         response = self.client.post('/api/tasks', json=dict(name='Fake', task_type='translation',
             questions=[dict(number=1, kind='essay', answer='', points=25)]), headers=self.headers)
         self.assertEqual(response.status_code, 400)
+
+    def test_grammar_cloze_word_with_section_b_and_horizontal_answers_imports_in_grammar_and_mixed(self):
+        grammar_doc = (
+            'Grammar 每题一分，共十分，区分大小写，不区别的全部扣除。\n'
+            'Section B\n'
+            'Standing Out and Fitting In\n'
+            'It is the time in a young person’s life (1) ____________ they face pressures '
+            'and fit in (2) ____________ both peers and society. '
+            'The group (3) ____________ (favor) over the individual.\n'
+            '答案：\n'
+            'Section B\n'
+            '1. when    2. with    3. is favored'
+        )
+        for task_type in ('grammar', 'mixed'):
+            with self.subTest(task_type=task_type):
+                res = self.client.post('/api/tasks/import-word', data={
+                    'task_type': task_type,
+                    'file': (io.BytesIO(docx(grammar_doc)), '测试Grammar1.docx'),
+                }, headers=self.headers)
+                self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+                qs = res.json['questions']
+                self.assertEqual(len(qs), 3)
+                self.assertEqual([q['kind'] for q in qs], ['grammar', 'grammar', 'grammar'])
+                self.assertEqual([q['answer'] for q in qs], ['when', 'with', 'is favored'])
+                self.assertEqual(qs[2]['hint'], 'favor')
+                self.assertEqual([q['points'] for q in qs], [1, 1, 1])
+                created = self.client.post('/api/tasks', json=dict(
+                    name='测试Grammar1', task_type=task_type, material_reviewed=True,
+                    source_name=res.json['source_name'], passage=res.json['passage'],
+                    instructions=res.json['instructions'], questions=qs,
+                ), headers=self.headers)
+                self.assertEqual(created.status_code, 201, created.get_data(as_text=True))
+
+    def test_grammar_cloze_word_with_separate_answers_file(self):
+        prompt_doc = 'Grammar 每题一分。\nSection B\nHe waited (1) ________ it stopped and kept (2) ________ (make) progress.'
+        ans_doc = '1. until   2. making'
+        res = self.client.post('/api/tasks/import-word', data={
+            'task_type': 'grammar',
+            'file': (io.BytesIO(docx(prompt_doc)), 'grammar_q.docx'),
+            'answers_file': (io.BytesIO(docx(ans_doc)), 'grammar_a.docx'),
+        }, headers=self.headers)
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        self.assertEqual([q['answer'] for q in res.json['questions']], ['until', 'making'])
+
+    def test_underlined_spaces_and_wrapped_blank_formats_without_answer_section(self):
+        doc = Document()
+        doc.add_paragraph('Grammar 每题 1 分')
+        p = doc.add_paragraph()
+        p.add_run('It is the time (21)')
+        r = p.add_run('      ')
+        r.underline = True
+        p.add_run(' they work hard ___22___ (adopt) new ideas and ___(23)___ progress.')
+        buf = io.BytesIO()
+        doc.save(buf)
+        res = self.client.post('/api/tasks/import-word', data={
+            'task_type': 'grammar',
+            'file': (io.BytesIO(buf.getvalue()), 'blanks.docx'),
+        }, headers=self.headers)
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        qs = res.json['questions']
+        self.assertEqual([q['number'] for q in qs], [21, 22, 23])
+        self.assertEqual(qs[1]['hint'], 'adopt')
+        self.assertTrue(any('答案' in w for w in res.json['warnings']))
+
+    def test_horizontal_answers_and_extra_unmatched_answers_warn_instead_of_blocking(self):
+        draft = self.client.post('/api/tasks/import-text', json=dict(
+            task_type='dictation',
+            text='1. 苹果\n2. 去学校\n答案：\nSection B\n1. apple    2. go to school    3. extra item',
+        ), headers=self.headers)
+        self.assertEqual(draft.status_code, 200, draft.get_data(as_text=True))
+        self.assertEqual([q['answer'] for q in draft.json['questions']], ['apple', 'go to school'])
+        self.assertTrue(any('3' in w for w in draft.json['warnings']))
+
+    def test_mixed_word_combines_grammar_cloze_and_writing_in_one_document(self):
+        hybrid = (
+            'Section B\n'
+            'Students work hard (1) ________ they want to learn (2) ________ (build) skills.\n'
+            'Guided Writing\n'
+            'Write an email of 120-150 words about your school club.\n'
+            '答案：\n'
+            '1. because    2. to build'
+        )
+        res = self.client.post('/api/tasks/import-word', data={
+            'task_type': 'mixed',
+            'file': (io.BytesIO(docx(hybrid)), 'hybrid.docx'),
+        }, headers=self.headers)
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        self.assertEqual([q['kind'] for q in res.json['questions']], ['grammar', 'grammar', 'essay'])
+        self.assertEqual(res.json['questions'][0]['answer'], 'because')
+        self.assertEqual(res.json['questions'][1]['answer'], 'to build')
+
+    def test_ai_split_supports_shared_horizontal_answer_line_and_blocks_hallucination(self):
+        import json
+        raw = docx('Grammar\nHe waited (1) ____ and kept (2) ____.\n答案：\n1. until   2. making')
+        config = dict(base_url='https://fake.invalid', model='fake', api_key='synthetic-only')
+        valid_reply = {'questions': [
+            dict(kind='grammar', section='B', number=1, prompt=[1], answer=[3], answer_text='until'),
+            dict(kind='grammar', section='B', number=2, prompt=[1], answer=[3], answer_text='making'),
+        ]}
+        with patch('settings.read_ai_review', return_value=config), patch('settings._chat', return_value=json.dumps(valid_reply)):
+            ok = self.client.post('/api/tasks/import-word', data={
+                'mode': 'ai', 'task_type': 'grammar', 'file': (io.BytesIO(raw), 'g.docx'),
+            }, headers=self.headers)
+        self.assertEqual(ok.status_code, 200, ok.get_data(as_text=True))
+        self.assertEqual([q['answer'] for q in ok.json['questions']], ['until', 'making'])
+
+        hallucinated = {'questions': [
+            dict(kind='grammar', section='B', number=1, prompt=[1], answer=[3], answer_text='invented_word'),
+        ]}
+        with patch('settings.read_ai_review', return_value=config), patch('settings._chat', return_value=json.dumps(hallucinated)):
+            bad = self.client.post('/api/tasks/import-word', data={
+                'mode': 'ai', 'task_type': 'grammar', 'file': (io.BytesIO(raw), 'g.docx'),
+            }, headers=self.headers)
+        self.assertEqual(bad.status_code, 400)

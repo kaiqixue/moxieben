@@ -4,12 +4,13 @@ import math
 import re
 
 from docx import Document
-from word_import import (NUMBERED_LINE, ANSWER_HEADING, WRITING_KINDS, SECTION, explicit_points,
-                         parse_task_word, task_draft, word_paragraphs, writing_config)
+from word_import import (ANSWER, NUMBERED_LINE, ANSWER_HEADING, WRITING_KINDS, SECTION, explicit_points,
+                         parse_task_word, parse_word, task_draft, word_paragraphs, writing_config)
 
-TASK_TYPES = {'dictation', 'translation', 'summary_cloze', 'summary', 'essay', 'mixed'}
+TASK_TYPES = {'dictation', 'grammar', 'translation', 'summary_cloze', 'summary', 'essay', 'mixed'}
 HEADINGS = {
     '单词与短语默写': 'dictation', '单词默写': 'dictation', '词汇默写': 'dictation', 'dictation': 'dictation',
+    '语法填空': 'grammar', '语篇语法填空': 'grammar', '语法': 'grammar', 'grammar': 'grammar',
     '中译英': 'translation', '句子翻译': 'translation', '整句翻译': 'translation', 'translation': 'translation',
     '概要填空': 'summary_cloze', 'summary填空': 'summary_cloze', 'summary cloze': 'summary_cloze',
     '概要写作': 'summary', 'summary writing': 'summary',
@@ -124,14 +125,28 @@ def merge_answers(questions, paragraphs):
     current_kind = None
     records, body = {}, []
     for line in paragraphs:
-        kind = heading(line)
+        clean = line.strip()
+        if not clean:
+            continue
+        kind = heading(clean)
         if kind:
             current_kind = kind
             continue
-        if ANSWER_HEADING.fullmatch(line):
+        if ANSWER_HEADING.fullmatch(clean) or SECTION.fullmatch(clean):
             continue
-        body.append(line)
-        match = NUMBERED_LINE.fullmatch(line)
+        body.append(clean)
+        inline = list(ANSWER.finditer(clean))
+        if len(inline) >= 2:
+            for m in inline:
+                key = (current_kind, int(m[1] or m[2]))
+                val = ' '.join(m[3].split())
+                if not val:
+                    continue
+                if key in records:
+                    raise ValueError('参考答案存在重复题号，请增加明确分组或核对后手动填写。')
+                records[key] = val
+            continue
+        match = NUMBERED_LINE.fullmatch(clean)
         if match:
             key = (current_kind, int(match[1] or match[2]))
             if key in records:
@@ -139,12 +154,12 @@ def merge_answers(questions, paragraphs):
             records[key] = match[3]
         elif records:
             last = next(reversed(records))
-            records[last] += '\n' + line
+            records[last] += '\n' + clean
     if not records and len(questions) == 1 and body:
         if questions[0]['answer'] and questions[0]['answer'] != '\n'.join(body):
             raise ValueError('试题内参考答案与独立答案文件冲突，请核对后保留一份。')
         questions[0]['answer'] = '\n'.join(body)
-        return
+        return []
     used = set()
     for q in questions:
         number = q.get('import_number', q['number'])
@@ -163,8 +178,15 @@ def merge_answers(questions, paragraphs):
         if q['answer'] and q['answer'] != answer:
             raise ValueError('试题内参考答案与独立答案文件冲突，请核对后保留一份。')
         q['answer'] = answer
-    if set(records) != used or (body and not records):
-        raise ValueError('有参考答案未匹配到题目，请核对题型分组与原题号。')
+    if (body and not records) or (records and not used):
+        q_nums = '、'.join(str(q.get('import_number', q['number'])) for q in questions[:15])
+        a_nums = '、'.join(str(k[1]) for k in list(records)[:15])
+        detail = f'（已识别题目题号：{q_nums or "无"}；答案题号：{a_nums or "未识别出编号"}）'
+        raise ValueError(f'有参考答案未匹配到题目{detail}，请核对题型分组与原题号。')
+    extra = [k[1] for k in records if k not in used]
+    if extra:
+        return [f'答案区存在未匹配到题目的题号：{"、".join(map(str, extra))}（已忽略，请在预览表中核对是否漏题）。']
+    return []
 
 
 def adapt_ai_draft(draft, task_type, translation_context=False):
@@ -186,15 +208,19 @@ def adapt_ai_draft(draft, task_type, translation_context=False):
 
 def preview_paragraphs(paragraphs, task_type, filename, answers=None, raw=None, default_points=1):
     check_type(task_type)
+    if task_type == 'grammar' and raw:
+        draft = parse_word(raw, filename, answers_paragraphs=answers, allow_missing_answers=True)
+        return adapt_ai_draft(draft, task_type, False)
     if task_type == 'mixed' and raw and (any(SECTION.fullmatch(p) for p in paragraphs) or not any(heading(p) for p in paragraphs)):
         try:
             draft = parse_task_word(raw, filename)
         except ValueError:
             draft = None
         if draft:
-            if answers:
-                merge_answers(draft['questions'], answers)
-            return adapt_ai_draft(draft, task_type, any(heading(p) == 'translation' or p == '翻译' for p in paragraphs))
+            merge_warnings = merge_answers(draft['questions'], answers) if answers else []
+            adapted = adapt_ai_draft(draft, task_type, any(heading(p) == 'translation' or p == '翻译' for p in paragraphs))
+            adapted['warnings'].extend(merge_warnings)
+            return adapted
     boundary = next((i for i, p in enumerate(paragraphs) if ANSWER_HEADING.fullmatch(p)), None)
     internal_answers = paragraphs[boundary+1:] if boundary is not None else []
     paragraphs = paragraphs[:boundary] if boundary is not None else paragraphs
@@ -216,10 +242,11 @@ def preview_paragraphs(paragraphs, task_type, filename, answers=None, raw=None, 
         for batch in batches:
             if batch and any(batch):
                 questions.append(question_from(batch, section['kind'], section['title'], len(questions) + 1, default_points))
+    merge_warnings = []
     if internal_answers:
-        merge_answers(questions, internal_answers)
+        merge_warnings.extend(merge_answers(questions, internal_answers))
     if answers:
-        merge_answers(questions, answers)
+        merge_warnings.extend(merge_answers(questions, answers))
     for q in questions:
         if q.get('import_kind') == 'dictation':
             q['kind'] = 'phrase' if len(q['answer'].split()) > 1 else 'word'
@@ -238,7 +265,8 @@ def preview_paragraphs(paragraphs, task_type, filename, answers=None, raw=None, 
             prompt_lines.append(line)
     draft = task_draft(filename, questions, '\n\n'.join(prompt_lines))
     draft['warnings'] = ['仅为预览草稿，尚未保存；请核对题型、原题、参考答案、材料及分值。',
-                         f'未明确标注的题目分值按当前默认 {default_points:g} 分，请核对；题目明确分值优先，AI 建议不代替教师最终成绩。']
+                         f'未明确标注的题目分值按当前默认 {default_points:g} 分，请核对；题目明确分值优先，AI 建议不代替教师最终成绩。',
+                         *merge_warnings]
     count = sum(q['kind'] == 'unclassified' for q in questions)
     if count:
         draft['warnings'].append(f'有 {count} 道题无法可靠分类，请手动选择题型后创建。')

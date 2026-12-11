@@ -114,3 +114,11 @@
 .practice-samples [data-ref] { width: 7rem; }
 .sample-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; margin-top: 12px; }
 .sample-photos img, .sample-thumb { width: 72px; height: 60px; object-fit: contain; }
+.sample-qpoints { padding: 10px 12px; background: #F5F2FA; border-radius: 10px; display: grid; gap: 8px; }
+.sample-qpoints-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sample-qpoint-item { min-width: 96px; flex: 0 1 112px; }
+.sample-qpoint-item input { width: 100%; }
+.sample-subchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.sample-subchip { font-size: 12px; padding: 2px 6px; border-radius: 6px; background: #F3EFF9; color: #543D7A; white-space: nowrap; }
+.sample-subchip.is-err { background: #FDECEC; color: #A63636; }
+.sample-actions { display: flex; flex-wrap: wrap; gap: 6px; }

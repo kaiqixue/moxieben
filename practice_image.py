@@ -12,6 +12,28 @@ import practice_direct,settings,translation_grading
 
 VERSION='practice-image-unified-v1'
 REFERENCE_NUMBER=re.compile(r'(?m)^\s*(?:第\s*)?(\d+)\s*(?:题\s*)?[.．、:：)）-]\s*')
+POINT_TAG=re.compile(r'[（(\[]\s*(\d+(?:\.\d{1,2})?)\s*分\s*[）)\]]')
+
+def parse_translation_tasks(text):
+    markers=list(REFERENCE_NUMBER.finditer(text or ''))
+    if len(markers)<2:return {}
+    tasks={}
+    for index,marker in enumerate(markers):
+        num=marker.group(1)
+        end=markers[index+1].start() if index+1<len(markers) else len(text)
+        body=text[marker.end():end].strip()
+        if num in tasks:raise ValueError(f'中文原题中存在重复题号 {num}，请检查编号')
+        if body:tasks[num]=body
+    return tasks if len(tasks)>=2 else {}
+
+def extract_inline_points_cents(text):
+    match=POINT_TAG.search(text or '')
+    if not match:return None
+    try:
+        cents=points_to_cents(match.group(1))
+        return cents if 0<cents<=100000 else None
+    except ValueError:
+        return None
 
 class ImageResponseShapeError(ValueError):
     pass
@@ -106,8 +128,10 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             r=owned(conn,iid);data=json.loads(r['result'])
             job=conn.execute('SELECT state FROM grading_jobs WHERE id=?',(data.get('job_id'),)).fetchone()
         out=[]
+        q_points=data.get('question_points') or {}
         for item in data.get('items',[]):
             item=dict(item)
+            item['max_points_cents']=q_points.get(str(item.get('number','')),data.get('points'))
             if item.get('practice_id'):
                 p=dto(item['practice_id']);item.update(suggested_score_cents=p['projection']['suggested_score_cents'],projection=p['projection'],feedback=(p['native'].get('ai_result') or {}).get('feedback',item.get('feedback','')))
                 item['validation_failure']=p.get('validation_failure')
@@ -118,7 +142,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                     item['score_cap_reason']=result['score_cap_reason']
                     item['component_reviews']={k:dict(v,score_cents=result['uncapped_component_scores_cents'][k]) for k,v in item['component_reviews'].items()}
             out.append(item)
-        return dict(id=iid,state=r['state'],kind=data.get('kind','translation'),items=out,image_url='/api/practice/import-images/'+str(iid),reference_image_url='/api/practice/translation-image/'+str(iid)+'/reference' if data.get('reference_image') else None,reference_answers=data.get('reference_answers',''),source_passage=data.get('source_passage',''),key_points=data.get('key_points',[]),word_policy=data.get('word_policy',''),error=data.get('error'),error_code=data.get('error_code'),response_normalizations=data.get('response_normalizations',[]),can_recheck=bool(r['state']=='failed' and data.get('raw_response') and not data.get('items')),job_id=data.get('job_id'),can_resume=bool(job and job['state'] in ('interrupted','failed') and 'raw_response' in data and r['state']=='requesting'),prompt_version=data.get('prompt_version',VERSION),model=data.get('model'),usage=data.get('usage','unavailable'),note='图片自动判读，建议不计入正式成绩；可对照原图纠正。')
+        return dict(id=iid,state=r['state'],kind=data.get('kind','translation'),items=out,image_url='/api/practice/import-images/'+str(iid),reference_image_url='/api/practice/translation-image/'+str(iid)+'/reference' if data.get('reference_image') else None,reference_answers=data.get('reference_answers',''),source_passage=data.get('source_passage',''),key_points=data.get('key_points',[]),word_policy=data.get('word_policy',''),question_points=q_points,has_raw_response=bool(data.get('raw_response')),error=data.get('error'),error_code=data.get('error_code'),response_normalizations=data.get('response_normalizations',[]),can_recheck=bool(r['state']=='failed' and data.get('raw_response') and not data.get('items')),job_id=data.get('job_id'),can_resume=bool(job and job['state'] in ('interrupted','failed') and 'raw_response' in data and r['state']=='requesting'),prompt_version=data.get('prompt_version',VERSION),model=data.get('model'),usage=data.get('usage','unavailable'),note='图片自动判读，建议不计入正式成绩；可对照原图纠正。')
     @app.get('/api/practice/translation-images')
     def image_history():
         with db() as conn:ids=[r[0] for r in conn.execute("SELECT id FROM practice_question_imports WHERE owner_id=? AND json_extract(result,'$.purpose') IN ('translation_image','practice_image') ORDER BY id DESC LIMIT 30",(g.teacher_id,))]
@@ -151,12 +175,19 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             record=owned(conn,iid);name=json.loads(record['result']).get('reference_image')
         if not name:abort(404)
         return send_file(uploads/name,mimetype='image/png',max_age=0)
-    def enqueue_image(*, incoming=None, raw_bytes=None, image_obj=None, kind='translation', points_raw='', requirements='', reference_answers='', answer_file=None, source_passage='', key_points=None, word_policy='', request_key='', source_id='', import_id='', check_unknown=True, shared_task=''):
+    def enqueue_image(*, incoming=None, raw_bytes=None, image_obj=None, kind='translation', points_raw='', requirements='', reference_answers='', answer_file=None, source_passage='', key_points=None, word_policy='', request_key='', source_id='', import_id='', check_unknown=True, shared_task='', question_points=None):
         if not app.config.get('PRACTICE_DIRECT_ENABLED'):abort(409,description='本环境未启用直接图片试批')
         key=str(request_key or '');requirements=str(requirements or '');kind=str(kind or 'translation');reference_answers=str(reference_answers or '').strip()
         source_passage=str(source_passage or '').strip()
         shared_task=str(shared_task or '').strip()
         if len(shared_task)>4000:abort(400,description='全组共用题目须在4000字以内')
+        try:shared_tasks=parse_translation_tasks(shared_task) if kind=='translation' and shared_task else {}
+        except ValueError as err:abort(400,description=str(err))
+        clean_q_points={}
+        if isinstance(question_points,dict):
+            for k,v in question_points.items():
+                if not isinstance(v,int) or not 0<v<=100000:abort(400,description='分题满分无效')
+                clean_q_points[str(k)]=v
         key_points=[str(t).strip() for t in (key_points or []) if str(t).strip()]
         word_policy=str(word_policy or '').strip()
         if kind not in ('translation','essay','summary'):abort(400,description='请选择支持的题型')
@@ -197,6 +228,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
         if len(raw)+len(answer_raw)>20*1024*1024:abort(413,description='学生作业图与教师答案图合计不能超过20MB')
         signature_data=dict(kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_passage=source_passage,key_points=key_points,word_policy=word_policy,source_practice_id=source_id,source_import_id=import_id)
         if shared_task:signature_data['shared_task']=shared_task
+        if clean_q_points:signature_data['question_points']=clean_q_points
         signature=sha256(raw+answer_raw+canonical(signature_data).encode()).hexdigest()
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -212,9 +244,17 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 reference_name='practice-reference-'+uuid4().hex+'.png' if answer_image else None
                 if answer_image:answer_image.save(uploads/reference_name,format='PNG')
                 prompt=page_prompt(kind,points/100,requirements,reference_answers,bool(answer_image),source_passage=source_passage,key_points=key_points)
-                if shared_task:prompt+='\n本照片仅是一份匿名样本的作答。以下教师提供的全组共用题目为本题唯一任务依据，不从照片中另猜题目；source_text逐字使用此题目：\n'+shared_task
+                if shared_task:
+                    if kind=='translation' and shared_tasks:
+                        pts_hint='、'.join(f'第{n}题{(clean_q_points.get(n,points))/100:g}分' for n in shared_tasks)
+                        prompt+=(f'\n本照片是一位匿名学生针对以下 {len(shared_tasks)} 道中译英小题的作答。'
+                            f'请严格按题号（{"、".join(shared_tasks)}）逐题识别该生对应的英文译文并评分（{pts_hint}），'
+                            '每题的 source_text 逐字使用下方对应题号的中文原题，不要把多道题合并成一项：\n'+shared_task)
+                    else:
+                        prompt+='\n本照片仅是一份匿名样本的作答。以下教师提供的全组共用题目为本题唯一任务依据，不从照片中另猜题目；source_text逐字使用此题目：\n'+shared_task
                 data=dict(purpose='practice_image',kind=kind,points=points,requirements=requirements,reference_answers=reference_answers,source_passage=source_passage,key_points=key_points,word_policy=word_policy,source_practice_id=int(source_id) if source_id else None,reference_image=reference_name,prompt=prompt,prompt_hash=sha256(prompt.encode()).hexdigest(),image_sha256=sha256((uploads/name).read_bytes()).hexdigest(),reference_image_sha256=sha256((uploads/reference_name).read_bytes()).hexdigest() if reference_name else None)
                 if shared_task:data['shared_task']=shared_task
+                if clean_q_points:data['question_points']=clean_q_points
                 iid=conn.execute("INSERT INTO practice_question_imports(owner_id,request_key,image_hash,image,state,result,created_at) VALUES(?,?,?,?,'queued',?,?)",(g.teacher_id,key,signature,name,canonical(data),stamp())).lastrowid
                 jid=conn.execute("INSERT INTO grading_jobs(owner_id,options,state,stage,message,photo_ids,grade_ids,total,created_at,updated_at) VALUES(?,?,'queued','practice_image','正在读取图片并批改','[]','[]',1,?,?)",(g.teacher_id,canonical(dict(image_import_id=iid)),stamp(),stamp())).lastrowid
                 data['job_id']=jid;conn.execute('UPDATE practice_question_imports SET result=? WHERE id=?',(canonical(data),iid))
@@ -291,13 +331,19 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
             with db() as conn:conn.execute("UPDATE practice_question_imports SET state='failed',result=? WHERE id=?",(canonical(data),iid))
             worker.save(job,state='done',completed=1,message=data['error']);return
         output=[];numbers=[str(u.get('number','')) for u in items if isinstance(u,dict)]
+        try:shared_tasks=parse_translation_tasks(data.get('shared_task','')) if data.get('kind')=='translation' and data.get('shared_task') else {}
+        except ValueError:shared_tasks={}
+        q_points=data.get('question_points') or {}
+        recompute_round=int(data.get('recompute_round') or 0)
+        unit_suffix=f'-r{recompute_round}' if recompute_round else ''
         for index,item in enumerate(items):
             u=dict(number=str(item.get('number',index+1)) if isinstance(item,dict) else str(index+1),kind=data.get('kind','translation'),suggested_score_cents=None)
             try:
                 if not isinstance(item,dict) or numbers.count(u['number'])!=1:raise ValueError('题号重复，未猜测对应')
                 if item.get('kind',data.get('kind'))!=data.get('kind'):raise ValueError('图片中混有不同题型，请按题型分别上传；原图已保留')
                 if item.get('status')!='readable':raise ValueError(item.get('feedback') or '题目或作答看不清，请对照原图')
-                source=data.get('shared_task') or item.get('source_text') or item.get('context');answer=item.get('student_answer')
+                shared_source=shared_tasks.get(u['number']) if shared_tasks else data.get('shared_task')
+                source=shared_source or item.get('source_text') or item.get('context');answer=item.get('student_answer')
                 if data.get('kind')=='essay' and not source:source='通用作文整体评分（未提供原题）'
                 if data.get('kind')=='summary' and not source:source='Summarize the main idea and the main point(s) of the passage in no more than 60 words.'
                 if not isinstance(source,str) or not source.strip() or len(source)>4000 or not isinstance(answer,str) or not answer.strip() or len(answer)>20000:raise ValueError('缺少可核验的题目或学生作答')
@@ -307,7 +353,8 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                     if not isinstance(reference_answer,str) or not reference_answer.strip():
                         if data.get('purpose')!='translation_image':raise ValueError(f'第 {u["number"]} 题缺少可匹配的教师参考答案')
                 sample=reference_answer if data.get('kind')=='translation' else (data.get('reference_answers') or reference_answer)
-                payload=dict(request_key='image-unit-'+str(iid)+'-'+str(index),kind=data.get('kind','translation'),points=data['points']/100,reference=sample)
+                item_points_cents=q_points.get(u['number']) or (extract_inline_points_cents(source) if shared_tasks else None) or data['points']
+                payload=dict(request_key=f'image-unit-{iid}-{index}{unit_suffix}',kind=data.get('kind','translation'),points=item_points_cents/100,reference=sample)
                 if data.get('kind')=='translation':payload.update(source_text=source,requirements=data['requirements'])
                 elif data.get('kind')=='summary':payload.update(source_passage=data.get('source_passage',''),key_points=data.get('key_points',[]),requirements=source+('\n教师补充要求：'+data['requirements'] if data['requirements'] else ''))
                 else:payload['requirements']=source+('\n教师补充要求：'+data['requirements'] if data['requirements'] else '')
@@ -323,7 +370,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 definition=practice_direct.definition(q,data['requirements'])
                 if not p['binding']['standard']:call('/api/practice/'+str(p['id'])+'/standard',dict(definition=definition,revision=p['revision'],acknowledged=True,review_note='图片一键试批授权使用课堂候选标准；机器判读，未人工逐项审核。'))
                 grading=item.get('grading') if isinstance(item.get('grading'),dict) else item
-                app.extensions['scoring_accept_image_receipt'](p['submission_id'],p['question_id'],'image-attempt-'+str(iid)+'-'+str(index),canonical(grading),dict(shared_page_import=iid,allocation='page_usage_not_recounted_per_question'))
+                app.extensions['scoring_accept_image_receipt'](p['submission_id'],p['question_id'],f'image-attempt-{iid}-{index}{unit_suffix}',canonical(grading),dict(shared_page_import=iid,allocation='page_usage_not_recounted_per_question'))
                 u.update(practice_id=p['id'],source_text=source,student_answer=answer,reference_answer=sample)
             except (ValueError,TypeError,KeyError,HTTPException) as error:u['error']=error.description if isinstance(error,HTTPException) else str(error)
             output.append(u)

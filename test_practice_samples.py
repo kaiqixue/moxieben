@@ -216,3 +216,135 @@ class SampleTests(unittest.TestCase):
             self.assertEqual(bad.status_code,400)
             self.assertEqual(self.a.get(self.endpoint).json['sets'],[])
             model.assert_not_called()
+
+    def test_multi_question_translation_photos_split_tasks_support_per_question_points_and_csv(self):
+        items_reply = [
+            dict(
+                number='1', kind='translation',
+                source_text='1.她步她父亲的后尘，在一家秘密营销机构工作。（follow）',
+                reference_answer='She works in an undercover marketing agency, following in her father’s footsteps.',
+                student_answer='She follows her father’s footsteps and works in a secret marketing agency.',
+                status='readable',
+                grading=dict(score_unit='percent', scores=dict(semantic=80, grammar=80, completeness=100, expression=80),
+                             reasons=dict(semantic='语义较准', grammar='基本正确', completeness='使用指定词', expression='较自然'),
+                             core_reversal=False, unreadable=False, feedback='第1题较好', priority_action='注意搭配', comments=[]),
+            ),
+            dict(
+                number='2', kind='translation',
+                source_text='2.根据内部消息，他们的价格比竞争者的要优惠。（compare）',
+                reference_answer='According to inside information, their prices compare favorably with those of their competitors.',
+                student_answer='According to inside information, their prices compare well with competitors.',
+                status='readable',
+                grading=dict(score_unit='percent', scores=dict(semantic=100, grammar=100, completeness=100, expression=100),
+                             reasons=dict(semantic='准确', grammar='正确', completeness='使用指定词', expression='自然'),
+                             core_reversal=False, unreadable=False, feedback='第2题优秀', priority_action='保持', comments=[]),
+            ),
+            dict(
+                number='3', kind='translation',
+                source_text='3.玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）',
+                reference_answer='Mary was called to see the producer on the Lunar New Year’s Day and signed the contract on the spot.',
+                student_answer='Mary met the producer on Lunar New Year and signed the contract on the spot.',
+                status='readable',
+                grading=dict(score_unit='percent', scores=dict(semantic=75, grammar=75, completeness=100, expression=75),
+                             reasons=dict(semantic='漏掉被叫去', grammar='基本正确', completeness='使用指定词', expression='自然'),
+                             core_reversal=False, unreadable=False, feedback='第3题漏细节', priority_action='补全被动语态', comments=[]),
+            ),
+        ]
+        source_text = (
+            '1.她步她父亲的后尘，在一家秘密营销机构工作。（follow）\n\n'
+            '2.根据内部消息，他们的价格比竞争者的要优惠。（compare）\n\n'
+            '3.玛丽在农历新年那天被叫去见那个制片人，当即签订了合同。（spot）'
+        )
+        reference_answers = (
+            '1. She works in an undercover marketing agency, following in her father’s footsteps.\n'
+            '2. According to inside information, their prices compare favorably with those of their competitors.\n'
+            '3. Mary was called to see the producer on the Lunar New Year’s Day and signed the contract on the spot.'
+        )
+        with patch('settings._open', side_effect=lambda *a, **k: image_fixture.TranslationImageTests.provider(self, dict(items=items_reply))) as model:
+            response = self.a.post(self.endpoint, headers=self.csrf(self.a), data=dict(
+                kind='translation',
+                points='5',
+                source_text=source_text,
+                reference_answers=reference_answers,
+                question_points_json=json.dumps({'1': 3, '2': 3, '3': 4}),
+                images=[self._photo('student1.png')],
+            ))
+            self.assertEqual(response.status_code, 202, response.json)
+            url = self.endpoint + '/' + str(response.json['set']['id'])
+            self.app.extensions['grading_jobs'].drain()
+            batch = self.a.get(url).json
+            self.assertEqual(model.call_count, 1)
+        self.assertEqual(batch['set']['points'], 10.0)
+        self.assertEqual(batch['set']['question_points'], {'1': 300, '2': 300, '3': 400})
+        self.assertEqual(batch['summary']['succeeded'], 1, batch)
+        item = batch['items'][0]
+        self.assertEqual(item['state'], 'succeeded', item)
+        self.assertEqual(len(item['sub_items']), 3)
+        self.assertEqual([s['max_points_cents'] for s in item['sub_items']], [300, 300, 400])
+        self.assertEqual(item['suggested_score_cents'], sum(s['suggested_score_cents'] for s in item['sub_items']))
+        self.assertEqual(len(batch['summary']['question_stats']), 3)
+        self.assertIsNone(item['sub_items'][0]['projection']['teacher_final_score_cents'])
+        # Teacher reference score validates against total 10 points
+        ok = self.a.patch(f"{url}/items/{item['id']}", json=dict(teacher_ref_score=9.5), headers=self.csrf(self.a))
+        self.assertEqual(ok.status_code, 200, ok.json)
+        self.assertEqual(self.a.patch(f"{url}/items/{item['id']}", json=dict(teacher_ref_score=10.5), headers=self.csrf(self.a)).status_code, 400)
+        # CSV includes per-question columns
+        rows = list(csv.reader(io.StringIO(self.a.get(url + '/export.csv').data.decode('utf-8-sig'))))
+        self.assertEqual(rows[0][:8], ['样本编号', '题型', '状态', 'AI总建议分', '总满分', '第1题', '第2题', '第3题'])
+        self.assertEqual(rows[1][4], '10.0')
+
+    def test_local_recompute_scores_saved_raw_response_without_calling_model(self):
+        items_reply = [
+            dict(
+                number='1', kind='translation',
+                source_text='1.她步她父亲的后尘。（follow）',
+                reference_answer='She follows in her father’s footsteps.',
+                student_answer='She follows her father’s footsteps.',
+                status='readable',
+                grading=dict(score_unit='percent', scores=dict(semantic=100, grammar=100, completeness=100, expression=100),
+                             reasons=dict(semantic='准', grammar='对', completeness='用词对', expression='自然'),
+                             core_reversal=False, unreadable=False, feedback='很好', priority_action='保持', comments=[]),
+            ),
+            dict(
+                number='2', kind='translation',
+                source_text='2.价格比竞争者优惠。（compare）',
+                reference_answer='Their prices compare favorably with competitors.',
+                student_answer='Their prices compare well with competitors.',
+                status='readable',
+                grading=dict(score_unit='percent', scores=dict(semantic=100, grammar=100, completeness=100, expression=100),
+                             reasons=dict(semantic='准', grammar='对', completeness='用词对', expression='自然'),
+                             core_reversal=False, unreadable=False, feedback='很好', priority_action='保持', comments=[]),
+            ),
+        ]
+        source_text = '1.她步她父亲的后尘。（follow）\n2.价格比竞争者优惠。（compare）'
+        reference_answers = '1. She follows in her father’s footsteps.\n2. Their prices compare favorably with competitors.'
+        with patch('settings._open', side_effect=lambda *a, **k: image_fixture.TranslationImageTests.provider(self, dict(items=items_reply))):
+            res = self.a.post(self.endpoint, headers=self.csrf(self.a), data=dict(
+                kind='translation', points='5', source_text=source_text, reference_answers=reference_answers,
+                images=[self._photo('legacy.png')],
+            ))
+            self.assertEqual(res.status_code, 202, res.json)
+            sid = res.json['set']['id']
+            iid = res.json['items'][0]['image_import_id']
+            self.app.extensions['grading_jobs'].drain()
+        # Simulate legacy broken state where raw_response is saved but items failed with multiple-word error
+        with self.app.extensions['grading_jobs'].db() as conn:
+            row_data = json.loads(conn.execute('SELECT result FROM practice_question_imports WHERE id=?', (iid,)).fetchone()[0])
+            row_data['items'] = [
+                dict(number='1', kind='translation', error='检测到多个指定词，请核对题目要求后评分', suggested_score_cents=None),
+                dict(number='2', kind='translation', error='检测到多个指定词，请核对题目要求后评分', suggested_score_cents=None),
+            ]
+            conn.execute('UPDATE practice_question_imports SET result=? WHERE id=?', (json.dumps(row_data), iid))
+        before = self.a.get(f'{self.endpoint}/{sid}').json
+        self.assertEqual(before['items'][0]['state'], 'failed')
+        self.assertEqual(before['summary']['recomputable_count'], 1)
+        with patch('settings._open') as model:
+            recomp = self.a.post(f'{self.endpoint}/{sid}/recompute', headers=self.csrf(self.a))
+            self.assertEqual(recomp.status_code, 202, recomp.json)
+            self.assertEqual(recomp.json['requeued'], 1)
+            self.app.extensions['grading_jobs'].drain()
+            model.assert_not_called()
+        after = self.a.get(f'{self.endpoint}/{sid}').json
+        self.assertEqual(after['items'][0]['state'], 'succeeded', after)
+        self.assertEqual(after['items'][0]['suggested_score_cents'], 1000)
+        self.assertEqual(after['summary']['recomputable_count'], 0)
