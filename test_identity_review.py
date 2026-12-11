@@ -455,6 +455,34 @@ class IdentityReviewTests(unittest.TestCase):
         self.assertIsNone(response.json['submission_id'])
         self.assertIn('冲突',response.json['match_details']['reason'])
 
+    def test_weak_ocr_gibberish_does_not_block_exact_high_ai_name(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈晓航',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈煜',self.students[1]['id']))
+        # OCR splits "煜" into "火星" (distance 2 from both 沈晓航 and 沈煜); AI cleanly reads "沈煜"
+        pid=self.photo('沈火星')
+        response,_=self.review(pid,name='沈煜',student_code='',confidence='high')
+        self.assertIsNotNone(response.json['submission_id'])
+        self.assertEqual(response.json['suggested_student_id'],self.students[1]['id'])
+
+    def test_remaining_roster_exclusion_unlocks_candidate_verification(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('张同学',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('张同宇',self.students[1]['id']))
+        # Student 0 (张同学) already submitted and linked
+        p0=self.photo('张同学')
+        self.assertEqual(self.post(f'/api/batch-photos/{p0}/confirm',dict(confirmed=True,assignment_student_id=self.students[0]['id'])).status_code,200)
+        # Now photo for 张同宇 has AI free-read "张同字"; excluding already-linked 张同学 leaves unique candidate 张同宇
+        pid=self.photo('未知')
+        free=json.dumps(dict(name='张同字',student_code='',class_name='',confidence='low'))
+        verified=json.dumps(dict(name='张同宇',decision='match',confidence='high',evidence='末字为宇字宝盖头清晰'))
+        with patch('settings._chat',side_effect=[free,free,verified]) as model:
+            response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(model.call_count,3)
+        self.assertIsNotNone(response.json['submission_id'])
+        self.assertEqual(response.json['suggested_student_id'],self.students[1]['id'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -157,11 +157,12 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             fail('照片身份仍在识别中，请全部识别完成后匹配。',409)
         students=[s for s in assignment_students(conn,aid) if not s['exempt']]
         photos=[dict(p) for p in conn.execute("SELECT * FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id",(aid,))]
+        used_initial=occupied_students(conn,aid)
         evidence={p['id']:photo_evidence(json.loads(p['blocks']),students,assignment) for p in photos}
         for photo in photos:
             review=json.loads(photo['ocr_result'] or '{}').get('identity_review')
             if review and review.get('input_hash')==identity_review.snapshot_hash(photo,(uploads / photo['image']).read_bytes()):
-                evidence[photo['id']]=identity_review.reconcile(evidence[photo['id']],review,students)
+                evidence[photo['id']]=identity_review.reconcile(evidence[photo['id']],review,students,used=used_initial)
         memories=name_memory.list_memories(conn,assignment['class_id'])
         memory_targets={}
         for pid,e in evidence.items():
@@ -469,7 +470,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                           reason='已复读身份原文，须经本班名单与原始证据核对。' if conclusive else '身份文字不清或证据不足，仅供人工核对。')
             if any(v['result'].get('class_name') and v['result']['class_name']!=klass['name'] for v in review['views']):
                 review.update(class_conflict=True,reason='AI 读到的班级与当前班级不一致，请人工核对。')
-            candidate=identity_review.verification_candidate(original_evidence,review,students)
+            candidate=identity_review.verification_candidate(original_evidence,review,students,used=used)
             if candidate and candidate['id'] not in used:
                 detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)
                 verification=dict(status='requesting',candidate_id=candidate['id'],candidate_name=candidate['name'],

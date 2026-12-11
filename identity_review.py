@@ -128,9 +128,10 @@ def verify_candidate(config, raw, name):
     return data
 
 
-def verification_candidate(original, review, students):
-    evidence=reconcile(original,review,students)
-    best=primary_candidates(evidence['candidates'])
+def verification_candidate(original, review, students, *, used=None):
+    used_ids=set(used or ())
+    evidence=reconcile(original,review,students,used=used_ids)
+    best=[c for c in primary_candidates(evidence['candidates']) if c['id'] not in used_ids]
     if (evidence.get('exact_id') or original['blocked'] or review.get('class_conflict')
             or review.get('read_code') or original.get('code') or len(best)!=1):
         return None
@@ -149,6 +150,10 @@ def verification_candidate(original, review, students):
     return candidate
 
 
+def _strong_candidate(c):
+    return c.get('comparison') in ('exact','suffix') or (c.get('distance') is not None and c.get('distance')<=1)
+
+
 def _candidate_conflict(candidate, original, review, students):
     names={v.get('result',{}).get('name') for v in review.get('views',[]) if v.get('result',{}).get('name')}
     if len(names)>1:
@@ -157,14 +162,15 @@ def _candidate_conflict(candidate, original, review, students):
     for prior in review.get('history',[]):
         if prior.get('read_name'):
             prior_evidence.append(identity_evidence([{'text':'姓名：'+prior['read_name']}],students))
-    return any(any(c['id']!=candidate['id'] for c in primary_candidates(e['candidates']))
+    return any(any(c['id']!=candidate['id'] and _strong_candidate(c) for c in primary_candidates(e['candidates']))
                for e in prior_evidence if e['candidates'])
 
 
-def reconcile(original, review, students):
+def reconcile(original, review, students, *, used=None):
     """Combine independent readings; global matching still enforces photo uniqueness."""
     if not review or review.get('status') not in ('completed','inconclusive'):
         return original
+    used_ids=set(used or ())
     name,code=review.get('read_name',''),review.get('read_code','')
     text=('姓名：'+name if name else '')+('\n学号：'+code if code else '')
     ai=identity_evidence([{'text':text}],students)
@@ -182,14 +188,15 @@ def reconcile(original, review, students):
     verification=review.get('verification') or {}
     verified=verification.get('result') or {}
     best=primary_candidates(ranked)
+    unlinked_best=[c for c in best if c['id'] not in used_ids] or best
     verified_target=None
     if (verification.get('status')=='completed' and verified.get('decision')=='match'
-            and verified.get('confidence')=='high' and verified.get('evidence') and len(best)==1
-            and best[0].get('distance')==1 and not best[0].get('ambiguous_name')
-            and verification.get('candidate_id')==best[0]['id']
-            and verification.get('candidate_name')==best[0]['name']==verified.get('name')
-            and not _candidate_conflict(best[0],original,review,students)):
-        verified_target=next((s for s in students if s['id']==best[0]['id']),None)
+            and verified.get('confidence')=='high' and verified.get('evidence') and len(unlinked_best)==1
+            and unlinked_best[0].get('distance')==1 and not unlinked_best[0].get('ambiguous_name')
+            and verification.get('candidate_id')==unlinked_best[0]['id']
+            and verification.get('candidate_name')==unlinked_best[0]['name']==verified.get('name')
+            and not _candidate_conflict(unlinked_best[0],original,review,students)):
+        verified_target=next((s for s in students if s['id']==unlinked_best[0]['id']),None)
     target=target or verified_target
     original_targets={s['id'] for s in students if s['name'] in original['names']}
     conflict=(review.get('class_conflict') or original['blocked'] or ai['blocked'] or (original.get('code') and code and original['code']!=code)
