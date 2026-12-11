@@ -1248,8 +1248,8 @@ def create_app(config=None):
             prev = curr
         return prev[-1]
 
-    def _suspected_ocr_misread(q):
-        if (q.get('matched') or q.get('uncertain') or q.get('teacher_edited') or q.get('confirmed')
+    def _suspected_ocr_misread(q, *, allow_uncertain=False):
+        if (q.get('matched') or (not allow_uncertain and q.get('uncertain')) or q.get('teacher_edited') or q.get('confirmed')
                 or q.get('confirmed_blank') or q.get('score_override') is not None
                 or q.get('kind') not in ('word', 'phrase', 'grammar')):
             return False
@@ -1418,10 +1418,23 @@ def create_app(config=None):
                         and bool(evidence.get('regions'))
                         and all(r['page_id']==pid for r in evidence['regions']))
                     near_miss_resolved = (readable and unique_number
-                        and _suspected_ocr_misread(current_q)
+                        and _suspected_ocr_misread(current_q, allow_uncertain=True)
                         and score == q['points']
                         and normalize_for_kind(item['transcript'], q['kind']) != normalize_for_kind(current_q['transcript'], q['kind']))
-                    if (automatic and corroborated) or near_miss_resolved:
+                    missing_marker_corroborated = False
+                    if readable and score == q['points'] and not (current_q.get('transcript') or '').strip() and q['kind'] == 'grammar':
+                        from answer_extraction import plain_ocr
+                        blank_m = re.search(rf'[（(]\s*{q["number"]}\s*[)）]\s*[_＿]{{2,}}', q.get('context') or '')
+                        after_words = re.findall(r'[A-Za-z]{2,}', (q.get('context') or '')[blank_m.end():])[:5] if blank_m else []
+                        target_norm = normalize_for_kind(item['transcript'], q['kind'])
+                        if target_norm and len(after_words) >= 2:
+                            for blk in page.get('blocks') or []:
+                                btxt = plain_ocr(blk.get('text') or '')
+                                if (re.search(rf'(?<![A-Za-z]){re.escape(target_norm)}(?![A-Za-z])', btxt)
+                                        and sum(w.lower() in btxt.lower() for w in after_words) >= 2):
+                                    missing_marker_corroborated = True
+                                    break
+                    if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated:
                         decisions.append((current_q, result, vid))
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)

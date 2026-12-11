@@ -91,7 +91,7 @@ const Workspace=(()=>{
   function attention(data){
     const panel=$('#attention-results');if(!panel)return;classUI.attention=data;
     if(!$('#batch-job-status')) panel.insertAdjacentHTML('beforebegin', '<div id="batch-job-status" role="status" aria-live="polite"></div>');
-    if(!$('#ai-review-remaining')) panel.insertAdjacentHTML('beforebegin', '<p class="muted tiny">启用 AI 复核后，答卷批改完成会自动整批复核。已有建议直接进入题目确认，无需再次识别；尚未完成或接口失败的题可在此补跑。</p><button id="ai-review-remaining" class="btn" data-class-action="batch-ai-review">补跑未完成 / 重试失败项</button>');
+    if(!$('#ai-review-remaining')) panel.insertAdjacentHTML('beforebegin', '<p class="muted tiny">启用 AI 复核后，批改完成会自动复核；点击此按钮将优先用已保存的 AI 结果本地结算，仅对缺失或失败项补调模型。</p><button id="ai-review-remaining" class="btn" data-class-action="batch-ai-review">智能复核待核对项</button>');
     if(!$('#identity-review-remaining'))panel.insertAdjacentHTML('beforebegin','<button id="identity-review-remaining" class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button>');
     $('#identity-review-remaining').disabled=!!classUI.data?.class_archived||state.busy||['queued','running'].includes(classUI.job?.state)||!data.summary.identity_photos;
     $('#ai-review-remaining').disabled=!!classUI.data?.class_archived || !!classUI.data?.archived || state.busy || ['queued','running'].includes(classUI.job?.state);
