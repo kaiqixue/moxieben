@@ -1366,6 +1366,8 @@ def create_app(config=None):
         for q in detail['reviews']:
             if (not q['uncertain'] and not _suspected_ocr_misread(q)) or q['teacher_edited'] or q['confirmed'] or q['kind'] not in ('word','phrase','grammar'):
                 continue
+            if q.get('matched') and (q.get('auto_result') or {}).get('source') == 'region_supplementary_ocr':
+                continue
             previous = detail.get('visual_suggestions', {}).get(q['question_id'])
             if previous and not previous.get('error_code') and (
                     not automatic and previous['status'] == 'readable'
@@ -1394,8 +1396,30 @@ def create_app(config=None):
             fail('已有视觉复读正在进行，请稍后重试。', 409)
         try:
             from image_preprocess import preprocess_worksheet
-            png = visual_crop_png(image_name, [0,0,page['width'],page['height']], page['display_rotation'])
-            png, _ = preprocess_worksheet(png, crop_paper=True, enhance_ink=True, max_dim=2200)
+            uncached_qs = [q for q in candidates if q['number'] in numbers]
+            roi_boxes = []
+            for q in uncached_qs:
+                q_regs = [r.get('box') for r in ((q.get('auto_result') or {}).get('regions') or q.get('regions') or [])
+                          if r.get('page_id') == pid and isinstance(r.get('box'), list) and len(r['box']) == 4]
+                if not q_regs:
+                    roi_boxes = []
+                    break
+                roi_boxes.extend(q_regs)
+            crop_box = [0, 0, page['width'], page['height']]
+            used_roi = False
+            if roi_boxes:
+                pw, ph = page['width'], page['height']
+                pad_x = max(40, int(pw * 0.04))
+                pad_y = max(60, int(ph * 0.05))
+                rx1 = max(0, int(min(b[0] for b in roi_boxes)) - pad_x)
+                ry1 = max(0, int(min(b[1] for b in roi_boxes)) - pad_y)
+                rx2 = min(pw, int(max(b[2] for b in roi_boxes)) + pad_x)
+                ry2 = min(ph, int(max(b[3] for b in roi_boxes)) + pad_y)
+                if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 80 and ((rx2 - rx1) * (ry2 - ry1)) <= pw * ph * 0.75:
+                    crop_box = [rx1, ry1, rx2, ry2]
+                    used_roi = True
+            png = visual_crop_png(image_name, crop_box, page['display_rotation'])
+            png, _ = preprocess_worksheet(png, crop_paper=not used_roi, enhance_ink=True, max_dim=2200)
             # Full-page transmission is intentional; do not apply the single-question area guard.
             release_archive_write_locks()
             started = time.monotonic()
