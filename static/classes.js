@@ -39,17 +39,74 @@ function identityEvidenceHTML(photo, reason = '', candidates = true) {
   const pending=!photo.submission_id&&!photo.excluded&&!photo.processing_identity;
   const list=photo.match_details?.candidates||photo.candidates||[];
   const best=list.filter(c=>!c.supplementary),other=list.filter(c=>c.supplementary);
-  const candidateRow=c=>{const occupied=c.already_matched||classUI.data?.students?.find(s=>s.id===c.id)?.submission_id;return `<div><button type="button" class="btn small" data-identity-confirm="${photo.id}" data-student-id="${Number(c.id)}" ${occupied||state.busy||local.unknown?'disabled':''}>确认 ${escapeHTML(c.student_code)} ${escapeHTML(c.name)}</button><span class="tiny muted">${occupied?'已有答卷，请用手动选择核验追加':c.differences?.length?c.differences.map(identityDifferenceHTML).join('；'):'候选仅供参考'}</span></div>`;};
+  const candidateRow=c=>{const occupied=c.already_matched||classUI.data?.students?.find(s=>s.id===c.id)?.submission_id;return `<div><button type="button" class="btn small" data-identity-confirm="${photo.id}" data-student-id="${Number(c.id)}" data-student-name="${escapeHTML(c.name)}" ${occupied||state.busy||local.unknown?'disabled':''}>确认 ${escapeHTML(c.student_code)} ${escapeHTML(c.name)}</button><span class="tiny muted">${occupied?'已有答卷，请用手动选择核验追加':c.differences?.length?c.differences.map(identityDifferenceHTML).join('；'):'候选仅供参考'}</span></div>`;};
   const candidateHTML=`<strong>${best.length===1?'唯一最佳候选 · 证据不足时请确认':best.length?'同等最佳候选 · 核对原图后一键确认':'候选学生'}</strong>${best.length?best.map(candidateRow).join(''):'<p class="tiny muted">暂无可靠候选，可先 AI 复核，或手动选择学生。</p>'}${other.length?`<details class="identity-other-candidates"><summary>其他相近候选（${other.length}）· 证据较弱</summary>${other.map(candidateRow).join('')}</details>`:''}`;
   const verification=r.verification,checked=verification?.result;
   const verificationHTML=verification?`<p class="tiny"><strong>${verification.mode==='roster'?'剩余名单核验':'签名候选核验'}</strong>：${verification.candidate_name?`${escapeHTML(verification.candidate_name)} · `:''}${escapeHTML(verification.status==='error'?'核验失败，保留原复读':checked?.decision==='match'?(checked.confidence==='high'?'字形核验一致':'仍不确定'):checked?.decision==='none'?'与名单不符':'无法确认')}${checked?.evidence?`；${escapeHTML(checked.evidence)}`:''}</p>`:'';
-  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>AI 重读</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}${r.model?` · ${escapeHTML(r.model)}`:''}${r.elapsed_ms!=null?` · ${numberText(r.elapsed_ms/1000)} 秒`:''}${r.crop?.kind?` · ${r.crop.kind==='signature_header'?'页首签名复核':r.crop.kind==='identity_labels'?'身份区域复核':'整页复核'}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
+  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>AI 重读</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
 }
 function refreshIdentityEvidence(id) {
   const photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
   $$(`[data-identity-evidence="${id}"]`).forEach(panel=>{const inForm=!!panel.closest('form');panel.outerHTML=identityEvidenceHTML(photo,'',!inForm);});
 }
+function quickConfirmObservedName(photo, targetName) {
+  const observed = String(photo.identity_review?.read_name || photo.match_details?.observed_name || (photo.identity_names?.length === 1 ? photo.identity_names[0] : '') || '').trim();
+  if (!observed || observed === targetName) return '';
+  return /^[\u4e00-\u9fff·A-Za-z0-9０-９]{1,40}$/.test(observed) ? observed : '';
+}
+function quickConfirmablePhotos() {
+  const used = new Set((classUI.data?.students || []).filter(s => s.submission_id).map(s => s.id));
+  const items = [];
+  const chosenIds = new Map();
+  for (const p of classUI.batchPhotos || []) {
+    if (p.submission_id || p.excluded || p.processing_identity || p.status === 'identifying') continue;
+    const list = p.match_details?.candidates || p.candidates || [];
+    const best = list.filter(c => !c.supplementary);
+    if (best.length !== 1) continue;
+    const cand = best[0];
+    if (cand.already_matched || used.has(cand.id)) continue;
+    chosenIds.set(cand.id, (chosenIds.get(cand.id) || 0) + 1);
+    items.push({photo: p, candidate: cand});
+  }
+  return items.filter(it => chosenIds.get(it.candidate.id) === 1);
+}
 document.addEventListener('click',async event=>{
+  const batchAllBtn = event.target.closest('[data-batch-confirm-all-best]');
+  if (batchAllBtn && !state.busy) {
+    const items = quickConfirmablePhotos();
+    if (!items.length) return;
+    const preview = items.map(it => `· 照片 #${it.photo.id} → ${it.candidate.student_code} ${it.candidate.name}`).join('\n');
+    if (!confirm(`确认将以下 ${items.length} 张照片按唯一最佳候选归属并自动批改？（如有误读将同时记住本班姓名纠错）\n\n${preview}`)) return;
+    const version = state.routeVersion;
+    state.busy = true;
+    batchAllBtn.disabled = true;
+    let okCount = 0;
+    try {
+      for (const {photo, candidate} of items) {
+        if (version !== state.routeVersion) return;
+        const observed = quickConfirmObservedName(photo, candidate.name);
+        const linked = await api(`/api/batch-photos/${photo.id}/confirm`, {
+          method: 'POST',
+          body: {assignment_student_id: Number(candidate.id), confirmed: true, remember_identity: Boolean(observed), observed_name: observed, append_page: false, auto_grade: true}
+        });
+        Object.assign(photo, linked.photo || {}, {submission_id: linked.submission_id});
+        identityRequests.delete(photo.id);
+        okCount++;
+      }
+      if (version === state.routeVersion) {
+        toast(`已一键确认 ${okCount} 张照片归属并交给后台批改。`);
+        await classRefresh();
+      }
+    } catch (error) {
+      if (version === state.routeVersion) {
+        toast(`已完成 ${okCount}/${items.length} 张，后续中断：${error.message}`, true);
+        await classRefresh().catch(() => {});
+      }
+    } finally {
+      if (version === state.routeVersion) { state.busy = false; renderBatchPhotos(); }
+    }
+    return;
+  }
   const button=event.target.closest('[data-identity-review],[data-identity-confirm]');if(!button||state.busy)return;
   const id=Number(button.dataset.identityReview||button.dataset.identityConfirm),photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
   const version=state.routeVersion,local=identityRequests.get(id)||{};
@@ -57,10 +114,11 @@ document.addEventListener('click',async event=>{
   let saved=false;
   try {
     if(button.hasAttribute('data-identity-confirm')) {
-      const linked=await api(`/api/batch-photos/${id}/confirm`,{method:'POST',body:{assignment_student_id:Number(button.dataset.studentId),confirmed:true,remember_identity:false,observed_name:'',append_page:false,auto_grade:true}});
+      const observed=quickConfirmObservedName(photo, button.dataset.studentName || '');
+      const linked=await api(`/api/batch-photos/${id}/confirm`,{method:'POST',body:{assignment_student_id:Number(button.dataset.studentId),confirmed:true,remember_identity:Boolean(observed),observed_name:observed,append_page:false,auto_grade:true}});
       saved=true;if(version!==state.routeVersion)return;
       Object.assign(photo,linked.photo||{},{submission_id:linked.submission_id});identityRequests.delete(id);
-      toast('归属已保存并交给后台批改。');
+      toast(observed?'归属已保存并记住本班姓名纠错，已交给后台批改。':'归属已保存并交给后台批改。');
       try {await classRefresh();}catch(error){identityRequests.set(id,{error:`归属已保存，名单读取失败：${error.message}。无需重复确认。`});}
     } else {
       const result=local.unknown?await api(`/api/batch-photos/${id}`):await api(`/api/batch-photos/${id}/identity-review${photo.identity_review||local.retry?'/retry':''}`,{method:'POST',body:{}});
@@ -130,8 +188,11 @@ function identityConfirmationHTML(photo, students, reassign = false) {
   const candidateIds = new Set(candidates.map(c => c.id));
   const selected = !reassign && ['exact','duplicate'].includes(photo.match_details?.method) ? photo.suggested_student_id : null;
   const options = list => list.map(s => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''} data-has-pages="${s.submission_id ? '1':'0'}">${escapeHTML(s.student_code)} ${escapeHTML(s.name)}${s.submission_id ? reassign ? '（已有答卷，需核验）' : '（追加到已有答卷）' : ''}</option>`).join('');
-  const recommended = candidates.map(c => available.find(s => s.id === c.id)).filter(Boolean);
-  return `<p class="batch-text">机器转录：${escapeHTML(photo.identified_text || '未识别到文字，仍可对照原图手动归属。')}</p>${identityMatchHTML(photo)}${identityEvidenceHTML(photo,'',false)}${reassign ? '<p class="notice warn">更正会将这张机器关联的照片移给所选学生，并重新批改；原学生恢复待交。已有教师修改、多页答卷或目标冲突时不能更正。</p>' : '<p class="tiny">请对照原图核对学号和姓名；候选只供参考。</p>'}${identityCandidatesHTML(candidates)}<label class="field">${reassign ? '更正到本次应交学生' : '本次应交学生'}<select name="assignment_student_id" required><option value="">请选择并核对编号、姓名</option>${recommended.length ? `<optgroup label="候选学生（请核对，不自动选择）">${options(recommended)}</optgroup><optgroup label="其余应交名单">${options(available.filter(s => !candidateIds.has(s.id)))}</optgroup>` : options(available)}</select></label>${!reassign ? '<label class="inline-check" data-append-confirm hidden><input type="checkbox" name="append_page" disabled>已核对：这不是重复照片，确为该学生的另一页；我确认追加到已有答卷</label>' : ''}${identityLearningHTML(photo)}<label class="inline-check"><input name="confirmed" type="checkbox" required>${reassign ? '我已核对原图，确认将照片移给所选学生并重新批改' : '我已对照原图核对学号和姓名，确认归属此学生'}</label>`;
+  const recommended = candidates.map(c => available.find(s => s.id === c.id)).filter(Boolean).sort((a, b) => Number(!!a.submission_id) - Number(!!b.submission_id));
+  const remainingUnlinked = available.filter(s => !candidateIds.has(s.id) && !s.submission_id);
+  const remainingLinked = available.filter(s => !candidateIds.has(s.id) && s.submission_id);
+  const studentOptgroups = `${recommended.length ? `<optgroup label="候选学生（请核对，不自动选择）">${options(recommended)}</optgroup>` : ''}${remainingUnlinked.length ? `<optgroup label="本班剩余未关联学生（${remainingUnlinked.length} 人）">${options(remainingUnlinked)}</optgroup>` : ''}${remainingLinked.length ? `<optgroup label="已有答卷学生（追加页需核验）">${options(remainingLinked)}</optgroup>` : ''}`;
+  return `<p class="batch-text">机器转录：${escapeHTML(photo.identified_text || '未识别到文字，仍可对照原图手动归属。')}</p>${identityMatchHTML(photo)}${identityEvidenceHTML(photo,'',false)}${reassign ? '<p class="notice warn">更正会将这张机器关联的照片移给所选学生，并重新批改；原学生恢复待交。已有教师修改、多页答卷或目标冲突时不能更正。</p>' : '<p class="tiny">请对照原图核对学号和姓名；候选只供参考。</p>'}${identityCandidatesHTML(candidates)}<label class="field">${reassign ? '更正到本次应交学生' : '本次应交学生'}<select name="assignment_student_id" required><option value="">请选择并核对编号、姓名</option>${studentOptgroups}</select></label>${!reassign ? '<label class="inline-check" data-append-confirm hidden><input type="checkbox" name="append_page" disabled>已核对：这不是重复照片，确为该学生的另一页；我确认追加到已有答卷</label>' : ''}${identityLearningHTML(photo)}<label class="inline-check"><input name="confirmed" type="checkbox" required>${reassign ? '我已核对原图，确认将照片移给所选学生并重新批改' : '我已对照原图核对学号和姓名，确认归属此学生'}</label>`;
 }
 
 function pendingIdentityPhotos() {
@@ -341,7 +402,8 @@ function renderBatchPhotos() {
   const photoState=p=>p.excluded?'excluded':p.processing_identity||p.status==='identifying'?'processing':p.submission_id?'linked':p.status==='error'?'error':'pending';
   const selected=classUI.photoFilter||'all';
   const visible=classUI.batchPhotos.filter(p=>selected==='all'||photoState(p)===selected);
-  const filters='<div class="batch-filters" role="group" aria-label="照片状态筛选">'+Object.entries({all:'全部',pending:'待确认',linked:'已关联',processing:'处理中',error:'失败',excluded:'已排除'}).map(([key,label])=>`<button type="button" class="btn small" data-photo-filter="${key}" aria-pressed="${selected===key}">${label}</button>`).join('')+'</div>';
+  const quickBest = quickConfirmablePhotos();
+  const filters='<div class="batch-filters" role="group" aria-label="照片状态筛选">'+Object.entries({all:'全部',pending:'待确认',linked:'已关联',processing:'处理中',error:'失败',excluded:'已排除'}).map(([key,label])=>`<button type="button" class="btn small" data-photo-filter="${key}" aria-pressed="${selected===key}">${label}</button>`).join('')+(quickBest.length?`<button type="button" class="btn small primary" data-batch-confirm-all-best ${state.busy?'disabled':''}>一键确认唯一候选（${quickBest.length} 张）</button>`:'')+'</div>';
   const labels = {uploaded:'待识别',identifying:'处理中',identified:'待确认归属',error:'识别失败',confirmed:'已确认'};
   target.innerHTML = filters+(visible.length ? `<div class="batch-grid">${visible.map(photo => {
     if (photo.excluded) return `<article class="batch-photo"><strong>照片 #${photo.id} · 已排除</strong><p class="tiny muted">不参与匹配、批改和异常统计，原图保留。</p><a href="${escapeHTML(photo.url)}" target="_blank" rel="noreferrer">查看原图</a> <button class="btn small" data-class-action="batch-restore" data-id="${photo.id}">恢复照片</button></article>`;

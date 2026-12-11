@@ -1,4 +1,5 @@
 """Local durable batch progress; existing routes own OCR, matching and scoring."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import threading
 
@@ -406,20 +407,39 @@ class GradingJobs:
     def identify(self, job):
         ids = json.loads(job['photo_ids'])
         cursor = job['identify_cursor']
-        if cursor == len(ids):
+        if cursor >= len(ids):
             self.save(job, stage='matching', completed=0, total=1, message='全部身份识别结束，正在统一匹配。')
             return
-        pid = ids[cursor]
+        concurrency = max(1, int(self.app.config.get('IDENTIFY_CONCURRENCY', 1 if self.app.testing else 4)))
+        batch = ids[cursor:cursor + concurrency]
+        to_run = []
         with self.db() as conn:
-            photo = self.row(conn, 'batch_photos', pid)
-        if not photo['excluded'] and not photo['submission_id'] and photo['status'] != 'identified':
+            for pid in batch:
+                photo = self.row(conn, 'batch_photos', pid)
+                if not photo['excluded'] and not photo['submission_id'] and photo['status'] != 'identified':
+                    to_run.append(pid)
+        if len(to_run) == 1:
+            pid = to_run[0]
             response = self.post(f'/api/batch-photos/{pid}/identify', {'defer_link': True})
             if response.status_code != 200:
                 with self.db() as conn:
                     message = self.row(conn, 'batch_photos', pid)['error']
                 self.error(job, message or '身份识别失败，原图已保留，请教师核对。', photo_id=pid)
-        self.save(job, identify_cursor=cursor+1, completed=cursor+1, total=len(ids),
-                  errors=job['errors'], message=f'已处理 {cursor+1}/{len(ids)} 张照片身份。')
+        elif len(to_run) > 1:
+            owner_id = g.teacher_id if self.tenant_mode else None
+            def _identify_one(pid):
+                with self.app.app_context():
+                    return pid, internal_post(self.app, f'/api/batch-photos/{pid}/identify', {'defer_link': True}, owner_id=owner_id)
+            with ThreadPoolExecutor(max_workers=len(to_run)) as pool:
+                results = list(pool.map(_identify_one, to_run))
+            for pid, response in results:
+                if response.status_code != 200:
+                    with self.db() as conn:
+                        message = self.row(conn, 'batch_photos', pid)['error']
+                    self.error(job, message or '身份识别失败，原图已保留，请教师核对。', photo_id=pid)
+        next_cursor = cursor + len(batch)
+        self.save(job, identify_cursor=next_cursor, completed=next_cursor, total=len(ids),
+                  errors=job['errors'], message=f'已处理 {next_cursor}/{len(ids)} 张照片身份。')
 
     def match(self, job):
         # A single-photo retry can finish identity OCR while another photo from the
