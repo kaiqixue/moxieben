@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from image_preprocess import map_box_to_original, preprocess_worksheet
+from image_preprocess import build_strip_collage, map_box_to_original, preprocess_worksheet
 
 
 def _desk_worksheet_png(width=800, height=1000):
@@ -51,6 +51,23 @@ class ImagePreprocessTests(unittest.TestCase):
         _, meta = preprocess_worksheet(buf.getvalue(), crop_paper=True, enhance_ink=True)
         self.assertFalse(meta['cropped'])
         self.assertEqual(meta['crop_box'], [0, 0, 600, 800])
+
+    def test_strip_collage_stacks_strips_and_boosts_blue_ink(self):
+        strips = []
+        for idx in range(2):
+            im = Image.new('RGB', (600, 120), (245, 245, 245))
+            draw = ImageDraw.Draw(im)
+            # Simulated blue pen handwriting stroke
+            draw.rectangle([80, 40, 260, 75], fill=(45, 95, 195))
+            buf = io.BytesIO()
+            im.save(buf, format='PNG')
+            enh, _ = preprocess_worksheet(buf.getvalue(), crop_paper=False, enhance_ink=True, boost_colored_ink=True)
+            strips.append(enh)
+        collage = build_strip_collage(strips, gap=20, max_width=1800)
+        with Image.open(io.BytesIO(collage)) as out_im:
+            # 600px strips get upscaled 1.5x -> 900px wide, 180px tall each, plus 20px gap = 380px tall
+            self.assertEqual(out_im.size[0], 900)
+            self.assertEqual(out_im.size[1], 380)
 
 
 class VlmDirectProviderTests(unittest.TestCase):

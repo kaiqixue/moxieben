@@ -1336,9 +1336,26 @@ def create_app(config=None):
             a_low = ans.lower()
             if v_low == a_low or v_compact == a_low.replace(' ', ''):
                 return False
-            if _edit_distance(v_low, a_low) <= 1:
+            if _edit_distance(v_low, a_low) <= 1 or _edit_distance(v_compact, a_low.replace(' ', '')) <= 1:
                 return False
         return True
+
+    def _is_borderline_vlm_read(transcript, q):
+        """Return True when VLM transcript is within 1 edit (or space-collapsed 1 edit) of an accepted answer."""
+        vlm_norm = normalize_for_kind(transcript or '', q['kind'])
+        if not vlm_norm:
+            return False
+        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
+        v_low = vlm_norm.lower()
+        v_compact = v_low.replace(' ', '')
+        for ans in accepted:
+            a_low = ans.lower()
+            a_compact = a_low.replace(' ', '')
+            if v_low == a_low or v_compact == a_compact:
+                return True
+            if _edit_distance(v_low, a_low) <= 1 or _edit_distance(v_compact, a_compact) <= 1:
+                return True
+        return False
 
     @app.post('/api/questions/<int:qid>/variants')
     def add_question_variant(qid):
@@ -1440,31 +1457,40 @@ def create_app(config=None):
         if not visual_reread_lock.acquire(blocking=False):
             fail('已有视觉复读正在进行，请稍后重试。', 409)
         try:
-            from image_preprocess import preprocess_worksheet
+            from image_preprocess import preprocess_worksheet, build_strip_collage
             uncached_qs = [q for q in candidates if q['number'] in numbers]
-            roi_boxes = []
+            pw, ph = page['width'], page['height']
+            strip_boxes = []
             for q in uncached_qs:
                 q_regs = [r.get('box') for r in ((q.get('auto_result') or {}).get('regions') or q.get('regions') or [])
                           if r.get('page_id') == pid and isinstance(r.get('box'), list) and len(r['box']) == 4]
                 if not q_regs:
-                    roi_boxes = []
+                    strip_boxes = []
                     break
-                roi_boxes.extend(q_regs)
-            crop_box = [0, 0, page['width'], page['height']]
-            used_roi = False
-            if roi_boxes:
-                pw, ph = page['width'], page['height']
-                pad_x = max(40, int(pw * 0.04))
-                pad_y = max(60, int(ph * 0.05))
-                rx1 = max(0, int(min(b[0] for b in roi_boxes)) - pad_x)
-                ry1 = max(0, int(min(b[1] for b in roi_boxes)) - pad_y)
-                rx2 = min(pw, int(max(b[2] for b in roi_boxes)) + pad_x)
-                ry2 = min(ph, int(max(b[3] for b in roi_boxes)) + pad_y)
-                if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 80 and ((rx2 - rx1) * (ry2 - ry1)) <= pw * ph * 0.75:
-                    crop_box = [rx1, ry1, rx2, ry2]
-                    used_roi = True
-            png = visual_crop_png(image_name, crop_box, page['display_rotation'])
-            png, _ = preprocess_worksheet(png, crop_paper=not used_roi, enhance_ink=True, max_dim=2200)
+                bx1 = max(0, int(min(b[0] for b in q_regs)) - max(60, int(pw * 0.05)))
+                bx2 = min(pw, max(int(max(b[2] for b in q_regs)) + max(80, int(pw * 0.08)), int(pw * 0.96)))
+                bh = max(36, int(max(b[3] for b in q_regs) - min(b[1] for b in q_regs)))
+                pad_y = max(70, min(int(ph * 0.07), int(bh * 1.4)))
+                by1 = max(0, int(min(b[1] for b in q_regs)) - pad_y)
+                by2 = min(ph, int(max(b[3] for b in q_regs)) + pad_y)
+                if (bx2 - bx1) >= 120 and (by2 - by1) >= 60:
+                    strip_boxes.append([bx1, by1, bx2, by2])
+                else:
+                    strip_boxes = []
+                    break
+            if strip_boxes and 1 <= len(strip_boxes) <= 6 and sum(b[3] - b[1] for b in strip_boxes) <= ph * 0.85:
+                enhanced_strips = []
+                for sbox in strip_boxes:
+                    raw_strip = visual_crop_png(image_name, sbox, page['display_rotation'])
+                    enh_strip, _ = preprocess_worksheet(
+                        raw_strip, crop_paper=False, enhance_ink=True, boost_colored_ink=True, max_dim=1800
+                    )
+                    enhanced_strips.append(enh_strip)
+                png = build_strip_collage(enhanced_strips, max_width=1800)
+            else:
+                crop_box = [0, 0, pw, ph]
+                png = visual_crop_png(image_name, crop_box, page['display_rotation'])
+                png, _ = preprocess_worksheet(png, crop_paper=True, enhance_ink=True, boost_colored_ink=True, max_dim=2200)
             # Full-page transmission is intentional; do not apply the single-question area guard.
             release_archive_write_locks()
             started = time.monotonic()
@@ -1526,17 +1552,22 @@ def create_app(config=None):
                                         and sum(w.lower() in btxt.lower() for w in after_words) >= 2):
                                     missing_marker_corroborated = True
                                     break
+                    vlm_still_ood = readable and _suspected_ocr_misread(dict(current_q, transcript=item['transcript']))
+                    vlm_borderline = readable and score == 0 and _is_borderline_vlm_read(item['transcript'], current_q)
                     both_reject_resolved = (readable and unique_number and score == 0
-                        and current_q['uncertain']
+                        and (current_q['uncertain'] or (_suspected_ocr_misread(current_q) and not vlm_still_ood))
                         and _clearly_wrong_vlm_read(item['transcript'], current_q))
                     if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or both_reject_resolved:
                         decisions.append((current_q, result, vid))
                     elif not current_q['uncertain'] and _suspected_ocr_misread(current_q) and error_code is None:
-                        vlm_still_ood = readable and _suspected_ocr_misread(dict(current_q, transcript=item['transcript']))
-                        if (not readable and item.get('status') in ('ambiguous', 'unreadable')) or vlm_still_ood:
-                            flagged = dict(evidence, uncertain=True,
-                                reason=(f'AI 视觉复读为「{item["transcript"]}」，仍疑似涂改或字迹潦草，请对照原图确认。'
-                                        if vlm_still_ood else 'AI 视觉复读发现涂改或字迹难辨，请对照原图确认。'))
+                        if (not readable and item.get('status') in ('ambiguous', 'unreadable')) or vlm_still_ood or vlm_borderline:
+                            if vlm_borderline:
+                                flag_reason = f'AI 视觉复读为「{item["transcript"]}」，与标准答案仅差 1 字或空格，请对照原图确认。'
+                            elif vlm_still_ood:
+                                flag_reason = f'AI 视觉复读为「{item["transcript"]}」，仍疑似涂改或字迹潦草，请对照原图确认。'
+                            else:
+                                flag_reason = 'AI 视觉复读发现涂改或字迹难辨，请对照原图确认。'
+                            flagged = dict(evidence, uncertain=True, reason=flag_reason)
                             conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
                                          (dumps(flagged), sid, q['question_id']))
                             flagged_uncertain = True

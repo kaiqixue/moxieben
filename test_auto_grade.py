@@ -238,19 +238,19 @@ class AutoGradeTests(unittest.TestCase):
     def test_trailing_punct_and_one_click_variant_rescore_and_near_miss_vlm_flag(self):
         task=self.post('/api/tasks',{'name':'Grammar Test','questions':[
             {'number':1,'kind':'grammar','answer':'have adopted','points':1},
-            {'number':2,'kind':'grammar','answer':'is favored','points':1},
+            {'number':2,'kind':'grammar','answer':'until','points':1},
             {'number':3,'kind':'grammar','answer':'incorporated','points':1},
         ]}).json
         sid=self.submission(task);page=self.image(sid).json
-        blocks=self.blocks('1. have adopted.','2. is favoured','3. uncorporated')
+        blocks=self.blocks('1. have adopted.','2. till','3. uncorporated')
         self.seed(sid,page['id'],blocks)
         graded=self.grade(sid)
         # Q1: trailing period stripped for grammar -> full score 1!
         self.assertEqual(graded['reviews'][0]['score'],1)
-        # Q2: British spelling is favoured initially 0 -> add variant rescales automatically!
+        # Q2: acceptable variant 'till' initially 0 -> add variant rescales automatically!
         self.assertEqual(graded['reviews'][1]['score'],0)
         q2_id=graded['reviews'][1]['question_id']
-        added=self.post(f'/api/questions/{q2_id}/variants',{'variant':'is favoured'})
+        added=self.post(f'/api/questions/{q2_id}/variants',{'variant':'till'})
         self.assertEqual(added.status_code,200,added.json)
         self.assertEqual(added.json['affected_count'],1)
         after_variant=self.client.get(f'/api/submissions/{sid}').json
@@ -285,7 +285,7 @@ class AutoGradeTests(unittest.TestCase):
         fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
         vlm_items=[
             {'number':1,'status':'readable','transcript':'to incorporate'},  # clearly wrong (dist>=2) -> auto-resolve 0
-            {'number':2,'status':'readable','transcript':'is favoured'},     # 1-char borderline -> keep uncertain!
+            {'number':2,'status':'readable','transcript':'is favered'},      # 1-char borderline -> keep uncertain!
         ]
         with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
              patch('settings.reread_page',return_value=vlm_items):
@@ -364,6 +364,57 @@ class AutoGradeTests(unittest.TestCase):
         self.assertFalse(after['reviews'][2]['uncertain'])
         self.assertEqual(after['reviews'][2]['score'],0)
         self.assertFalse(after['is_final'])
+
+    def test_uk_us_spelling_equivalence_in_grammar_only(self):
+        from grading import compare
+        self.assertTrue(compare('is favoured', 'is favored', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Colour', 'Color', [], kind='grammar')['matched'])
+        self.assertTrue(compare('realised', 'realized', [], kind='grammar')['matched'])
+        self.assertTrue(compare('travelled', 'traveled', [], kind='grammar')['matched'])
+        # Dictation (word) remains strict
+        self.assertFalse(compare('favoured', 'favored', [], kind='word')['matched'])
+
+    def test_ood_clean_wrong_replaces_garbled_ocr_and_borderline_vlm_flags_uncertain(self):
+        task=self.post('/api/tasks',{'name':'Clean Wrong + Borderline','questions':[
+            {'number':1,'kind':'grammar','answer':'is favored','points':1,'hint':'favor'},
+            {'number':2,'kind':'grammar','answer':'why','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':4,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: OCR='towards' (OOD) -> VLM='favors' (clean wrong, has stem, dist>=2) -> auto-replace transcript to 'favors', 0 pts!
+        # Q2: OCR='Nice' (OOD) -> VLM='like' (clean wrong function word, dist>=2) -> auto-replace transcript to 'like', 0 pts!
+        # Q3: OCR='anti' (OOD) -> VLM='unti' (1-edit borderline from 'until') -> flag uncertain=True!
+        # Q4: OCR='maxed opted' (OOD) -> VLM='havedopted' (space-collapsed 1-edit from 'have adopted') -> flag uncertain=True!
+        blocks=self.blocks('1. towards','2. Nice','3. anti','4. maxed opted')
+        self.seed(sid,page['id'],blocks)
+        self.grade(sid)
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'favors'},
+            {'number':2,'status':'readable','transcript':'like'},
+            {'number':3,'status':'readable','transcript':'unti'},
+            {'number':4,'status':'readable','transcript':'havedopted'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items):
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(res.json['resolved'],2)
+        self.assertEqual(res.json['pending'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        # Q1 & Q2: garbled OCR replaced by clean real wrong answer, 0 pts, not uncertain
+        self.assertEqual(after['reviews'][0]['transcript'],'favors')
+        self.assertEqual(after['reviews'][0]['score'],0)
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][1]['transcript'],'like')
+        self.assertEqual(after['reviews'][1]['score'],0)
+        self.assertFalse(after['reviews'][1]['uncertain'])
+        # Q3 & Q4: 1-edit borderline VLM reads flagged uncertain for teacher review
+        self.assertTrue(after['reviews'][2]['uncertain'])
+        self.assertIn('仅差 1 字或空格',after['reviews'][2]['auto_result']['reason'])
+        self.assertTrue(after['reviews'][3]['uncertain'])
+        self.assertIn('仅差 1 字或空格',after['reviews'][3]['auto_result']['reason'])
 
 
 class AutoIdentityTests(unittest.TestCase):
