@@ -3,13 +3,24 @@ import re
 from difflib import SequenceMatcher
 
 
+SHORT_BLANK_KINDS = ('word', 'phrase', 'grammar')
+
+
 def normalize(text):
     return ' '.join(text.split())
 
 
-def compare(actual, expected, variants):
-    actual = normalize(actual)
-    accepted = [normalize(expected), *(normalize(v) for v in variants)]
+def normalize_for_kind(text, kind=None):
+    s = normalize(text or '')
+    if kind in SHORT_BLANK_KINDS:
+        s = re.sub(r'^[\s.,;:!?_＿·•\-—]+|[\s.,;:!?_＿·•\-—]+$', '', s)
+        s = normalize(s)
+    return s
+
+
+def compare(actual, expected, variants, *, kind=None):
+    actual = normalize_for_kind(actual, kind)
+    accepted = [normalize_for_kind(expected, kind), *(normalize_for_kind(v, kind) for v in variants)]
     matched = actual in accepted
     target = actual if matched else accepted[0]
     # Keep punctuation as separate tokens; similarity is used only to display differences.

@@ -11,7 +11,7 @@ from flask import jsonify, request
 from PIL import Image
 
 from answer_extraction import answer_diagnostics, missing_answer_crop, number_occurrences
-from grading import normalize
+from grading import SHORT_BLANK_KINDS, normalize, normalize_for_kind
 
 PROCESSING_VERSION = 3
 
@@ -70,26 +70,31 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
             observation = {'transcript': item['transcript'], 'source': source}
             if observation not in evidence:
                 evidence.append(observation)
-            disagreement = len({normalize(e['transcript']) for e in evidence}) > 1
+            q_row = row(conn, 'questions', qid)
+            q_kind = q_row['kind']
+            disagreement = len({normalize_for_kind(e['transcript'], q_kind) for e in evidence}) > 1
+            clean_transcript = normalize_for_kind(item['transcript'], q_kind) if (q_kind in SHORT_BLANK_KINDS and not disagreement) else item['transcript']
+            if not clean_transcript:
+                clean_transcript = item['transcript']
             uncertain = bool(item.get('uncertain')) or bool(previous.get('uncertain')) or disagreement
-            decision = dict(item, uncertain=uncertain,
+            decision = dict(item, transcript=clean_transcript, uncertain=uncertain,
                 processing_version=PROCESSING_VERSION,
                 source=source, recognition_evidence=evidence, recognition_conflict=disagreement,
                 reason=('整页或局部识别转录不同，采用补识别原文，已保留各次文字供核对。' if disagreement else
                         item.get('reason') or ('识别存在歧义，请对照原图核对。' if uncertain else '按明确题号提取并严格计分')))
             prior[qid] = decision
             if json.loads(old['auto_result']) == decision and (old['teacher_edited'] or (
-                old['transcript'] == item['transcript'] and json.loads(old['regions']) == item['regions'])):
+                old['transcript'] == clean_transcript and json.loads(old['regions']) == item['regions'])):
                 continue
             if old['teacher_edited']:
                 conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',(dumps(decision),sid,qid))
             else:
                 conn.execute('''UPDATE reviews SET auto_result=?,machine_text=?,transcript=?,regions=?
                     WHERE submission_id=? AND question_id=?''',
-                    (dumps(decision),old['machine_text'] or item['transcript'],item['transcript'],dumps(item['regions']),sid,qid))
+                    (dumps(decision),old['machine_text'] or clean_transcript,clean_transcript,dumps(item['regions']),sid,qid))
             conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
                 (sid,qid,stamp(),dumps({'action':'automatic_decision','before':old,'after':decision,
-                    'question':row(conn,'questions',qid),'rules':rules})))
+                    'question':q_row,'rules':rules})))
 
     def before_full_page_supplement(conn, value):
         """Recover this cycle's baseline so local re-extraction cannot erase disagreements."""

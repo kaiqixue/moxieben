@@ -460,6 +460,23 @@ class AIReviewTests(unittest.TestCase):
         self.assertNotIn('ai_review',after['reviews'][0]['auto_result'])
         self.assertEqual(after['visual_suggestions'][str(q['question_id'])]['transcript'],'what')
 
+    def test_trailing_punctuation_noise_on_short_blank_auto_resolves(self):
+        sid, before = self.prepare()
+        q = before['reviews'][0]
+        # Simulate region OCR having trailing noise dot ("what.") while AI reread returns "what"
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'dictation.sqlite3')) as conn, conn:
+            auto = json.loads(conn.execute('SELECT auto_result FROM reviews WHERE submission_id=? AND question_id=?', (sid, q['question_id'])).fetchone()[0])
+            auto['transcript'] = 'what.'
+            conn.execute('UPDATE reviews SET transcript=?, auto_result=? WHERE submission_id=? AND question_id=?',
+                         ('what.', json.dumps(auto), sid, q['question_id']))
+        runner = self.app.extensions['grading_jobs']
+        runner.enqueue(submission_id=sid)
+        with patch('settings.reread_page', return_value=[dict(number=1, status='readable', transcript='what')]):
+            runner.drain()
+        after = self.client.get(f'/api/submissions/{sid}').json
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][0]['transcript'], 'what')
+
 
 class AIJobPermissionTests(unittest.TestCase):
     setUp=test_tenant_isolation.TenantIsolationTests.setUp

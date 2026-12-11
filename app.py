@@ -22,7 +22,7 @@ from flask import Flask, abort, g, jsonify, render_template, request, send_file,
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
-from grading import compare, normalize
+from grading import compare, normalize, normalize_for_kind
 from ocr_engine import recognize, status as ocr_status
 from class_management import migrate, register_class_routes
 from batch_photos import migrate as migrate_batch_photos, register_batch_routes
@@ -1224,6 +1224,12 @@ def create_app(config=None):
 
     app.extensions['automatic_ai_review'] = automatic_ai_review
 
+    def ocr_corroborates(evidence, transcript, kind):
+        if evidence.get('source') not in ('region_supplementary_ocr', 'localization_ocr'):
+            return False
+        target = normalize_for_kind(transcript, kind)
+        return bool(target and evidence.get('transcript') and normalize_for_kind(evidence['transcript'], kind) == target)
+
     @app.post('/api/submissions/<int:sid>/visual-reread-page')
     def visual_reread_page(sid):
         from settings import reread_page, visual_error_code, visual_error_message
@@ -1321,7 +1327,7 @@ def create_app(config=None):
                         continue
                     item = mapped.get(q['number'], dict(status='ambiguous',transcript=''))
                     readable = item['status'] == 'readable'
-                    score = (q['points'] if compare(item['transcript'],q['answer'],q['variants'])['matched'] else 0) if readable else None
+                    score = (q['points'] if compare(item['transcript'],q['answer'],q['variants'],kind=q['kind'])['matched'] else 0) if readable else None
                     result = dict(item, scope='page', can_adopt=readable,
                         suggested_score=score, max_score=q['points'], trigger='automatic' if automatic else 'manual',
                         model=config['model'], elapsed_ms=round((time.monotonic()-started)*1000), error_code=error_code,
@@ -1338,9 +1344,7 @@ def create_app(config=None):
                     evidence = current_q['auto_result'] or {}
                     unique_number = sum(number_occurrences(p).count(q['number']) for p in latest['pages']) == 1
                     corroborated = (readable and unique_number
-                        and evidence.get('source') in ('region_supplementary_ocr','localization_ocr')
-                        and bool(evidence.get('transcript'))
-                        and normalize(evidence['transcript']) == normalize(item['transcript'])
+                        and ocr_corroborates(evidence, item['transcript'], q['kind'])
                         and bool(evidence.get('regions'))
                         and all(r['page_id']==pid for r in evidence['regions']))
                     if automatic and corroborated:
@@ -1480,11 +1484,10 @@ def create_app(config=None):
             elapsed_ms = round((time.monotonic() - started) * 1000)
             score = None
             if result['status'] == 'readable':
-                match = compare(result['transcript'], question['answer'], question['variants'])
+                match = compare(result['transcript'], question['answer'], question['variants'], kind=question['kind'])
                 score = question['points'] if match['matched'] else 0
             evidence = question['auto_result'] or {}
-            same_reading = (score is not None and evidence.get('source') in ('region_supplementary_ocr', 'localization_ocr')
-                            and normalize(evidence['transcript']) == normalize(result['transcript']))
+            same_reading = (score is not None and ocr_corroborates(evidence, result['transcript'], question['kind']))
             regions = evidence.get('regions', [])
             # Broad boxes or another page cannot corroborate the teacher's selected crop.
             same_region = bool(regions) and all(
