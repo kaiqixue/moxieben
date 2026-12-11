@@ -1371,12 +1371,9 @@ def create_app(config=None):
         if not visual_reread_lock.acquire(blocking=False):
             fail('已有视觉复读正在进行，请稍后重试。', 409)
         try:
+            from image_preprocess import preprocess_worksheet
             png = visual_crop_png(image_name, [0,0,page['width'],page['height']], page['display_rotation'])
-            with Image.open(io.BytesIO(png)) as image:
-                image.thumbnail((2400,2400))
-                encoded = io.BytesIO()
-                image.convert('RGB').save(encoded,'PNG')
-                png = encoded.getvalue()
+            png, _ = preprocess_worksheet(png, crop_paper=True, enhance_ink=True, max_dim=2200)
             # Full-page transmission is intentional; do not apply the single-question area guard.
             release_archive_write_locks()
             started = time.monotonic()
