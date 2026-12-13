@@ -1,4 +1,5 @@
 """AI review uses synthetic crops, isolated SQLite and mocked providers only."""
+import io
 import json
 import sqlite3
 import unittest
@@ -498,6 +499,22 @@ class AIJobPermissionTests(unittest.TestCase):
     token=test_tenant_isolation.TenantIsolationTests.token
     register=test_tenant_isolation.TenantIsolationTests.register
     post=test_tenant_isolation.TenantIsolationTests.post
+
+    def test_question_crop_requires_submission_owner(self):
+        from PIL import Image
+        task = self.post(self.a, '/api/tasks', dict(name='test', questions=[
+            dict(number=1, kind='word', answer='book', points=1)])).json
+        sid = self.post(self.a, f"/api/tasks/{task['id']}/submissions", dict(student_code='01')).json['id']
+        buf = io.BytesIO()
+        Image.new('RGB', (64, 48), 'white').save(buf, 'PNG')
+        buf.seek(0)
+        upload = self.a.post(f'/api/submissions/{sid}/pages', data={'image': (buf, 'page.png')},
+                             headers={'X-CSRF-Token': self.token(self.a)})
+        self.assertEqual(upload.status_code, 201)
+        route = f"/api/submissions/{sid}/questions/{task['questions'][0]['id']}/crop"
+        self.assertEqual(self.a.get(route).status_code, 200)
+        self.assertEqual(self.b.get(route).status_code, 404)
+        self.assertIn(self.app.test_client().get(route).status_code, (401, 403))
 
     def test_page_endpoint_rejects_foreign_submission_and_csrf(self):
         tid=self.post(self.a,'/api/tasks',dict(name='synthetic',questions=[dict(number=1,kind='word',answer='book',points=1)])).json['id']

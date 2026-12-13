@@ -189,6 +189,18 @@ def machine_unmatched(q):
             and not q.get('teacher_edited') and not q.get('confirmed_blank')
             and q.get('score_override') is None and bool((q.get('transcript') or '').strip()))
 
+def single_spelling_edit(text, answer):
+    """One insertion, deletion, substitution or adjacent swap, with the same initial."""
+    if not (re.fullmatch('[A-Za-z]+', text) and re.fullmatch('[A-Za-z]+', answer)):
+        return False
+    a, b = text.lower(), answer.lower()
+    if a[0] != b[0] or a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    if len(a) != len(b):
+        return a[i + 1:] == b[i:] if len(a) > len(b) else a[i:] == b[i + 1:]
+    return a[i + 1:] == b[i + 1:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
 def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
     kind = question.get('kind')
     text = normalize_for_kind(transcript or '',kind)
@@ -227,6 +239,9 @@ def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
             reasons.append('missing_hint_family')
     elif kind=='grammar' and reference and reference <= ENGLISH_FUNCTION_WORDS:
         if any(w not in ENGLISH_FUNCTION_WORDS for w in words):
+            # A misspelt function word (e.g. "unti") still needs review even without AI.
+            if single_spelling_edit(transcript, question['answer']):
+                return dict(is_ood=True, reasons=['rare_spelling'], severity='medium')
             reasons.append('off_family_token')
     if reasons:
         return dict(is_ood=True,reasons=list(dict.fromkeys(reasons)),severity='high')
@@ -238,6 +253,8 @@ def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
     return clear
 
 def flag_decision(decision, report):
+    if not decision.get('uncertain') and report['reasons'] == ['rare_spelling']:
+        decision['spelling_review'] = True
     decision.update(uncertain=True, ocr_anomaly_reasons=report['reasons'],
                     reason=f"疑似 OCR 识别异常（{decision['transcript']}），待视觉复读或人工核对。")
 

@@ -87,20 +87,114 @@ const Workspace=(()=>{
     return cardSettings(data)+`<section class="card"><div class="card-header"><div><h2>上传本次照片</h2><p>选择后先检查文件，再提交。照片交给后台后可以离开。</p><p>未自动匹配的照片（包括未署名且未匹配的照片）会进入「待核对」，请查看原图并手动选择学生认领。仅需匿名试批时，可前往<a href="/practice?view=samples" data-nav>批量样本批改（免名单）</a>。</p></div></div><div class="card-content form-grid">${target?`<div id="upload-target" class="notice">指定学生：<strong>${escapeHTML(target.student_code)} ${escapeHTML(target.name)}</strong><p>上传后仍须对照原图明确确认归属，不会自动覆盖识别结果。</p><button class="btn small" data-upload-cancel-target>取消指定</button></div>`:''}${answerLayoutField('batch-answer-layout')}${uploadZone({id:'batch-photo-input',multiple:!target})}<div id="upload-file-list" role="status" aria-live="polite"></div><div class="button-row"><button class="btn primary" data-workspace-upload>上传并自动批改</button></div><div id="batch-progress" tabindex="-1" role="status" aria-live="polite"></div><div id="batch-job-status" role="status" aria-live="polite"></div><details class="more-operations"><summary>更多操作 · 识别维护</summary><p class="tiny muted">处理或重试识别可能调用云端并消耗额度；重新匹配仅用已有文字。</p><div class="button-row"><button class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button><button class="btn" data-class-action="batch-identify-all">重试未完成识别</button><button class="btn" data-class-action="batch-match">重新匹配已有文字</button><button class="btn" data-class-action="batch-grade-all">重试未出成绩答卷</button></div></details></div></section>${archive()}`;
   }
   function archive(){return '<details class="card" id="assignment-photo-archive"><summary class="class-details-summary">照片档案 <span id="photo-archive-count"></span></summary><div class="card-content"><p id="batch-match-summary"></p><div id="batch-photo-queue">正在读取已上传照片…</div></div></details>';}
-  function attentionPage(){return '<section class="card" id="assignment-attention"><div class="card-header"><div><h2>待核对</h2><p>归属按照片、失败与待批改按答卷、不确定按题目计数。</p></div></div><div class="card-content"><div class="recognition-toolbar"><label class="field recognition-search">搜索学生<input id="attention-search" type="search" placeholder="姓名、学号或照片编号"></label><label class="field">项目类型<select id="attention-kind"><option value="all">全部</option><option value="question">识别不确定</option><option value="identity">归属待确认</option><option value="grading_failed">批改失败</option><option value="ungraded">待批改</option></select></label><label class="field">排序<select id="attention-order"><option value="priority">异常优先</option><option value="number">按学号</option></select></label></div><p id="attention-count" role="status" aria-live="polite">正在读取状态…</p><div id="attention-results"></div></div></section>'+archive();}
-  function attention(data){
+  function attentionPage(){return '<section class="card" id="assignment-attention"><div class="card-header"><div><h2>待核对</h2><p>归属按照片、失败与待批改按答卷、不确定按题目计数。</p></div></div><div class="card-content"><div class="recognition-toolbar"><div id="attention-views" class="button-row" role="group" aria-label="核对视图"></div><label class="field recognition-search">搜索学生<input id="attention-search" type="search" placeholder="姓名、学号或照片编号"></label><label class="field">项目类型<select id="attention-kind"><option value="all">全部</option><option value="question">识别不确定</option><option value="identity">归属待确认</option><option value="grading_failed">批改失败</option><option value="ungraded">待批改</option></select></label><label class="field">排序<select id="attention-order"><option value="priority">异常优先</option><option value="number">按学号</option></select></label></div><p id="attention-count" role="status" aria-live="polite">正在读取状态…</p><div id="attention-results"></div></div></section>'+archive();}
+  const savingReviews=new Set();
+  function quickCard(item){
+    const name=escapeHTML(item.student_name||'未署名'),text=(item.transcript||'').trim();
+    const href=`/submissions/${item.submission_id}?attention=1&queue=assignment&from=${encodeURIComponent(location.pathname+location.search)}&question=${item.question_id}&filter=uncertain`;
+    const unclear=/[�\u0000-\u001f{}]|[?#]{2,}/.test(text);
+    const reading=!text?'没有识别到文字，请查看原图':unclear?'字迹难辨，请查看原图':escapeHTML(text);
+    const hint=/拼写误差/.test(item.reason)?'可能存在拼写错误，请逐字核对原图。':
+      !unclear&&/识别异常|乱码|串行/.test(item.reason)?'识别结果可能与题意不符，请核对原图。':'';
+    const ai=item.ai_transcript?`<p class="quick-suggestion">AI 复读 · <strong>${escapeHTML(item.ai_transcript)}</strong>${item.ai_suggested_score==null?'':` · 建议 ${numberText(item.ai_suggested_score)} 分`}</p>`:'';
+    const locked=savingReviews.has(item.id)||classUI.data.archived||classUI.data.class_archived;
+    return `<article class="quick-card" data-attention-item="${escapeHTML(item.id)}">
+      <div><strong>${name}</strong> <span class="muted">${escapeHTML(item.student_code)}</span></div>
+      <a data-nav class="quick-crop" href="${escapeHTML(href)}" title="查看完整答卷">
+        <img loading="lazy" decoding="async" src="${escapeHTML(item.crop_url)}" alt="${name}的作答原图">
+        <span>查看完整答卷 ↗</span>
+      </a>
+      <p>当前识别 · <strong>${reading}</strong></p>
+      ${hint?`<p class="tiny status-warning">${hint}</p>`:''}
+      ${ai}
+      ${item.quick_review===false?`<a class="btn small" data-nav href="${escapeHTML(href)}">打开评分面板</a>`:
+        `<div class="quick-actions">${[['correct','判对',item.points,'primary'],['incorrect','判错',0,'danger'],['blank','未作答',0,'']].map(([decision,label,score,style])=>
+          `<button type="button" class="btn small ${style}" data-quick-review="${decision}" ${locked?'disabled':''}>${label} · ${numberText(score)} 分</button>`).join('')}</div>`}
+    </article>`;
+  }
+  function quickGroups(items){
+    const groups=new Map();
+    for(const item of items){
+      const n=item.question_number;
+      if(!groups.has(n))groups.set(n,[]);
+      groups.get(n).push(item);
+    }
+    return [...groups].sort(([a],[b])=>a-b).map(([n,group])=>`
+      <section class="quick-group">
+        <h3>第 ${escapeHTML(n)} 题 · 标准答案 <strong>${escapeHTML(group[0].answer||'见评分面板')}</strong> · ${group.length} 人待核对</h3>
+        <div class="quick-grid">${group.map(quickCard).join('')}</div>
+      </section>`).join('');
+  }
+  async function saveQuickReview(button){
+    const card=button.closest('[data-attention-item]'),id=card.dataset.attentionItem;
+    const item=classUI.attention?.items.find(i=>i.id===id),version=state.routeVersion;
+    if(!item||savingReviews.has(id)||state.busy)return;
+    savingReviews.add(id);
+    $$('button',card).forEach(b=>b.disabled=true);
+    setButtonBusy(button,true);
+    const decision=button.dataset.quickReview;
+    let saved;
+    try{
+      saved=await api(`/api/submissions/${item.submission_id}/reviews/${item.question_id}`,{method:'POST',body:{
+        quick_decision:decision,confirmed:true,confirmed_blank:decision==='blank',score_override:decision==='correct'?item.points:0
+      }});
+    }catch(error){
+      savingReviews.delete(id);
+      if(version===state.routeVersion){
+        attention(classUI.attention,true);
+        toast(error.message,true);
+      }
+      return;
+    }
+    if(card.isConnected&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      await card.animate([{opacity:1},{opacity:0,transform:'translateY(-6px)'}],{duration:160,fill:'forwards'}).finished.catch(()=>{});
+    }
+    savingReviews.delete(id);
+    if(version!==state.routeVersion)return;
+    const data=classUI.attention;
+    if(!data?.items.some(i=>i.id===id))return;
+    data.items=data.items.filter(i=>i.id!==id);
+    data.summary.attention_count--;
+    data.summary.uncertain_questions--;
+    // A teacher edit changes the revision used to validate all suggestions on this paper.
+    const siblings=data.items.filter(i=>i.kind==='question'&&i.submission_id===item.submission_id);
+    if(!siblings.length)data.summary.uncertain_submissions--;
+    for(const other of siblings)other.ai_transcript=other.ai_suggested_score=null;
+    attention(data,true);
+    if(saved.recognition?.state==='ungraded')loadAssignmentWorkbench(classUI.data.id);
+  }
+  function attention(data,keepCrops=false){
     const panel=$('#attention-results');if(!panel)return;classUI.attention=data;
     if(!$('#batch-job-status')) panel.insertAdjacentHTML('beforebegin', '<div id="batch-job-status" role="status" aria-live="polite"></div>');
     if(!$('#ai-review-remaining')) panel.insertAdjacentHTML('beforebegin', '<p class="muted tiny">启用 AI 复核后，批改完成会自动复核；点击此按钮将优先用已保存的 AI 结果本地结算，仅对缺失或失败项补调模型。</p><button id="ai-review-remaining" class="btn" data-class-action="batch-ai-review">智能复核待核对项</button>');
     if(!$('#identity-review-remaining'))panel.insertAdjacentHTML('beforebegin','<button id="identity-review-remaining" class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button>');
     $('#identity-review-remaining').disabled=!!classUI.data?.class_archived||state.busy||['queued','running'].includes(classUI.job?.state)||!data.summary.identity_photos;
     $('#ai-review-remaining').disabled=!!classUI.data?.class_archived || !!classUI.data?.archived || state.busy || ['queued','running'].includes(classUI.job?.state);
-    const p=new URLSearchParams(location.search),q=p.get('a.q')||'',kind=p.get('a.kind')||'all',order=p.get('a.order')||'priority';
+    const p=new URLSearchParams(location.search),q=p.get('a.q')||'',order=p.get('a.order')||'priority';
+    const total=data.summary.uncertain_questions,parallel=total>0&&p.get('a.view')==='parallel';
+    const kind=parallel?'question':p.get('a.kind')||'all';
+    const views=$('#attention-views');
+    if(views)views.innerHTML=`<button type="button" class="btn small ${parallel?'':'primary'}" data-attention-view="list" aria-pressed="${!parallel}">逐项列表</button>
+      <button type="button" class="btn small ${parallel?'primary':total?'soft':''}" data-attention-view="parallel" aria-pressed="${parallel}" ${total?'':'disabled'}>按题并排快审 · ${total} 题</button>`;
+    $('#attention-kind').disabled=parallel;
     $('#attention-search').value=q;$('#attention-kind').value=kind;$('#attention-order').value=order;
     const words=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),rank={grading_failed:0,question:1,identity:2,ungraded:3};
     const items=[...data.items].filter(i=>(kind==='all'||i.kind===kind)&&words.every(w=>`${i.student_name||''} ${i.student_code||''} ${i.photo_id||''}`.toLocaleLowerCase().includes(w))).sort((a,b)=>(order==='priority'?(rank[a.kind]??4)-(rank[b.kind]??4):0)||String(a.student_code||'').localeCompare(String(b.student_code||''),'zh-CN',{numeric:true}));
     $('#attention-count').textContent=`显示 ${items.length} / ${data.summary.attention_count} 项 · 归属 ${data.summary.identity_photos} 张照片 · 失败 ${data.summary.failed_submissions} 份答卷 · 待批改 ${data.summary.ungraded_submissions} 份答卷 · 不确定 ${data.summary.uncertain_questions} 题`;
     const count=$('[data-workspace-count]');if(count){updateVisualNumber(count,data.summary.attention_count);count.classList.toggle('has-items',data.summary.attention_count>0);}
+    if(parallel&&items.length){
+      const template=document.createElement('template');
+      template.innerHTML=quickGroups(items);
+      if(keepCrops){
+        const images=new Map($$('.quick-crop img',panel).map(img=>[img.getAttribute('src'),img]));
+        for(const img of $$('.quick-crop img',template.content)){
+          const old=images.get(img.getAttribute('src'));
+          if(old)img.replaceWith(old);
+        }
+      }
+      panel.replaceChildren(template.content);
+      return;
+    }
     panel.innerHTML=items.length?`<div class="attention-list">${items.map(i=>i.kind==='identity'?`<article class="attention-item identity-attention" data-attention-item="${escapeHTML(i.id)}"><strong>照片 #${i.photo_id} · 归属待确认</strong>${identityEvidenceHTML(classUI.batchPhotos.find(p=>p.id===i.photo_id)||{id:i.photo_id},i.reason)}</article>`:`<article class="attention-item" data-attention-item="${escapeHTML(i.id)}"><div><strong>${escapeHTML(i.student_name||`照片 #${i.photo_id}`)}</strong> <span class="muted tiny">${escapeHTML(i.student_code||'')}${i.number?` · 第 ${i.number} 题`:''}</span><p>${escapeHTML(i.reason)}</p></div>${i.kind==='identity'?`<button class="btn primary small" data-class-action="batch-confirm" data-id="${i.photo_id}">确认学生归属</button>`:`<a class="btn primary small" data-nav href="/submissions/${i.submission_id}?attention=1&queue=assignment&from=${encodeURIComponent(location.pathname+location.search)}${i.question_id?`&question=${i.question_id}&filter=uncertain`:''}">${i.kind==='question'?'核对本题':i.kind==='grading_failed'?'查看失败原因':'开始批改'}</a>`}</article>`).join('')}</div>`:`<p class="notice">${data.items.length?'没有符合筛选条件的项目。':data.summary.processing_photos||['queued','running'].includes(classUI.job?.state)?'正在后台处理；暂不展示待核对题，完成后自动刷新。':'未发现识别异常，可按需抽查。'}</p>`;
   }
   async function refresh(background=false){
@@ -309,6 +403,10 @@ const Workspace=(()=>{
   document.addEventListener('input',e=>{if(e.target.id==='attention-search'&&!e.isComposing)updateAttention('q',e.target.value);if(e.target.closest('[data-card-format]'))cardVariable();});
   document.addEventListener('compositionend',e=>{if(e.target.id==='attention-search')updateAttention('q',e.target.value);});
   document.addEventListener('click',e=>{
+    const view=e.target.closest('[data-attention-view]');
+    if(view){updateAttention('view',view.dataset.attentionView==='parallel'?'parallel':'');return;}
+    const verdict=e.target.closest('[data-quick-review]');
+    if(verdict)return saveQuickReview(verdict);
     const card=e.target.closest('[data-card-save],[data-card-clear]');
     if(card){const box=$('[data-card-format]');if(card.hasAttribute('data-card-clear')){if(confirm('清除后打印的是原有完整学号栏，确定吗？'))saveCard(card,{clear:true});}else saveCard(card,{entry_mode:box.querySelector('[name=entry_mode]').value,id_length:Number(box.querySelector('[name=id_length]').value),id_prefix:box.querySelector('[name=id_prefix]').value.trim()});return;}
     const b=e.target.closest('[data-workspace-upload],[data-upload-retry],[data-upload-check],[data-upload-resend],[data-upload-remove],[data-upload-cancel-target]');if(!b||state.busy)return;

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import abort, g, jsonify, request, send_file
 from PIL import Image
+import writing_grading
 
 
 def submission_attention(detail):
@@ -93,11 +94,19 @@ def attention_snapshot(conn, assignment_ids, submissions, include_items=False):
     def item(kind, identity, sid=None, question=None, reason='', photo_id=None, aid=None):
         question = question or {}
         qid = question.get('question_id')
-        items.append({'id': f'{kind}:{photo_id or sid}' + (f':{qid}' if qid else ''),
+        entry = {'id': f'{kind}:{photo_id or sid}' + (f':{qid}' if qid else ''),
             'kind': kind, 'student_name': identity.get('name') or '',
             'student_code': identity.get('student_code') or '', 'submission_id': sid,
             'question_id': qid, 'number': question.get('number'), 'reason': reason,
-            'photo_id': photo_id, 'assignment_id': aid or identity.get('assignment_id')})
+            'photo_id': photo_id, 'assignment_id': aid or identity.get('assignment_id')}
+        if kind == 'question':
+            entry.update(question_number=question['number'], answer=question['answer'],
+                         points=question['points'], transcript=question['transcript'],
+                         ai_transcript=None, ai_suggested_score=None,
+                         crop_url=f'/api/submissions/{sid}/questions/{qid}/crop',
+                         quick_review=question['kind'] not in writing_grading.KINDS
+                                      and question.get('scoring_mode') != 'translation')
+        items.append(entry)
 
     if assignment_ids:
         processing = processing_identity_photo_ids(conn, assignment_ids)
@@ -195,7 +204,23 @@ def preview_info(conn, pid):
 
 def register(app, db, row, submission_detail, uploads, submission_summaries):
     def attention_response(conn, assignment_ids, submissions):
+        conn.execute('BEGIN')
         snapshot = attention_snapshot(conn, assignment_ids, submission_summaries(conn, submissions).values(), True)
+        pending = {}
+        for item in snapshot['items']:
+            if item['kind'] == 'question':
+                pending.setdefault(item['submission_id'], {})[item['question_id']] = item
+        if pending:
+            # Only full reviews can verify a suggestion against the current page and review history.
+            marks = ','.join('?' for _ in pending)
+            for sid, in conn.execute(f'SELECT DISTINCT submission_id FROM visual_suggestions WHERE submission_id IN ({marks})',
+                                     list(pending)):
+                suggestions = submission_detail(conn, sid).get('visual_suggestions', {})
+                for qid, item in pending[sid].items():
+                    suggestion = suggestions.get(qid, {})
+                    if suggestion.get('status') == 'readable' and not suggestion.get('error_code'):
+                        item.update(ai_transcript=suggestion['transcript'],
+                                    ai_suggested_score=suggestion.get('suggested_score'))
         return jsonify(summary=snapshot['summary'], items=snapshot['items'])
 
     @app.get('/api/workbench/assignments')

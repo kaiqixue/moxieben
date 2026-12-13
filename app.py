@@ -405,7 +405,7 @@ def create_app(config=None):
                        'suggestions', 'extract_answers', 'acknowledge_page', 'report', 'history',
                        'get_grading_job', 'latest_grading_job', 'start_grading_job', 'process_photo',
                        'submission_job', 'start_submission_job', 'resume_grading_job', 'auto_grade', 'start_ai_review_job', 'start_identity_review_job',
-                       'run_ocr', 'visual_reread', 'visual_reread_page', 'visual_suggestion_image',
+                       'run_ocr', 'visual_reread', 'visual_reread_page', 'visual_suggestion_image', 'question_crop',
                        'deletion_preview', 'delete_task',
                        'class_analysis_json', 'class_analysis_page', 'assignment_grades_print', 'memories', 'candidates',
                        'import_memory', 'update_memory'}
@@ -1124,17 +1124,69 @@ def create_app(config=None):
                       preview_url=f"/api/submissions/{record['submission_id']}/visual-suggestions/{record['id']}/image")
         return result
 
-    def visual_crop_png(image_name, box, angle):
+    def visual_crop_png(image_name, box, angle, *, thumbnail=False):
         turns = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180,
                  270: Image.Transpose.ROTATE_270}
         buffer = io.BytesIO()
         with Image.open(uploads / image_name) as source:
-            cropped = source.crop(tuple(box))
+            if thumbnail:
+                source.thumbnail((960, 960))
+                cropped = source
+            else:
+                cropped = source.crop(tuple(box))
             if angle in turns:
                 cropped = cropped.transpose(turns[angle])
             cropped.info.clear()
             cropped.save(buffer, 'PNG')
         return buffer.getvalue()
+
+    @app.get('/api/submissions/<int:sid>/questions/<int:qid>/crop')
+    def question_crop(sid, qid):
+        from ai_localization import original_box
+        with db() as conn:
+            submission = row(conn, 'submissions', sid)
+            review = conn.execute('''SELECT r.auto_result,r.regions FROM reviews r
+                JOIN questions q ON q.id=r.question_id
+                WHERE r.submission_id=? AND q.id=? AND q.task_id=?''',
+                (sid, qid, submission['task_id'])).fetchone()
+            pages = {p['id']: p for p in conn.execute(
+                'SELECT id,image,width,height FROM pages WHERE submission_id=? ORDER BY id', (sid,))}
+            if not review or not pages:
+                abort(404)
+            boxes, pid = [], None
+            for regions in ((json.loads(review['auto_result']) or {}).get('regions'), json.loads(review['regions'])):
+                if not isinstance(regions, list):
+                    continue
+                for region in regions:
+                    if not isinstance(region, dict) or type(region.get('page_id')) is not int:
+                        continue
+                    page = pages.get(region['page_id'])
+                    box = region.get('box')
+                    if (page and pid in (None, page['id']) and isinstance(box, list) and len(box) == 4
+                            and all(type(v) in (int, float) for v in box)
+                            and 0 <= box[0] < box[2] <= page['width']
+                            and 0 <= box[1] < box[3] <= page['height']):
+                        boxes.append(box)
+                        pid = page['id']
+                if boxes:
+                    break
+            page = pages[pid] if boxes else next(iter(pages.values()))
+            angle = teacher_workbench.preview_info(conn, page['id'])['display_rotation']
+        crop = None
+        if boxes:
+            # Pad in reading orientation so the right margin stays visible on sideways photos.
+            w, h = page['width'], page['height']
+            width, height = (h, w) if angle in (90, 270) else (w, h)
+            left, top, _, bottom = zip(*(original_box(b, width, height, -angle % 360) for b in boxes))
+            pad = max(height * .03, min(height * .07, max(bottom) - min(top)))
+            strip = [max(0, math.floor(min(left) - width * .07)), max(0, math.floor(min(top) - pad)),
+                     width, min(height, math.ceil(max(bottom) + pad))]
+            crop = original_box(strip, w, h, angle)
+        try:
+            png = visual_crop_png(page['image'], crop, angle, thumbnail=not boxes)
+        except (OSError, ValueError):
+            abort(404)
+        return send_file(io.BytesIO(png), mimetype='image/png')
 
     def visual_overlaps(box, other):
         return (box[0] < other[2] and box[2] > other[0]
@@ -1279,10 +1331,20 @@ def create_app(config=None):
         if not ocr_anomaly.machine_unmatched(q) or (q.get('uncertain') and not allow_uncertain):
             return False
         return (ocr_anomaly.detect_ocr_anomaly(q['transcript'], q)['is_ood']
+                or ocr_anomaly.single_spelling_edit(q['transcript'], q['answer'])
                 or ocr_anomaly.close_to_answer(q['transcript'], q))
 
-    def flag_reread(conn, sid, q, reason):
+    def spelling_disagreement(q, score):
+        # A spelling warning (including a previous pass) isn't independent OCR uncertainty.
+        if (score == q['points'] and ocr_anomaly.machine_unmatched(q)
+                and (not q['uncertain'] or (q['auto_result'] or {}).get('spelling_review'))
+                and ocr_anomaly.single_spelling_edit(q['transcript'], q['answer'])):
+            return f"AI 复读命中标准答案，但原识别「{q['transcript']}」疑似单字拼写误差，请对照原图确认。"
+
+    def flag_reread(conn, sid, q, reason, *, spelling=False):
         evidence = dict(q['auto_result'] or {}, uncertain=True, reason=reason)
+        if spelling:
+            evidence['spelling_review'] = True
         conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
                      (dumps(evidence), sid, q['question_id']))
 
@@ -1486,8 +1548,9 @@ def create_app(config=None):
                     clean_wrong = (readable and unique_number and score == 0
                                    and ocr_anomaly.machine_unmatched(current_q)
                                    and bool(evidence.get('ocr_anomaly_reasons')))
-                    if failure:
-                        flag_reread(conn, sid, current_q, failure)
+                    spelling = spelling_disagreement(current_q, score)
+                    if failure or spelling:
+                        flag_reread(conn, sid, current_q, failure or spelling, spelling=bool(spelling))
                         flagged_uncertain = True
                     elif (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or clean_wrong:
                         decisions.append((current_q, result, vid))
@@ -1649,7 +1712,8 @@ def create_app(config=None):
                 r['page_id'] == pid and x0 < r['box'][2] and x1 > r['box'][0]
                 and y0 < r['box'][3] and y1 > r['box'][1]
                 for other in reviews if other['question_id'] != qid for r in other['regions'])
-            failure = ocr_anomaly.reread_blocker(question, result)
+            spelling = spelling_disagreement(question, score)
+            failure = ocr_anomaly.reread_blocker(question, result) or spelling
             safe_crop = same_region and not overlaps_neighbor
             resolved_ood = bool(evidence.get('ocr_anomaly_reasons') and safe_crop and not failure)
             saved = dict(result, suggested_score=score, max_score=question['points'], elapsed_ms=elapsed_ms,
@@ -1667,8 +1731,8 @@ def create_app(config=None):
                 vid = conn.execute('''INSERT INTO visual_suggestions
                     (submission_id,question_id,page_id,revision,created_at,result) VALUES (?,?,?,?,?,?)''',
                     (sid,qid,pid,revision,now(),dumps(saved))).lastrowid
-                if failure and evidence.get('ocr_anomaly_reasons'):
-                    flag_reread(conn, sid, question, failure)
+                if spelling or (failure and evidence.get('ocr_anomaly_reasons')):
+                    flag_reread(conn, sid, question, failure, spelling=bool(spelling))
                     updated = submission_detail(conn, sid)
                     changed = next(q for q in updated['reviews'] if q['question_id']==qid)
                     conn.execute('UPDATE visual_suggestions SET revision=? WHERE id=?',
@@ -1689,8 +1753,10 @@ def create_app(config=None):
             if set(payload) != {'visual_suggestion_id'}:
                 fail('采纳复读只接受建议编号。')
             visual_id = integer(payload['visual_suggestion_id'], '建议编号')
-        if 'quick_decision' in payload and (not isinstance(quick, str) or quick not in ('correct', 'incorrect', 'blank') or len(payload) != 1):
-            fail('快捷判定仅接受正确、错误或未作答，请勿同时提交转录或分数。')
+        parallel_review = 'quick_decision' in payload and len(payload) > 1
+        if 'quick_decision' in payload and (quick not in ('correct', 'incorrect', 'blank') or
+                parallel_review and set(payload) != {'quick_decision', 'confirmed', 'confirmed_blank', 'score_override'}):
+            fail('快捷判定仅接受正确、错误或未作答，请核对后重试。')
         transcript = text(payload.get('transcript', ''), '学生转录', 8000, required=False)
         reason = text(payload.get('reason', ''), '改分原因', 1000, required=False)
         confirmed = payload.get('confirmed', False)
@@ -1699,7 +1765,7 @@ def create_app(config=None):
             fail('确认状态须为布尔值。')
         if blank and normalize(transcript):
             fail('已确认未作答时，转录文字必须为空。')
-        if confirmed and not normalize(transcript) and not blank:
+        if confirmed and not quick and not normalize(transcript) and not blank:
             fail('识别为空不代表未作答，请确认空白或输入实际笔迹。')
         with db() as conn:
             # Serialize review writes so audit snapshots reflect the actual edit chain.
@@ -1731,10 +1797,16 @@ def create_app(config=None):
             elif quick:
                 if not conn.execute('SELECT 1 FROM pages WHERE submission_id=?', (sid,)).fetchone():
                     fail('请先上传作业原图，再进行教师判定。')
+                override = q['points'] if quick == 'correct' else 0
+                if parallel_review:
+                    if old['confirmed']:
+                        fail('本题已核对，请刷新后查看。', 409)
+                    if (not confirmed or blank != (quick == 'blank')
+                            or number(payload['score_override'], 0, q['points']) != override):
+                        fail('判定与所选分值不一致，请刷新后重试。')
                 transcript = '' if quick == 'blank' else old['transcript']
                 blank = quick == 'blank'
                 regions, machine = json.loads(old['regions']), old['machine_text']
-                override = q['points'] if quick == 'correct' else 0
                 reason = {'correct':'教师判定正确（已核对原图）', 'incorrect':'教师判定错误（已核对原图）', 'blank':'教师确认未作答（已核对原图）'}[quick]
                 confirmed = True
             else:

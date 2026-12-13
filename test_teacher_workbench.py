@@ -37,9 +37,9 @@ class TeacherWorkbenchTests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         return closing(conn)
 
-    def page(self, index=0):
+    def page(self, index=0, size=(6, 4)):
         sid = self.post(f"/api/assignment-students/{self.assignment['students'][index]['id']}/submission", {}).json['id']
-        image = Image.new('RGB', (6, 4), 'white')
+        image = Image.new('RGB', size, 'white')
         image.putpixel((0, 0), (255, 0, 0))
         buf = io.BytesIO()
         image.save(buf, 'PNG')
@@ -53,6 +53,64 @@ class TeacherWorkbenchTests(unittest.TestCase):
             result['raw'] = {'pruned_result': {'doc_preprocessor_res': {'angle': angle}}}
         with self.conn() as conn, conn:
             conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,?,?)', (pid, '2026-10-25', success, json.dumps(result)))
+
+    def test_question_crop_uses_rotated_regions_and_falls_back_to_first_page(self):
+        sid, pid = self.page(size=(1600, 1200))
+        _, other = self.page(1)
+        qid = self.task['questions'][0]['id']
+        url = f'/api/submissions/{sid}/questions/{qid}/crop'
+        self.run_record(pid, 90)
+        region = dict(page_id=pid, box=[720, 240, 780, 480])
+        foreign = dict(page_id=other, box=[0, 0, 4, 3])
+        for auto, manual, fallback in [([region], [foreign], False), ([], [region], False),
+                                       ([], [], True), ([foreign], [], True)]:
+            with self.subTest(auto=auto, manual=manual):
+                with self.conn() as conn, conn:
+                    conn.execute('UPDATE reviews SET auto_result=?,regions=? WHERE submission_id=?',
+                                 (json.dumps(dict(regions=auto)), json.dumps(manual), sid))
+                    before = list(conn.iterdump())
+                response = self.client.get(url)
+                self.assertEqual((response.status_code, response.mimetype), (200, 'image/png'))
+                with Image.open(io.BytesIO(response.data)) as crop:
+                    if fallback:
+                        self.assertLess(crop.height, 1600)
+                        self.assertGreater(crop.width, 100)
+                        self.assertAlmostEqual(crop.width / crop.height, .75, places=2)
+                    else:
+                        self.assertGreater(crop.width, 900)
+                        self.assertTrue(100 < crop.height < 600)
+                with self.conn() as conn:
+                    self.assertEqual(list(conn.iterdump()), before)
+        self.assertEqual(self.client.get(f'/api/submissions/{sid}/questions/9999/crop').status_code, 404)
+
+    def test_attention_shows_only_current_readable_suggestion_and_public_fields(self):
+        sid, pid = self.page(size=(640, 240))
+        qid = self.task['questions'][0]['id']
+        with self.conn() as conn, conn:
+            conn.execute("UPDATE submissions SET grading_state='final'")
+            conn.execute("UPDATE pages SET status='done',needs_review=0,blocks=?", (
+                json.dumps([dict(id=0, text='1. recieve', box=[0, 20, 300, 60])]),))
+            conn.execute("UPDATE reviews SET transcript='recieve',auto_result=?", (json.dumps(dict(
+                uncertain=False, source='existing_ocr', private='private-evidence')),))
+        config = dict(enabled=True, model='private-model', api_key='private-key', base_url='https://mock.invalid')
+        with patch.dict(self.app.extensions, {'read_ai_review': lambda: config}), \
+                patch('settings.reread_page', return_value=[dict(number=1, status='readable', transcript='receive')]):
+            result = self.post(f'/api/submissions/{sid}/visual-reread-page', dict(page_id=pid))
+            self.assertEqual(result.status_code, 200, result.json)
+        url = f"/api/assignments/{self.assignment['id']}/attention"
+        response = self.client.get(url)
+        self.assertEqual(len(response.json['items']), 1)
+        item = response.json['items'][0]
+        expected = dict(kind='question', number=1, question_number=1, points=2, answer='receive',
+                        transcript='recieve', ai_transcript='receive', ai_suggested_score=2,
+                        crop_url=f'/api/submissions/{sid}/questions/{qid}/crop')
+        self.assertEqual({k: item[k] for k in expected}, expected)
+        for key in ('private-', 'auto_result', 'regions', 'revision', 'machine_text', 'score_cents', str(self.root)):
+            self.assertNotIn(key, response.get_data(as_text=True))
+        self.run_record(pid, 0)
+        stale = self.client.get(url).json['items'][0]
+        self.assertIsNone(stale['ai_transcript'])
+        self.assertIsNone(stale['ai_suggested_score'])
 
     def test_uncertainty_stays_pending_and_wrong_answers_are_not_attention(self):
         sid, pid = self.page()
@@ -190,6 +248,30 @@ class TeacherWorkbenchTests(unittest.TestCase):
         after=self.client.get(f"/api/tasks/{self.task['id']}/attention").json
         self.assertEqual(after['summary']['uncertain_questions'],1)
         self.assertEqual(self.client.get('/api/tasks/99999/attention').status_code,404)
+
+    def test_parallel_review_confirms_only_the_selected_verdict(self):
+        qid = self.task['questions'][0]['id']
+        for index, decision in enumerate(('correct', 'incorrect', 'blank')):
+            sid, pid = self.page(index)
+            regions = [dict(page_id=pid, box=[0, 0, 4, 2])]
+            with self.conn() as conn, conn:
+                conn.execute('UPDATE reviews SET auto_result=?,regions=? WHERE submission_id=?',
+                             (json.dumps(dict(uncertain=True)), json.dumps(regions), sid))
+            path = f'/api/submissions/{sid}/reviews/{qid}'
+            payload = dict(quick_decision=decision, confirmed=True, confirmed_blank=decision == 'blank',
+                           score_override=2 if decision == 'correct' else 0)
+            self.assertEqual(self.client.post(path, json=payload).status_code, 403)
+            self.assertEqual(self.post(path, dict(payload, score_override=1)).status_code, 400)
+            saved = self.post(path, payload)
+            self.assertEqual(saved.status_code, 200, saved.json)
+            review = saved.json['reviews'][0]
+            self.assertTrue(review['confirmed'])
+            self.assertEqual(review['confirmed_blank'], decision == 'blank')
+            self.assertEqual(review['score'], payload['score_override'])
+            self.assertEqual(review['regions'], regions)
+            self.assertEqual(self.post(path, payload).status_code, 409)
+        queue = self.client.get(f"/api/assignments/{self.assignment['id']}/attention").json
+        self.assertEqual(queue['summary']['uncertain_questions'], 0)
 
     def test_quick_verdict_updates_queue_class_and_exports(self):
         from openpyxl import load_workbook

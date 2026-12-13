@@ -283,6 +283,59 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(after_vlm['reviews'][2]['transcript'],'incorporated')
         self.assertEqual(after_vlm['reviews'][2]['score'],1)
 
+    def test_spelling_disagreement_stays_pending_even_when_reusing_ai(self):
+        pairs = [('incoporated', 'incorporated'), ('unti', 'until'), ('untill', 'until'),
+                 ('recieve', 'receive'), ('receeve', 'receive'), ('teh', 'the')]
+        task = self.post('/api/tasks', dict(name='拼写', questions=[
+            dict(number=n, kind='grammar' if n <= 3 else 'word', answer=answer, points=1)
+            for n, (_, answer) in enumerate(pairs, 1)])).json
+        sid = self.submission(task)
+        pid = self.image(sid).json['id']
+        self.seed(sid, pid, [dict(id=n, text=f'{n}. {text}', box=[0,n*30,600,n*30+25], confidence=.95)
+                             for n, (text, _) in enumerate(pairs, 1)])
+        self.grade(sid)
+        items = [dict(number=n, status='readable', transcript=answer)
+                 for n, (_, answer) in enumerate(pairs, 1)]
+        config = dict(enabled=True, model='mock', api_key='synthetic', base_url='https://mock.invalid', limit=20)
+        with patch.dict(self.app.extensions, {'read_ai_review': lambda: config}), \
+                patch('settings.reread_page', return_value=items) as model:
+            result = self.post(f'/api/submissions/{sid}/visual-reread-page', dict(page_id=pid))
+            self.assertEqual(result.status_code, 200, result.json)
+            self.assertEqual((result.json['resolved'], result.json['pending']), (0, len(pairs)))
+            runner = self.app.extensions['grading_jobs']
+            job = runner.enqueue(submission_id=sid)
+            runner.drain()
+            model.assert_called_once()
+            completed = self.client.get(f"/api/grading-jobs/{job['id']}").json['job']
+            self.assertEqual(completed['state'], 'done')
+            self.assertIn(f'复用已有建议 {len(pairs)} 题', completed['message'])
+        detail = self.client.get(f'/api/submissions/{sid}').json
+        for q, (text, answer) in zip(detail['reviews'], pairs):
+            with self.subTest(text=text):
+                self.assertTrue(q['uncertain'])
+                self.assertIsNone(q['score'])
+                self.assertFalse(q['confirmed'])
+                self.assertEqual(q['transcript'], text)
+                self.assertIn('拼写', q['auto_result']['reason'])
+                self.assertEqual(detail['visual_suggestions'][str(q['question_id'])]['transcript'], answer)
+
+    def test_preexisting_ocr_uncertainty_can_still_resolve(self):
+        task = self.post('/api/tasks', dict(name='字迹难辨', questions=[
+            dict(number=1, kind='word', answer='receive', points=1)])).json
+        sid = self.submission(task)
+        pid = self.image(sid).json['id']
+        self.seed(sid, pid, self.blocks('1. recieve'), 'done')
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn, conn:
+            conn.execute("UPDATE submissions SET grading_state='final' WHERE id=?", (sid,))
+            conn.execute("UPDATE reviews SET transcript='recieve',auto_result=? WHERE submission_id=?",
+                         (json.dumps(dict(uncertain=True, reason='字迹难辨')), sid))
+        with patch.dict(self.app.extensions, {'read_ai_review': lambda: dict(enabled=True, model='mock')}), \
+                patch('settings.reread_page', return_value=[dict(number=1,status='readable',transcript='receive')]):
+            result = self.post(f'/api/submissions/{sid}/visual-reread-page', dict(page_id=pid))
+        self.assertEqual(result.json['resolved'], 1)
+        q = self.client.get(f'/api/submissions/{sid}').json['reviews'][0]
+        self.assertEqual((q['uncertain'], q['score'], q['confirmed']), (False, 1, False))
+
     def test_both_reject_auto_resolves_clear_wrong_but_keeps_one_char_borderline_uncertain(self):
         task=self.post('/api/tasks',{'name':'Both Reject Test','questions':[
             {'number':1,'kind':'grammar','answer':'incorporated','points':1,'context':'The artists would over time become (1) ______ into Chinese culture.'},
