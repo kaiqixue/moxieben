@@ -1,0 +1,213 @@
+{
+  "source": "synthetic_demo",
+  "samples": [
+    {
+      "kind": "translation",
+      "id": "t1",
+      "note": "合理改写，语义完整",
+      "teacher_score": 9,
+      "max_score": 10,
+      "teacher_band": "高",
+      "image": {
+        "scores": [6, 8],
+        "band": "中"
+      },
+      "text": {
+        "scores": [9],
+        "band": "高"
+      },
+      "candidate": {
+        "image": {
+          "scores": [9, 9],
+          "band": "高"
+        },
+        "text": {
+          "scores": [9],
+          "band": "高"
+        }
+      }
+    },
+    {
+      "kind": "translation",
+      "id": "t2",
+      "note": "时态偏差",
+      "teacher_score": 7,
+      "max_score": 10,
+      "teacher_band": "中",
+      "image": {
+        "scores": [8, 7],
+        "band": "高"
+      },
+      "text": {
+        "scores": [7],
+        "band": "中"
+      },
+      "candidate": {
+        "image": {
+          "scores": [7, 7],
+          "band": "中"
+        },
+        "text": {
+          "scores": [7],
+          "band": "中"
+        }
+      }
+    },
+    {
+      "kind": "translation",
+      "id": "t3",
+      "note": "遗漏条件从句",
+      "teacher_score": 4,
+      "max_score": 10,
+      "teacher_band": "低",
+      "image": {
+        "scores": [6, 5],
+        "band": "中"
+      },
+      "text": {
+        "scores": [5],
+        "band": "低"
+      },
+      "candidate": {
+        "image": {
+          "scores": [4, 4],
+          "band": "低"
+        },
+        "text": {
+          "scores": [4],
+          "band": "低"
+        }
+      }
+    },
+    {
+      "kind": "translation",
+      "id": "t4",
+      "note": "涂改处待核对",
+      "teacher_score": 7,
+      "max_score": 10,
+      "teacher_band": "中",
+      "image": {
+        "scores": [],
+        "review": true
+      },
+      "text": {
+        "scores": [7],
+        "band": "中"
+      },
+      "candidate": {
+        "image": {
+          "scores": [7, 7],
+          "band": "中"
+        },
+        "text": {
+          "scores": [7],
+          "band": "中"
+        }
+      }
+    },
+    {
+      "kind": "essay",
+      "id": "e1",
+      "note": "论证充分，识别漏行",
+      "teacher_score": 23,
+      "max_score": 25,
+      "teacher_band": "高",
+      "image": {
+        "scores": [18, 21],
+        "band": "中"
+      },
+      "text": {
+        "scores": [22],
+        "band": "高"
+      },
+      "candidate": {
+        "image": {
+          "scores": [23, 23],
+          "band": "高"
+        },
+        "text": {
+          "scores": [23],
+          "band": "高"
+        }
+      }
+    },
+    {
+      "kind": "essay",
+      "id": "e2",
+      "note": "衔接生硬",
+      "teacher_score": 17,
+      "max_score": 25,
+      "teacher_band": "中",
+      "image": {
+        "scores": [19, 18],
+        "band": "中"
+      },
+      "text": {
+        "scores": [18],
+        "band": "中"
+      },
+      "candidate": {
+        "image": {
+          "scores": [17, 17],
+          "band": "中"
+        },
+        "text": {
+          "scores": [17],
+          "band": "中"
+        }
+      }
+    },
+    {
+      "kind": "essay",
+      "id": "e3",
+      "note": "偏题且篇幅不足",
+      "teacher_score": 9,
+      "max_score": 25,
+      "teacher_band": "低",
+      "image": {
+        "scores": [15, 12],
+        "band": "中"
+      },
+      "text": {
+        "scores": [11],
+        "band": "低"
+      },
+      "candidate": {
+        "image": {
+          "scores": [10, 10],
+          "band": "低"
+        },
+        "text": {
+          "scores": [9],
+          "band": "低"
+        }
+      }
+    },
+    {
+      "kind": "essay",
+      "id": "e4",
+      "note": "结构清楚，语法错误较多",
+      "teacher_score": 18,
+      "max_score": 25,
+      "teacher_band": "中",
+      "image": {
+        "scores": [16],
+        "band": "中"
+      },
+      "text": {
+        "scores": [18],
+        "band": "中"
+      },
+      "candidate": {
+        "image": {
+          "scores": [18, 18],
+          "band": "中"
+        },
+        "text": {
+          "scores": [18],
+          "band": "中"
+        }
+      }
+    }
+  ]
+}

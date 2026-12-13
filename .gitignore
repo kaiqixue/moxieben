@@ -49,3 +49,6 @@ secrets/
 !/scripts/practice_server.py
 !/scripts/start_practice.ps1
 !/scripts/check_student_report_and_image_ui.cjs
+
+!/scripts/eval_grading_baseline.py
+!/tests/fixtures/eval_baseline_demo.json

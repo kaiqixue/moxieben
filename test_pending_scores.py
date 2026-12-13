@@ -23,7 +23,7 @@ class PendingScoreTests(unittest.TestCase):
     def test_new_paper_mapping_invalidates_old_number_match_but_keeps_teacher_confirmation(self):
         task=self.create_task();sid=self.submission(task);self.image(sid)
         with patch('settings.recognize_selected',return_value={'blocks':[
-                {'id':0,'text':'1. word1','box':[0,0,100,20],'confidence':.99}]}):
+                {'id':0,'text':'1. receive','box':[0,0,100,20],'confidence':.99}]}):
             result=self.post(f'/api/submissions/{sid}/auto-grade',{}).json
         q=task['questions'][0]
         self.assertTrue(result['reviews'][0]['graded'])

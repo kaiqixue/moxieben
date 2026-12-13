@@ -37,6 +37,40 @@ class TeacherWorkbenchTests(unittest.TestCase):
         conn.row_factory = sqlite3.Row
         return closing(conn)
 
+    def test_variant_scope_and_actual_scores(self):
+        tid, qid = self.task['id'], self.task['questions'][0]['id']
+        cid = self.post('/api/classes', {'name': '二班'}).json['id']
+        self.post(f'/api/classes/{cid}/members', {'student_code': '05', 'name': '学生5'})
+        other = self.post(f'/api/tasks/{tid}/assignments', {'class_ids': [cid]}).json['assignments'][-1]
+        ids = [self.post(f"/api/assignment-students/{s['id']}/submission", {}).json['id']
+               for s in self.assignment['students'] + other['students']]
+        with self.conn() as db, db:
+            db.execute("UPDATE questions SET kind='grammar' WHERE id=?", (qid,))
+            for sid, value, confirmed, override in zip(ids, ['Colour', 'color', 'color', 'ColoR', 'colour'],
+                                                        [1, 0, 1, 1, 1], [None, None, 0, None, None]):
+                db.execute('UPDATE reviews SET transcript=?,confirmed=?,score_override=? WHERE submission_id=?',
+                           (value, confirmed, override, sid))
+        url = f'/api/questions/{qid}/variants'
+        def add(value):
+            return self.post(url, dict(variant=value, assignment_id=self.assignment['id'])).json
+        def scores():
+            return [self.client.get(f'/api/submissions/{sid}').json['score'] for sid in ids]
+        self.assertEqual(scores(), [0, None, 0, 0, 0])
+        self.assertEqual(self.post(url, dict(variant='color', assignment_id=9999)).status_code, 400)
+        result = add('color')
+        self.assertTrue(result['shared_across_classes'])
+        self.assertEqual([a['affected_count'] for a in result['affected_assignments']], [1, 1])
+        self.assertFalse(result['already_exists'])
+        self.assertEqual([result[k] for k in ('affected_count', 'current_assignment_count', 'other_assignments_count')], [2, 1, 1])
+        self.assertEqual(scores(), [2, None, 0, 0, 2])
+        self.assertTrue(add('Colour')['already_exists'])
+        with self.conn() as db, db:
+            db.execute('UPDATE reviews SET transcript=?,auto_result=? WHERE submission_id=?',
+                       ('unused', json.dumps({'uncertain': True}), ids[1]))
+        zero = add('unused')
+        self.assertEqual((zero['already_exists'], zero['affected_count']), (False, 0))
+        self.assertEqual(scores(), [2, None, 0, 0, 2])
+
     def page(self, index=0, size=(6, 4)):
         sid = self.post(f"/api/assignment-students/{self.assignment['students'][index]['id']}/submission", {}).json['id']
         image = Image.new('RGB', size, 'white')

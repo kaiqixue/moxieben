@@ -1174,10 +1174,14 @@ document.addEventListener('click', async event => {
   if (action === 'add-variant') {
     const variant = (button.dataset.variant || '').trim();
     if (!variant) return;
-    if (!confirm(`确认将「${variant}」加入本题可接受答案？所有写该答案且未手动改分的学生将自动重算为满分。`)) return;
+    if (!confirm(`确认将「${variant}」加入本题可接受答案？将重算共用此任务的所有班级及未分班作答，保留手动改分。此操作可能影响其他班级成绩。`)) return;
     await busyAction(button, async () => {
-      const res = await api(`/api/questions/${id}/variants`, {method: 'POST', body: {variant}});
-      toast(res.affected_count ? `已加入可接受答案，全班 ${res.affected_count} 份作答已自动更新。` : '该写法已在可接受答案中。');
+      const assignment_id = state.submission?.identity?.assignment_id;
+      const res = await api(`/api/questions/${id}/variants`, {method: 'POST', body: {variant, assignment_id}});
+      const summary = res.already_exists ? '该写法已在可接受答案中。'
+        : res.affected_count ? `已添加可接受答案，新增满分 ${res.affected_count} 份。` : '已添加可接受答案（当前无新增改分项）。';
+      const split = assignment_id ? `当前作业 ${res.current_assignment_count} 份，其他班级作业 ${res.other_assignments_count} 份。` : '';
+      toast(`${summary}共用范围 ${res.class_count} 个班、${res.assignment_count} 份作业。${split}未分班新增满分 ${res.unassigned_count} 份。`);
       if (state.submission?.id) {
         state.submission = await api(`/api/submissions/${state.submission.id}`);
         renderSubmission();

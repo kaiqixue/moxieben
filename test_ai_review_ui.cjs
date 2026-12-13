@@ -134,3 +134,20 @@ vm.runInContext(`
   assert.match(panel.innerHTML,/待批学生/);
   console.log('PASS: grouped quick review, retry, duplicate click, three verdicts and counts');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function checkVariant(result, expected) {
+  const source=appSource.slice(appSource.indexOf("if (action === 'add-variant')"),appSource.indexOf("if (action === 'visual-adopt')"));
+  let message;
+  await vm.runInNewContext(`(async()=>{${source}})()`, {
+    action:'add-variant',id:1,button:{dataset:{variant:'color'}},state:{submission:{identity:{assignment_id:8}}},
+    confirm:text=>{assert.match(text,/其他班级/);return true;},busyAction:(_,fn)=>fn(),
+    api:(_,options)=>{assert.equal(options.body.assignment_id,8);return {class_count:2,assignment_count:2,unassigned_count:0,...result};},
+    toast:text=>{message=text;}
+  });
+  assert.match(message,/2 个班/);
+  assert.match(message,expected);
+}
+Promise.all([checkVariant({already_exists:true,affected_count:0},/已在可接受答案中/),
+  checkVariant({already_exists:false,affected_count:0},/当前无新增改分项/),
+  checkVariant({affected_count:3,current_assignment_count:1,other_assignments_count:2},/当前作业 1 份，其他班级作业 2 份/)])
+  .catch(error=>{console.error(error);process.exitCode=1;});

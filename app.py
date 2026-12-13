@@ -591,54 +591,58 @@ def create_app(config=None):
             return cache[aid][qid]
         return counts
 
+    def score_review(question, saved, aid, peer_counts):
+        q=dict(question)
+        review = dict(saved)
+        review['question_id'] = q.pop('id')
+        review.update(q)
+        review['regions'] = json.loads(review['regions'])
+        review['confirmed'] = bool(review['confirmed'])
+        review['confirmed_blank'] = bool(review['confirmed_blank'])
+        review['auto_result'] = json.loads(review['auto_result']) or None
+        review['teacher_edited'] = bool(review['teacher_edited'])
+        review['graded'] = bool(review['auto_result']) or review['confirmed']
+        review['uncertain'] = bool((review['auto_result'] or {}).get('uncertain')) and not review['confirmed']
+        if (q.get('paper_section') and not review['confirmed']
+                and (review['auto_result'] or {}).get('source') != 'worksheet_section'):
+            review['uncertain'] = True
+        if (not review['confirmed'] and q['kind'] != 'grammar'
+                and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
+            review['uncertain'] = True
+        review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind'] if q['kind'] == 'grammar' else None))
+        # Old machine decisions are projected safely without rewriting teacher history.
+        if review['auto_result'] and not review['uncertain'] and ocr_anomaly.machine_unmatched(review):
+            report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review)
+            if aid and 'possible_spelling' in report['reasons'] and not review['auto_result'].get('ai_review'):
+                report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review,
+                                                       peer_counts=peer_counts(aid,review['question_id']))
+            if report['is_ood']:
+                review['auto_result']['transcript'] = review['transcript']
+                ocr_anomaly.flag_decision(review['auto_result'], report)
+                review['uncertain'] = True
+        review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
+        review['needs_review'] = not review['graded'] or review['uncertain']
+        if not review['confirmed'] and (review['uncertain'] or not review['graded']):
+            review['graded'] = False
+            review['score'] = None
+        if review.get('scoring_mode') == 'translation':
+            review['graded'] = review['confirmed'] and review['score_override'] is not None
+            review['score'] = review['score_override'] if review['graded'] else None
+            review['needs_review'] = not review['graded']
+            review['translation_revision'] = review.get('translation_revision', 0)
+        if q['kind'] in writing_grading.KINDS:
+            review['graded'] = review['confirmed'] and review['score_override'] is not None
+            review['score'] = review['score_override'] if review['graded'] else None
+            review['needs_review'] = not review['graded']
+            review['uncertain'] = not review['graded']
+        return review
+
     def finish_submission(result, saved, question_rows, peer_counts):
         """One scoring/state calculation shared by full reviews and list summaries."""
         reviews = []
         for question in question_rows:
-            q=dict(question)
-            review = dict(saved[q['id']])
-            review['question_id'] = q.pop('id')
-            review.update(q)
-            review['regions'] = json.loads(review['regions'])
-            review['confirmed'] = bool(review['confirmed'])
-            review['confirmed_blank'] = bool(review['confirmed_blank'])
-            review['auto_result'] = json.loads(review['auto_result']) or None
-            review['teacher_edited'] = bool(review['teacher_edited'])
-            review['graded'] = bool(review['auto_result']) or review['confirmed']
-            review['uncertain'] = bool((review['auto_result'] or {}).get('uncertain')) and not review['confirmed']
-            if (q.get('paper_section') and not review['confirmed']
-                    and (review['auto_result'] or {}).get('source') != 'worksheet_section'):
-                review['uncertain'] = True
-            if (not review['confirmed'] and q['kind'] != 'grammar'
-                    and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
-                review['uncertain'] = True
-            review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind'] if q['kind'] == 'grammar' else None))
-            # Old machine decisions are projected safely without rewriting teacher history.
-            if review['auto_result'] and not review['uncertain'] and ocr_anomaly.machine_unmatched(review):
-                report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review)
-                aid = (result.get('identity') or {}).get('assignment_id')
-                if aid and 'possible_spelling' in report['reasons'] and not review['auto_result'].get('ai_review'):
-                    report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review,
-                                                           peer_counts=peer_counts(aid,review['question_id']))
-                if report['is_ood']:
-                    review['auto_result']['transcript'] = review['transcript']
-                    ocr_anomaly.flag_decision(review['auto_result'], report)
-                    review['uncertain'] = True
-            review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
-            review['needs_review'] = not review['graded'] or review['uncertain']
-            if not review['confirmed'] and (review['uncertain'] or not review['graded']):
-                review['graded'] = False
-                review['score'] = None
-            if review.get('scoring_mode') == 'translation':
-                review['graded'] = review['confirmed'] and review['score_override'] is not None
-                review['score'] = review['score_override'] if review['graded'] else None
-                review['needs_review'] = not review['graded']
-                review['translation_revision'] = review.get('translation_revision', 0)
-            if q['kind'] in writing_grading.KINDS:
-                review['graded'] = review['confirmed'] and review['score_override'] is not None
-                review['score'] = review['score_override'] if review['graded'] else None
-                review['needs_review'] = not review['graded']
-                review['uncertain'] = not review['graded']
+            aid = (result.get('identity') or {}).get('assignment_id')
+            review = score_review(question, saved[question['id']], aid, peer_counts)
             reviews.append(review)
         result['reviews'] = reviews
         result['known_score'] = round(sum(r['score'] for r in reviews if r['score'] is not None), 2)
@@ -1346,22 +1350,45 @@ def create_app(config=None):
             if q['kind'] not in ('word', 'phrase', 'grammar'):
                 fail('当前题型不支持添加精确匹配变体。', 400)
             variants = json.loads(q['variants'] or '[]')
-            norm_new = normalize_for_kind(variant, q['kind'])
-            existing_norms = {normalize_for_kind(v, q['kind']) for v in [q['answer'], *variants]}
-            if norm_new in existing_norms:
-                return jsonify(question_id=qid, variants=variants, affected_count=0)
-            if len(variants) >= 20:
-                fail('每题最多保存 20 个可接受写法。', 400)
-            variants.append(variant)
-            conn.execute('UPDATE questions SET variants=? WHERE id=?', (dumps(variants), qid))
-            affected = sum(
-                1 for r in conn.execute(
-                    'SELECT transcript, confirmed_blank, score_override FROM reviews WHERE question_id=?', (qid,)
-                ).fetchall()
-                if r['score_override'] is None and not r['confirmed_blank']
-                and normalize_for_kind(r['transcript'] or '', q['kind']) == norm_new
-            )
-        return jsonify(question_id=qid, variants=variants, affected_count=affected)
+            current = payload.get('assignment_id')
+            scope = {r['id']: dict(assignment_id=r['id'], class_id=r['class_id'],
+                                    class_name=r['class_name'], affected_count=0)
+                     for r in conn.execute('SELECT * FROM assignments WHERE task_id=? ORDER BY id', (q['task_id'],))}
+            if current is not None and integer(current, '作业编号') not in scope:
+                fail('该作业不属于当前任务。', 400)
+            kind = 'grammar' if q['kind'] == 'grammar' else None
+            if not normalize_for_kind(variant, kind):
+                fail('可接受答案不能为空。', 400)
+            exists = compare(variant, q['answer'], variants, kind=kind)['matched']
+            unassigned = 0
+            if not exists:
+                if len(variants) >= 20:
+                    fail('每题最多保存 20 个可接受写法。', 400)
+                question = dict(q, variants=[*variants, variant])
+                peers = assignment_peers(conn)
+                for r in conn.execute("""SELECT r.*, a.assignment_id FROM reviews r
+                        JOIN submissions s ON s.id=r.submission_id
+                        LEFT JOIN assignment_students a ON a.id=s.assignment_student_id
+                        WHERE r.question_id=? AND r.score_override IS NULL AND r.confirmed_blank=0""", (qid,)):
+                    if compare(r['transcript'], q['answer'], variants, kind=kind)['matched']:
+                        continue
+                    aid = r['assignment_id']
+                    after = score_review(question, r, aid, peers)
+                    if after['matched'] and after['score'] == q['points'] and q['points'] > 0:
+                        if aid in scope:
+                            scope[aid]['affected_count'] += 1
+                        else:
+                            unassigned += 1
+                variants = question['variants']
+                conn.execute('UPDATE questions SET variants=? WHERE id=?', (dumps(variants), qid))
+        assigned = sum(item['affected_count'] for item in scope.values())
+        classes = len({item['class_id'] for item in scope.values()})
+        here = scope[current]['affected_count'] if current else None
+        return jsonify(question_id=qid, variants=variants, already_exists=exists,
+                       affected_count=assigned + unassigned, affected_assignments=list(scope.values()),
+                       assignment_count=len(scope), class_count=classes, shared_across_classes=classes > 1,
+                       current_assignment_count=here, other_assignments_count=assigned-here if current else None,
+                       unassigned_count=unassigned)
 
     @app.post('/api/submissions/<int:sid>/visual-reread-page')
     def visual_reread_page(sid):
