@@ -1,4 +1,5 @@
 """One synchronous, resumable grading path for individual and batch uploads."""
+import ocr_anomaly
 import json
 import math
 import re
@@ -82,6 +83,10 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 source=source, recognition_evidence=evidence, recognition_conflict=disagreement,
                 reason=('整页或局部识别转录不同，采用补识别原文，已保留各次文字供核对。' if disagreement else
                         item.get('reason') or ('识别存在歧义，请对照原图核对。' if uncertain else '按明确题号提取并严格计分')))
+            if not old['teacher_edited'] and not old['confirmed'] and old['score_override'] is None:
+                report = ocr_anomaly.detect_ocr_anomaly(clean_transcript, q_row)
+                if report['is_ood']:
+                    ocr_anomaly.flag_decision(decision, report)
             prior[qid] = decision
             if json.loads(old['auto_result']) == decision and (old['teacher_edited'] or (
                 old['transcript'] == clean_transcript and json.loads(old['regions']) == item['regions'])):

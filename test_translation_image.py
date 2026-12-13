@@ -91,11 +91,11 @@ class TranslationImageTests(unittest.TestCase):
             with self.app.extensions['grading_jobs'].db() as db:self.assertEqual(db.execute('select count(*) from scoring_attempts').fetchone()[0],before)
             self.assertEqual(model.call_count,1)
 
-    def test_translation_requires_a_reference_before_any_model_call(self):
+    def test_translation_without_reference_queues_before_any_model_call(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         with patch('settings._open') as model:
             response=self.upload(extra=dict(reference_answers=''))
-            self.assertEqual(response.status_code,400,response.get_data(as_text=True))
+            self.assertEqual(response.status_code,202,response.get_data(as_text=True))
             model.assert_not_called()
 
     def test_reference_answer_image_is_sent_with_student_sheet_and_saved(self):
@@ -120,6 +120,8 @@ class TranslationImageTests(unittest.TestCase):
             response=self.upload(extra=dict(reference_answers='1. Despite the rain, he chose to walk to school.\n3. Despite the rain, he chose to walk to school.'));self.app.extensions['grading_jobs'].drain()
             out=self.a.get('/api/practice/translation-image/'+str(response.json['id'])).json
             self.assertEqual([u['suggested_score_cents'] for u in out['items']],[470,None,470])
+            self.assertIn('题号',out['error'])
+            self.assertEqual(out['state'],'failed')
             self.assertIn('第 2 题',out['items'][1]['error'])
             self.assertEqual(model.call_count,1)
 

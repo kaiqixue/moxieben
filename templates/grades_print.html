@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ task.name }} · 成绩单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#111;background:#eee;font:14px Arial,"Microsoft YaHei",sans-serif}.controls{padding:16px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;background:white}.controls label{display:flex;gap:5px;align-items:center}button,select{padding:7px}main{width:190mm;margin:16px auto;background:white;padding:8mm}h1{font-size:21px;margin:0 0 10px;text-align:center}.meta{line-height:1.8;margin-bottom:12px}.tables{display:grid;grid-template-columns:1fr;gap:7mm}.compact .tables{grid-template-columns:1fr 1fr}table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}th,td{border:1px solid #333;padding:5px 3px;text-align:center;overflow-wrap:anywhere}tr{break-inside:avoid}thead{display:table-header-group}.wrong{display:none}.show-wrong .wrong{display:table-cell}footer{font-size:12px;line-height:2;margin-top:12px;break-inside:avoid}.sign{display:flex;justify-content:space-between;margin-top:12px}.compact td,.compact th{padding:4px 2px}.second[hidden],tr[hidden]{display:none}
+@page{size:A4 portrait;margin:10mm} @media print{.controls{display:none}body{background:white}main{width:100%;margin:0;padding:0}a{color:inherit}} @media screen and (max-width:760px){main{width:100%;padding:12px}.controls{font-size:12px}}
+</style>
+</head>
+<body class="compact">
+<div class="controls">
+<label>排序 <select id="sort"><option value="code">按学号升序</option><option value="desc">按成绩从高到低</option><option value="asc">按成绩从低到高</option></select></label>
+<label><input id="compact" type="checkbox" checked>紧凑双栏（适合 40–50 人一页 A4）</label>
+<label><input id="wrong" type="checkbox">显示错题题号</label>
+<label><input id="missing" type="checkbox" checked>显示未交/免交学生</label>
+<label><input id="mask" type="checkbox">姓名脱敏公示</label>
+<button id="print" type="button">打印 / 存为 PDF</button>
+</div>
+<main>
+<h1>{{ task.name }} · 成绩单</h1>
+{% macro num(value) %}{{ '%g'|format(value) if value is not none else '—' }}{% endmacro %}
+<div class="meta">班级 {{ assignment.class_name }}　学期 {{ assignment.term or '—' }}<br>
+实交 {{ stats.submitted }} / 应交 {{ stats.expected }} / 免交 {{ stats.exempt }} 人　　最终均分 {{ num(stats.average) }} / {{ num(total) }}<br>
+最高分 {{ num(stats.highest) }}　最低分 {{ num(stats.lowest) }}　　打印时间 {{ printed_at }}</div>
+{% macro heading() %}<thead><tr><th>学号</th><th>姓名</th><th>成绩</th><th class="wrong">错题题号</th></tr></thead>{% endmacro %}
+<div class="tables"><table>{{ heading() }}<tbody id="left">
+{% for student in students %}<tr data-code="{{ student.student_code }}" data-name="{{ student.name }}" data-state="{{ student.print_state }}" data-score="{{ student.final_score if student.final_score is not none else '' }}"><td>{{ student.student_code }}</td><td class="name">{{ student.name }}</td><td>{{ num(student.final_score) ~ ' / ' ~ num(total) if student.final_score is not none else student.print_state }}</td><td class="wrong">{{ student.wrong_numbers or '—' }}</td></tr>{% endfor %}
+</tbody></table><table class="second">{{ heading() }}<tbody id="right"></tbody></table></div>
+<footer>已计分学生分数段统计（优秀、及格人数包含更高分段）<br>
+满分 {{ stats.perfect }} 人　优秀 ≥85% {{ stats.excellent }} 人　及格 ≥60% {{ stats.passed }} 人　未及格 {{ stats.failed }} 人
+<div class="sign"><span>教师签字 __________________</span><span>日期 __________________</span></div></footer>
+</main>
+<script>
+const rows=Array.from(document.querySelectorAll('tbody tr'));
+const control=id=>document.getElementById(id);
+function update(){
+  const compact=control('compact').checked;
+  document.body.classList.toggle('compact',compact);
+  document.body.classList.toggle('show-wrong',control('wrong').checked);
+  document.querySelector('.second').hidden=!compact;
+  const sorted=[...rows].sort((a,b)=>{
+    const code=()=>a.dataset.code.localeCompare(b.dataset.code,'zh-CN',{numeric:true});
+    if(control('sort').value==='code')return code();
+    if(a.dataset.score===''||b.dataset.score==='')return (a.dataset.score==='')-(b.dataset.score==='')||code();
+    return (Number(a.dataset.score)-Number(b.dataset.score))*(control('sort').value==='desc'?-1:1)||code();
+  });
+  const visible=sorted.filter(row=>control('missing').checked||!['未交','免交'].includes(row.dataset.state));
+  const split=compact?Math.ceil(visible.length/2):visible.length;
+  control('left').replaceChildren();control('right').replaceChildren();
+  visible.forEach((row,index)=>{
+    const name=Array.from(row.dataset.name);
+    row.querySelector('.name').textContent=control('mask').checked?(name.length>2?name[0]+'*'.repeat(name.length-2)+name.at(-1):name[0]+'*'):row.dataset.name;
+    control(index<split?'left':'right').append(row);
+  });
+}
+document.querySelector('.controls').addEventListener('change',update);
+control('print').addEventListener('click',()=>window.print());update();
+</script>
+</body></html>

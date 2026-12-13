@@ -155,7 +155,7 @@ const PracticeEntry = (() => {
         const body=new FormData(); body.append('file',file);
         text=(await api('/api/practice/import-document',{method:'POST',body})).text;
       } else if(['image/png','image/jpeg'].includes(file.type)) {
-        status.textContent='正在识别图片，可能产生OCR费用…';
+        status.textContent='正在识别图片，可能产生识别费用…';
         const body=new FormData(); body.append('image',file); body.append('request_key',readKey);
         const record=await api('/api/practice/import-image',{method:'POST',body});
         if(!field.isConnected) return;

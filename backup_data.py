@@ -4,8 +4,9 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import tempfile
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 
@@ -23,8 +24,12 @@ def check_database(path):
             raise ValueError('Database integrity check failed')
         if conn.execute('PRAGMA foreign_key_check').fetchall():
             raise ValueError('Database foreign key check failed')
-        for table in ('pages', 'batch_photos'):
-            for row in conn.execute(f'SELECT original,image FROM {table}'):
+        queries = ['SELECT original,image FROM pages', 'SELECT original,image FROM batch_photos']
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='practice_question_imports'").fetchone():
+            queries.extend(["SELECT image FROM practice_question_imports WHERE image != ''",
+                            "SELECT json_extract(result,'$.reference_image') FROM practice_question_imports WHERE json_extract(result,'$.reference_image') != ''"])
+        for query in queries:
+            for row in conn.execute(query):
                 for name in row:
                     file = path.parent / 'uploads' / name
                     if file.resolve().parent != (path.parent / 'uploads').resolve() or not file.is_file():
@@ -44,6 +49,9 @@ def backup(source, target):
             closing(sqlite3.connect(target / 'dictation.sqlite3')) as out:
         conn.backup(out)
     shutil.copytree(source / 'uploads', target / 'uploads')
+    for name in ('.session-key', 'local-test-account.json'):
+        if (source / name).is_file():
+            shutil.copy2(source / name, target / name)
     check_database(target / 'dictation.sqlite3')
     files = {p.relative_to(target).as_posix(): digest(p) for p in target.rglob('*') if p.is_file()}
     (target / 'manifest.json').write_text(json.dumps({
@@ -78,6 +86,32 @@ def restore(source, target):
         raise FileExistsError('Restore target must not exist; original data is never overwritten')
     shutil.copytree(source, target)
     verify(target)
+
+
+def daily_backup(source, root):
+    """Publish only complete snapshots. Keep the independent baseline outside rotation."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    today = date.today()
+    destination = root / today.isoformat()
+    if destination.exists():
+        verify(destination)
+        return destination
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        staging = Path(tmp) / 'snapshot'
+        backup(source, staging)
+        verify(staging)
+        staging.rename(destination)
+    for directory in root.glob('????-??-??'):
+        try:
+            day = date.fromisoformat(directory.name)
+        except ValueError:
+            continue
+        if (today - day).days >= 30 and not directory.is_symlink() and directory.resolve().parent == root.resolve():
+            if (directory / 'manifest.json').is_file():
+                verify(directory)
+                shutil.rmtree(directory)
+    return destination
 
 
 if __name__ == '__main__':

@@ -14,6 +14,7 @@ services:
       PADDLE_OCR_TOKEN_FILE: /run/secrets/paddle_token
       PADDLE_RESULT_HOSTS: ${PADDLE_RESULT_HOSTS:?Set exact trusted result hosts}
       REGISTRATION_OPEN: ${REGISTRATION_OPEN:-0}
+      SCORE_V2_ENABLED: ${SCORE_V2_ENABLED:-1}
       VLM_REVIEW_BASE_URL: ${VLM_REVIEW_BASE_URL:-}
       VLM_REVIEW_MODEL: ${VLM_REVIEW_MODEL:-}
       VLM_REVIEW_API_KEY_FILE: /run/secrets/visual_key

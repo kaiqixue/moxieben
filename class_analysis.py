@@ -2,15 +2,47 @@
 from datetime import datetime
 from pathlib import Path
 import json
-import re
+import ocr_anomaly
+from collections import Counter
 
 from flask import Response, abort, jsonify, render_template, request
 
-from grading import normalize
+from grading import normalize, normalize_for_kind
 from teacher_workbench import pending_identity_photos
 
 
 def register(app, db, row, submission_summaries):
+    @app.get('/assignments/<int:aid>/grades-print')
+    def assignment_grades_print(aid):
+        with db() as conn:
+            conn.execute('BEGIN')
+            assignment = row(conn, 'assignments', aid)
+            task = row(conn, 'tasks', assignment['task_id'])
+            roster = [dict(r) for r in conn.execute('''SELECT a.*, s.id AS submission_id
+                FROM assignment_students a LEFT JOIN submissions s ON s.assignment_student_id=a.id
+                WHERE a.assignment_id=? ORDER BY a.student_code,a.id''', (aid,))]
+            summaries = submission_summaries(conn, [s['submission_id'] for s in roster if s['submission_id']])
+            total = conn.execute('SELECT COALESCE(SUM(points),0) FROM questions WHERE task_id=?',
+                                 (assignment['task_id'],)).fetchone()[0]
+            for student in roster:
+                detail = summaries.get(student['submission_id'])
+                submitted = bool(detail and (detail['pages'] or detail.get('text_submission')))
+                student['print_state'] = ('免交' if student['exempt'] else '未交' if not submitted
+                                          else '已计分' if detail['is_final'] else '待核对')
+                student['final_score'] = detail['score'] if student['print_state'] == '已计分' else None
+                student['wrong_numbers'] = ', '.join(str(r['number']) for r in detail['reviews']
+                    if r['graded'] and r['score'] is not None and r['score'] < r['points']) if student['print_state'] == '已计分' else ''
+            scores = [s['final_score'] for s in roster if s['final_score'] is not None]
+            stats = dict(expected=sum(not s['exempt'] for s in roster),
+                         submitted=sum(s['print_state'] in ('已计分', '待核对') for s in roster),
+                         exempt=sum(bool(s['exempt']) for s in roster),
+                         average=round(sum(scores)/len(scores),2) if scores else None,
+                         highest=max(scores) if scores else None, lowest=min(scores) if scores else None,
+                         perfect=sum(s == total for s in scores), excellent=sum(s >= total*.85 for s in scores),
+                         passed=sum(s >= total*.6 for s in scores), failed=sum(s < total*.6 for s in scores))
+        return render_template('grades_print.html', assignment=assignment, task=task, students=roster,
+                               total=total, stats=stats, printed_at=datetime.now().astimezone().strftime('%Y-%m-%d %H:%M'))
+
     def build(conn, aid):
         assignment=row(conn,'assignments',aid)
         assignment['class_archived']=bool(row(conn,'classes',assignment['class_id'])['archived'])
@@ -21,9 +53,16 @@ def register(app, db, row, submission_summaries):
         questions={}
         for record in conn.execute('SELECT * FROM questions WHERE task_id=? ORDER BY number',(assignment['task_id'],)):
             q=dict(record);q['variants']=json.loads(q['variants'])
-            q.update(wrong_count=0,correct_count=0,pending_count=0,mistakes=[])
+            q.update(wrong_count=0,correct_count=0,pending_count=0,mistakes=[],pending_groups=[])
             questions[q['id']]=q
         counts=dict.fromkeys(('expected','final','wrong_students','wrong_answers','pending_questions','processing','failed','ungraded','not_uploaded','exempt'),0)
+        peers = {qid:Counter() for qid in questions}
+        for student in roster:
+            detail = submissions.get(student['submission_id'])
+            if not student['exempt'] and detail and detail['grading_state']=='final':
+                for r in detail['reviews']:
+                    if r['kind']=='grammar':
+                        peers[r['question_id']][normalize_for_kind(r['transcript'],r['kind']).lower()] += 1
         students=[]
         for student in roster:
             detail=submissions.get(student['submission_id'])
@@ -48,9 +87,24 @@ def register(app, db, row, submission_summaries):
                 item['source']='教师已核对' if review['confirmed'] else '机器批改'
                 item['answer_status']=('blank' if review['confirmed_blank'] else 'text' if normalize(review['transcript']) else
                                        'teacher_verdict' if review['confirmed'] else 'missing')
-                if review['uncertain'] or not review['graded'] or review['score'] is None:
+                if (q['kind']=='grammar' and review['confirmed'] and not review['teacher_edited']
+                        and item['answer_status']=='text'
+                        and ocr_anomaly.detect_ocr_anomaly(review['transcript'],q)['is_ood']):
+                    item['answer_status']='teacher_verdict'
+                suspect = False
+                evidence = review['auto_result'] or {}
+                if evidence and ocr_anomaly.machine_unmatched(review):
+                    report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], q,
+                        peer_counts=None if evidence.get('ai_review') else peers[q['id']])
+                    suspect = report['is_ood']
+                if suspect or review['uncertain'] or not review['graded'] or review['score'] is None:
                     q['pending_count']+=1
                     item['reason']=(review['auto_result'] or {}).get('reason') or '尚未取得明确识别结果'
+                    if suspect:
+                        item.update(answer_status='illegible',score=None,ocr_anomaly_reasons=report['reasons'])
+                        if not q['pending_groups']:
+                            q['pending_groups'].append(dict(answer_status='illegible',text=ocr_anomaly.LABEL,count=0))
+                        q['pending_groups'][0]['count']+=1
                     student['pending'].append(item)
                 elif review['score']<review['points']:
                     q['wrong_count']+=1
@@ -65,16 +119,10 @@ def register(app, db, row, submission_summaries):
             q['valid_count']=q['wrong_count']+q['correct_count']
             q['wrong_rate']=round(q['wrong_count']*100/q['valid_count'],1) if q['valid_count'] else None
             groups={}
-            ans_word_count=max(len(normalize(q.get('answer','')).split()),1)
             for mistake in q['mistakes']:
-                norm=normalize(mistake['transcript'])
                 status=mistake['answer_status']
-                if (status=='text' and mistake.get('source')=='机器批改'
-                        and q['kind']=='grammar'
-                        and (not re.fullmatch(r"[A-Za-z0-9\s'’\-.,]+",norm) or len(norm.split())>=ans_word_count+2)):
-                    key=('illegible','字迹潦草 / 需对照原图')
-                else:
-                    key=(status,norm)
+                norm='' if status in ('blank','teacher_verdict','missing') else normalize(mistake['transcript'])
+                key=(status,norm)
                 group=groups.setdefault(key,{'id':len(groups),'answer_status':key[0],'text':key[1],'count':0})
                 group['count']+=1
                 mistake['answer_group']=group['id']

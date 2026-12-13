@@ -202,7 +202,8 @@ def score(value,d,text):
                 if not issue.get('explanation','').strip():raise ValueError('严重标记缺少解释')
         except (ValueError,TypeError,AttributeError) as exc:
             pending['overall']=f'严重跑题/反任务判断待核：{exc}；不自动清零或封顶，保留可核对分项。'
-    if (enabled and low is not None and count<low/2) or (status=='opposite' and not pending):
+    if result['components'].get('content') is not None and 'content' not in pending and (
+            (enabled and low is not None and count<low/2) or (status=='opposite' and not pending)):
         cap=d['dimensions']['content']*20//100;cap=cap//50*50
         result['components']['content']=min(result['components']['content'],cap/100)
         result['component_reviews']['content'].update(score_cents=round(result['components']['content']*100),band_id='b5',reason='按试行规则：严重字数不足或核心含义完全相反，内容归五档。'+result['component_reviews']['content']['reason'])

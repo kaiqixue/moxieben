@@ -382,6 +382,11 @@ def score(value, d, text, *, question=None):
     if any(c['verdict'] == 'unknown' for c in coverage):
         pending['content'] = '部分核心要点无法可靠判定，请教师核对。'
 
+    if status == 'copied' and all(scores.get(k) == maximum / 100 and
+                                  value['components'][k].get('band_id') == 'A'
+                                  for k, maximum in d['dimensions'].items()):
+        pending['overall'] = '回执标为照抄（copied），却给出内容和语言双 A 满分，请教师核对原文与作答。'
+
     count = word_count(text)
     policy = d['policy'].get('summary_word_policy') or dict(WORD_POLICIES['standard'], word_max=d['policy'].get('word_max') or 60)
     word_max = policy['word_max']

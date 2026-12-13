@@ -1,5 +1,6 @@
 """Teacher-owned local dictation workflow. Start with: python app.py"""
 import csv
+import ocr_anomaly
 import hashlib
 import io
 import json
@@ -406,10 +407,14 @@ def create_app(config=None):
                        'submission_job', 'start_submission_job', 'resume_grading_job', 'auto_grade', 'start_ai_review_job', 'start_identity_review_job',
                        'run_ocr', 'visual_reread', 'visual_reread_page', 'visual_suggestion_image',
                        'deletion_preview', 'delete_task',
-                       'class_analysis_json', 'class_analysis_page', 'memories', 'candidates',
+                       'class_analysis_json', 'class_analysis_page', 'assignment_grades_print', 'memories', 'candidates',
                        'import_memory', 'update_memory'}
-            enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
-            enabled.update(('get_settings', 'update_settings', 'test_settings'))
+            if app.config.get('PRODUCTION_MODE'):
+                if request.path in ('/settings', '/ai-settings'):
+                    fail('识别和批改服务由平台统一管理。', 403)
+            else:
+                enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
+                enabled.update(('get_settings', 'update_settings', 'test_settings'))
             enabled.update(app.extensions.get('translation_endpoints', ()))
             enabled.update(app.extensions.get('scoring_endpoints', ()))
             enabled.update(app.extensions.get('practice_endpoints', ()))
@@ -557,7 +562,7 @@ def create_app(config=None):
         result['history_count'] = conn.execute('SELECT COUNT(*) FROM review_events WHERE submission_id=?', (sid,)).fetchone()[0]
         job = grading_jobs.active_submission_job(conn, sid, ('queued','running','interrupted'))
         result['processing_job'] = grading_jobs.GradingJobs.dto(job) if job else None
-        result = finish_submission(result,saved,questions(conn,result['task_id']))
+        result = finish_submission(result,saved,questions(conn,result['task_id']),assignment_peers(conn))
         records = conn.execute('''SELECT v.* FROM visual_suggestions v WHERE v.id IN (
             SELECT MAX(id) FROM visual_suggestions WHERE submission_id=? GROUP BY question_id)''', (sid,)).fetchall()
         if records:
@@ -569,7 +574,24 @@ def create_app(config=None):
                     result['visual_suggestions'][q['question_id']] = visual_suggestion_dto(record)
         return result
 
-    def finish_submission(result, saved, question_rows):
+    def assignment_peers(conn):
+        # Lazy, request-local cache. No per-student query for ordinary answers.
+        from collections import Counter, defaultdict
+        cache = {}
+        def counts(aid, qid):
+            if aid not in cache:
+                grouped = defaultdict(Counter)
+                for r in conn.execute("""SELECT r.question_id,r.transcript FROM assignment_students a
+                        JOIN submissions s ON s.assignment_student_id=a.id
+                        JOIN reviews r ON r.submission_id=s.id JOIN questions q ON q.id=r.question_id
+                        WHERE a.assignment_id=? AND a.exempt=0 AND q.kind='grammar'
+                        AND s.grading_state='final' AND r.transcript!=''""",(aid,)):
+                    grouped[r['question_id']][normalize_for_kind(r['transcript'],'grammar').lower()] += 1
+                cache[aid] = grouped
+            return cache[aid][qid]
+        return counts
+
+    def finish_submission(result, saved, question_rows, peer_counts):
         """One scoring/state calculation shared by full reviews and list summaries."""
         reviews = []
         for question in question_rows:
@@ -591,6 +613,17 @@ def create_app(config=None):
                     and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
                 review['uncertain'] = True
             review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind'] if q['kind'] == 'grammar' else None))
+            # Old machine decisions are projected safely without rewriting teacher history.
+            if review['auto_result'] and not review['uncertain'] and ocr_anomaly.machine_unmatched(review):
+                report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review)
+                aid = (result.get('identity') or {}).get('assignment_id')
+                if aid and 'possible_spelling' in report['reasons'] and not review['auto_result'].get('ai_review'):
+                    report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review,
+                                                           peer_counts=peer_counts(aid,review['question_id']))
+                if report['is_ood']:
+                    review['auto_result']['transcript'] = review['transcript']
+                    ocr_anomaly.flag_decision(review['auto_result'], report)
+                    review['uncertain'] = True
             review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
             review['needs_review'] = not review['graded'] or review['uncertain']
             if not review['confirmed'] and (review['uncertain'] or not review['graded']):
@@ -651,7 +684,8 @@ def create_app(config=None):
         saved={sid:{} for sid in ids}
         for r in conn.execute(f'''SELECT submission_id,question_id,transcript,confirmed,confirmed_blank,score_override,teacher_edited,teacher_decision,
                 '[]' AS regions,CASE WHEN NOT json_valid(auto_result) THEN auto_result WHEN auto_result='{{}}' THEN '{{}}' ELSE json_object(
-                'uncertain',COALESCE(json_extract(auto_result,'$.uncertain'),0),'reason',json_extract(auto_result,'$.reason')) END AS auto_result
+                'uncertain',COALESCE(json_extract(auto_result,'$.uncertain'),0),'reason',json_extract(auto_result,'$.reason'),
+                'ai_review',json_extract(auto_result,'$.ai_review.suggestion_id')) END AS auto_result
                 FROM reviews WHERE submission_id IN ({marks})''',ids):
             saved[r['submission_id']][r['question_id']]=dict(r)
         tids=list({r['task_id'] for r in results.values()})
@@ -665,7 +699,8 @@ def create_app(config=None):
                 WHERE s.id IN ({marks}) ORDER BY j.id DESC''',ids):
             if results[r['sid']]['processing_job'] is None:
                 results[r['sid']]['processing_job']=grading_jobs.GradingJobs.dto(r)
-        return {sid:finish_submission(result,saved[sid],question_rows[result['task_id']]) for sid,result in results.items()}
+        peer_counts = assignment_peers(conn)
+        return {sid:finish_submission(result,saved[sid],question_rows[result['task_id']],peer_counts) for sid,result in results.items()}
 
     def task_detail(conn, tid, include_submissions=True):
         task = row(conn, 'tasks', tid)
@@ -703,7 +738,7 @@ def create_app(config=None):
     def index(record_id=None):
         return render_template('index.html', csrf_token=teacher_auth.csrf_token(app),
                                teacher_login_enabled=teacher_auth.auth_required(app),
-                               settings_available=True,
+                               settings_available=not app.config.get('PRODUCTION_MODE'),
                                tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),
                                scoring_v2_enabled=app.config.get('SCORE_V2_ENABLED',False),
                                practice_enabled=app.config.get('PRACTICE_ENABLED',False),
@@ -1183,6 +1218,8 @@ def create_app(config=None):
         decision = dict(evidence, uncertain=False, transcript=result['transcript'],
             ai_review=dict(model=result['model'],suggestion_id=suggestion_id,event_id=event_id,
                            original=evidence,crop=result['crop'],scope=result.get('scope','question')))
+        decision.pop('ocr_anomaly_reasons', None)
+        decision['reason'] = '视觉复读已核验，按复读原文计分。'
         conn.execute('UPDATE reviews SET transcript=?,auto_result=? WHERE submission_id=? AND question_id=?',
                      (result['transcript'],dumps(decision),sid,qid))
         after = dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,qid)).fetchone())
@@ -1237,125 +1274,16 @@ def create_app(config=None):
         target = normalize_for_kind(transcript, kind)
         return bool(target and evidence.get('transcript') and normalize_for_kind(evidence['transcript'], kind) == target)
 
-    def _edit_distance(a, b):
-        if len(a) < len(b):
-            a, b = b, a
-        prev = list(range(len(b) + 1))
-        for i, ca in enumerate(a, 1):
-            curr = [i]
-            for j, cb in enumerate(b, 1):
-                curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (ca != cb)))
-            prev = curr
-        return prev[-1]
-
-    ENGLISH_FUNCTION_WORDS = frozenset({
-        'a', 'an', 'the',
-        'in', 'on', 'at', 'to', 'for', 'of', 'with', 'without', 'by', 'from', 'into', 'onto',
-        'out', 'off', 'up', 'down', 'over', 'under', 'above', 'below', 'between', 'among',
-        'through', 'throughout', 'across', 'along', 'around', 'about', 'after', 'before',
-        'during', 'since', 'until', 'till', 'against', 'toward', 'towards', 'within', 'beyond',
-        'beside', 'besides', 'behind', 'near', 'past', 'per', 'like', 'unlike', 'except',
-        'despite', 'via', 'as', 'than',
-        'and', 'or', 'but', 'nor', 'so', 'yet', 'if', 'unless', 'whether', 'that', 'which',
-        'who', 'whom', 'whose', 'what', 'whatever', 'whoever', 'whichever', 'when', 'whenever',
-        'where', 'wherever', 'why', 'how', 'however', 'because', 'although', 'though', 'while',
-        'whereas', 'once', 'lest', 'either', 'neither', 'both', 'not', 'only', 'also', 'still',
-        'then', 'thus', 'therefore', 'otherwise',
-        'i', 'me', 'my', 'mine', 'myself', 'you', 'your', 'yours', 'yourself', 'yourselves',
-        'he', 'him', 'his', 'himself', 'she', 'her', 'hers', 'herself', 'it', 'its', 'itself',
-        'we', 'us', 'our', 'ours', 'ourselves', 'they', 'them', 'their', 'theirs', 'themselves',
-        'this', 'these', 'those', 'one', 'ones', 'all', 'some', 'any', 'no', 'none', 'each',
-        'every', 'many', 'much', 'more', 'most', 'few', 'little', 'less', 'least', 'other',
-        'others', 'another', 'such', 'same', 'own', 'there', 'here',
-        'be', 'am', 'is', 'are', 'was', 'were', 'been', 'being', 'do', 'does', 'did', 'done',
-        'have', 'has', 'had', 'will', 'would', 'shall', 'should', 'can', 'could', 'may',
-        'might', 'must', 'ought', 'need', 'dare', 'used',
-    })
-
     def _suspected_ocr_misread(q, *, allow_uncertain=False):
-        if (q.get('matched') or (not allow_uncertain and q.get('uncertain')) or q.get('teacher_edited') or q.get('confirmed')
-                or q.get('confirmed_blank') or q.get('score_override') is not None
-                or q.get('kind') not in ('word', 'phrase', 'grammar')):
+        if not ocr_anomaly.machine_unmatched(q) or (q.get('uncertain') and not allow_uncertain):
             return False
-        actual = normalize_for_kind(q.get('transcript') or '', q['kind'])
-        if not actual:
-            return False
-        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
-        if not accepted:
-            return False
-        actual_low = actual.lower()
-        actual_compact = actual_low.replace(' ', '')
-        for ans in accepted:
-            ans_low = ans.lower()
-            if actual_low == ans_low or actual_compact == ans_low.replace(' ', ''):
-                return True
-            if len(ans_low) >= 4 and _edit_distance(actual_low, ans_low) <= 2:
-                return True
-            if len(ans_low) >= 3 and _edit_distance(actual_low, ans_low) <= 1:
-                return True
-        if len(actual.split()) >= max(len(a.split()) for a in accepted) + 2:
-            return True
-        # Grammar-specific OOD anomaly detection (catches OCR hallucinations like lunch/Nice/wrotil/maxed opted):
-        if q.get('kind') == 'grammar':
-            words = re.findall(r"[A-Za-z]+", actual_low)
-            hint = (q.get('hint') or '').strip().lower()
-            if not hint:
-                m_hint = re.search(rf'[（(]\s*{q.get("number")}\s*[)）]\s*[_＿]{{2,}}\s*[（(]([A-Za-z][A-Za-z -]{{0,39}})[)）]', q.get('context') or '')
-                if m_hint:
-                    hint = m_hint.group(1).strip().lower()
-            if hint:
-                hint_word = re.findall(r'[a-z]+', hint)
-                if hint_word and len(hint_word[0]) >= 4:
-                    stem = hint_word[0][:3] if len(hint_word[0]) >= 5 else hint_word[0][:2]
-                    has_stem = any(w.startswith(stem) for w in words)
-                    has_odd_extra = any((not w.startswith(stem)) and (w not in ENGLISH_FUNCTION_WORDS) for w in words)
-                    if not has_stem or has_odd_extra:
-                        return True
-            else:
-                ans_words = re.findall(r'[a-z]+', accepted[0].lower())
-                if ans_words and all(w in ENGLISH_FUNCTION_WORDS for w in ans_words):
-                    if not words or any(w not in ENGLISH_FUNCTION_WORDS for w in words):
-                        return True
-        return False
+        return (ocr_anomaly.detect_ocr_anomaly(q['transcript'], q)['is_ood']
+                or ocr_anomaly.close_to_answer(q['transcript'], q))
 
-    def _clearly_wrong_vlm_read(transcript, q):
-        """Return True when VLM cleanly reads a wrong answer far enough (>=2 edits, non-case/space) from all accepted answers."""
-        if q.get('matched') or q.get('teacher_edited') or q.get('confirmed') or q.get('kind') not in ('word', 'phrase', 'grammar'):
-            return False
-        if not (q.get('transcript') or '').strip():
-            return False
-        vlm_norm = normalize_for_kind(transcript or '', q['kind'])
-        if not vlm_norm or not re.fullmatch(r"[A-Za-z0-9\s'’\-.,]+", vlm_norm):
-            return False
-        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
-        if not accepted:
-            return False
-        v_low = vlm_norm.lower()
-        v_compact = v_low.replace(' ', '')
-        for ans in accepted:
-            a_low = ans.lower()
-            if v_low == a_low or v_compact == a_low.replace(' ', ''):
-                return False
-            if _edit_distance(v_low, a_low) <= 1 or _edit_distance(v_compact, a_low.replace(' ', '')) <= 1:
-                return False
-        return True
-
-    def _is_borderline_vlm_read(transcript, q):
-        """Return True when VLM transcript is within 1 edit (or space-collapsed 1 edit) of an accepted answer."""
-        vlm_norm = normalize_for_kind(transcript or '', q['kind'])
-        if not vlm_norm:
-            return False
-        accepted = [normalize_for_kind(v, q['kind']) for v in [q.get('answer') or '', *(q.get('variants') or [])] if v]
-        v_low = vlm_norm.lower()
-        v_compact = v_low.replace(' ', '')
-        for ans in accepted:
-            a_low = ans.lower()
-            a_compact = a_low.replace(' ', '')
-            if v_low == a_low or v_compact == a_compact:
-                return True
-            if _edit_distance(v_low, a_low) <= 1 or _edit_distance(v_compact, a_compact) <= 1:
-                return True
-        return False
+    def flag_reread(conn, sid, q, reason):
+        evidence = dict(q['auto_result'] or {}, uncertain=True, reason=reason)
+        conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
+                     (dumps(evidence), sid, q['question_id']))
 
     @app.post('/api/questions/<int:qid>/variants')
     def add_question_variant(qid):
@@ -1514,9 +1442,11 @@ def create_app(config=None):
                     if visual_revision(detail,q,revisions) != visual_revision(latest,current_q,review_page_revision(conn,sid)):
                         continue
                     item = mapped.get(q['number'], dict(status='ambiguous',transcript=''))
-                    readable = item['status'] == 'readable'
+                    failure = ocr_anomaly.reread_blocker(current_q, item, error_code=error_code,
+                                                         missing=q['number'] not in mapped)
+                    readable = item['status'] == 'readable' and error_code is None and item.get('error_code') is None
                     score = (q['points'] if compare(item['transcript'],q['answer'],q['variants'],kind=q['kind'])['matched'] else 0) if readable else None
-                    result = dict(item, scope='page', can_adopt=readable,
+                    result = dict(item, scope='page', can_adopt=readable and not failure,
                         suggested_score=score, max_score=q['points'], trigger='automatic' if automatic else 'manual',
                         model=config['model'], elapsed_ms=round((time.monotonic()-started)*1000), error_code=error_code,
                         crop=dict(page_id=pid,box=[0,0,page['width'],page['height']],rotation=page['display_rotation']))
@@ -1552,25 +1482,17 @@ def create_app(config=None):
                                         and sum(w.lower() in btxt.lower() for w in after_words) >= 2):
                                     missing_marker_corroborated = True
                                     break
-                    vlm_still_ood = readable and _suspected_ocr_misread(dict(current_q, transcript=item['transcript']))
-                    vlm_borderline = readable and score == 0 and _is_borderline_vlm_read(item['transcript'], current_q)
-                    both_reject_resolved = (readable and unique_number and score == 0
-                        and (current_q['uncertain'] or (_suspected_ocr_misread(current_q) and not vlm_still_ood))
-                        and _clearly_wrong_vlm_read(item['transcript'], current_q))
-                    if (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or both_reject_resolved:
+                    clean_wrong = (readable and unique_number and score == 0
+                                   and ocr_anomaly.machine_unmatched(current_q)
+                                   and bool(evidence.get('ocr_anomaly_reasons')))
+                    if failure:
+                        flag_reread(conn, sid, current_q, failure)
+                        flagged_uncertain = True
+                    elif (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or clean_wrong:
                         decisions.append((current_q, result, vid))
-                    elif not current_q['uncertain'] and _suspected_ocr_misread(current_q) and error_code is None:
-                        if (not readable and item.get('status') in ('ambiguous', 'unreadable')) or vlm_still_ood or vlm_borderline:
-                            if vlm_borderline:
-                                flag_reason = f'AI 视觉复读为「{item["transcript"]}」，与标准答案仅差 1 字或空格，请对照原图确认。'
-                            elif vlm_still_ood:
-                                flag_reason = f'AI 视觉复读为「{item["transcript"]}」，仍疑似涂改或字迹潦草，请对照原图确认。'
-                            else:
-                                flag_reason = 'AI 视觉复读发现涂改或字迹难辨，请对照原图确认。'
-                            flagged = dict(evidence, uncertain=True, reason=flag_reason)
-                            conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
-                                         (dumps(flagged), sid, q['question_id']))
-                            flagged_uncertain = True
+                    elif current_q['uncertain'] and not unique_number:
+                        flag_reread(conn, sid, current_q, '视觉复读无法唯一定位题号，请对照原图确认。')
+                        flagged_uncertain = True
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)
                     resolved += 1
@@ -1694,7 +1616,7 @@ def create_app(config=None):
                                            (sid,qid,pid)).rowcount
                 if not claimed:
                     fail('本题原图已尝试自动复读。', 409)
-            # The request only returns a suggestion. Unlock during the network call so manual review can continue.
+            # Release the lock during I/O. Check the revision again before writing.
             release_archive_write_locks()
             started = time.monotonic()
             try:
@@ -1702,6 +1624,12 @@ def create_app(config=None):
             except (ValueError, OSError) as exc:
                 if automatic:
                     app.logger.warning('Automatic visual reread failed for submission %s question %s', sid, qid)
+                if (question['auto_result'] or {}).get('ocr_anomaly_reasons'):
+                    with db() as conn:
+                        conn.execute('BEGIN IMMEDIATE')
+                        fresh_q, _, fresh_revision, _ = current(conn)
+                        if fresh_revision == revision:
+                            flag_reread(conn, sid, fresh_q, '视觉复读失败或超时，请对照原图确认。')
                 return jsonify(error='视觉复读未取得有效结果，可继续人工核对。',error_code=visual_error_code(exc)),502
             elapsed_ms = round((time.monotonic() - started) * 1000)
             score = None
@@ -1719,9 +1647,12 @@ def create_app(config=None):
                 r['page_id'] == pid and x0 < r['box'][2] and x1 > r['box'][0]
                 and y0 < r['box'][3] and y1 > r['box'][1]
                 for other in reviews if other['question_id'] != qid for r in other['regions'])
+            failure = ocr_anomaly.reread_blocker(question, result)
+            safe_crop = same_region and not overlaps_neighbor
+            resolved_ood = bool(evidence.get('ocr_anomaly_reasons') and safe_crop and not failure)
             saved = dict(result, suggested_score=score, max_score=question['points'], elapsed_ms=elapsed_ms,
                          crop={'page_id': pid, 'box': box, 'rotation': angle},
-                         can_adopt=bool(same_reading and same_region and not overlaps_neighbor),
+                         can_adopt=bool(not failure and safe_crop and (same_reading or resolved_ood)),
                          trigger='automatic' if automatic else 'manual',
                          model=config['model'], rules_version=RULES['version'],
                          ocr_evidence=evidence.get('recognition_evidence', []),
@@ -1734,7 +1665,13 @@ def create_app(config=None):
                 vid = conn.execute('''INSERT INTO visual_suggestions
                     (submission_id,question_id,page_id,revision,created_at,result) VALUES (?,?,?,?,?,?)''',
                     (sid,qid,pid,revision,now(),dumps(saved))).lastrowid
-                if ai_job and saved['can_adopt']:
+                if failure and evidence.get('ocr_anomaly_reasons'):
+                    flag_reread(conn, sid, question, failure)
+                    updated = submission_detail(conn, sid)
+                    changed = next(q for q in updated['reviews'] if q['question_id']==qid)
+                    conn.execute('UPDATE visual_suggestions SET revision=? WHERE id=?',
+                                 (visual_revision(updated, changed, review_page_revision(conn,sid)),vid))
+                if (ai_job or resolved_ood) and saved['can_adopt']:
                     apply_ai_review(conn,sid,question,saved,vid,evidence)
                     return jsonify(applied=True)
                 return jsonify(visual_suggestion_dto(row(conn, 'visual_suggestions', vid)))

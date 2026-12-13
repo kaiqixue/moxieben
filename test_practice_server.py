@@ -59,6 +59,16 @@ class PracticeServerTests(unittest.TestCase):
                     self.assertEqual(conn.execute('SELECT value FROM settings WHERE key=?', (f'teacher:{owner}:paddle_token',)).fetchone()[0], 'edited-synthetic-ocr')
                 provider.assert_not_called()
             self.assertEqual(source.read_bytes(), before)
+            from backup_data import daily_backup, restore, verify
+            snapshot = daily_backup(target, root/'daily-copies')
+            self.assertEqual(snapshot, daily_backup(target, root/'daily-copies'))
+            restored = root/'restored'
+            restore(snapshot, restored)
+            self.assertEqual((restored/'.session-key').read_bytes(), (target/'.session-key').read_bytes())
+            self.assertTrue(practice_server.open_existing_live_app(restored, testing=True))
+            (snapshot/'dictation.sqlite3').write_bytes(b'damaged')
+            with self.assertRaises(ValueError):
+                verify(snapshot)
             with self.assertRaises(ValueError):
                 practice_server.prepare_live_app(source, root, testing=True)
 
@@ -70,8 +80,16 @@ class PracticeServerTests(unittest.TestCase):
             from unittest.mock import Mock
             app=Mock()
             with patch.object(practice_server,'ROOT',root),patch.object(practice_server,'open_existing_live_app',return_value=app) as existing,patch.object(practice_server,'prepare_live_app',side_effect=AssertionError('Do not read daily data')),patch('sys.argv',['practice_server.py','--live','--port','5045']):
-                practice_server.main()
-                existing.assert_called_once_with(target)
+                with self.assertRaises(RuntimeError):
+                    practice_server.main()
+                existing.assert_not_called()
+                pinned = target.parent/'workbench-5045'
+                (pinned/'uploads').mkdir(parents=True)
+                for name in ('dictation.sqlite3', '.session-key', 'local-test-account.json'):
+                    (pinned/name).touch()
+                with patch('backup_data.daily_backup',return_value=root/'snapshot'), patch('threading.Thread'):
+                    practice_server.main()
+                existing.assert_called_once_with(pinned)
                 app.run.assert_called_once()
             with self.assertRaises(ValueError):practice_server.open_existing_live_app(root,testing=True)
 

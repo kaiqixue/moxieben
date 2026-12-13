@@ -7,6 +7,8 @@ import os
 import sqlite3
 from pathlib import Path
 import sys
+import threading
+from datetime import date
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
@@ -182,6 +184,29 @@ def open_existing_live_app(target, *, testing=False):
         GRADING_JOBS_AUTOSTART=not testing))
 
 
+def start_workbench():
+    from backup_data import daily_backup
+    target = ROOT / 'outputs/practice-workspace-20261203/workbench-5045'
+    backups = ROOT / 'outputs/5045-backups/daily'
+    if not all((target / name).is_file() for name in ('dictation.sqlite3', '.session-key', 'local-test-account.json')) or not (target / 'uploads').is_dir():
+        raise RuntimeError('5045 工作台数据不完整，已停止启动。请检查原目录或从备份恢复。')
+    snapshot = daily_backup(target, backups)
+    app = open_existing_live_app(target)
+
+    def keep_backups_current():
+        last = snapshot.name
+        while True:
+            threading.Event().wait(900)
+            if date.today().isoformat() != last:
+                try:
+                    last = daily_backup(target, backups).name
+                except Exception:
+                    app.logger.exception('自动备份未完成，将在 15 分钟后重试。')
+
+    threading.Thread(target=keep_backups_current, daemon=True, name='workbench-backup').start()
+    return app
+
+
 def guard(event,args):
     if event=='sqlite3.connect' and str(args[0])!=':memory:':
         value=str(args[0]);target=Path(url2pathname(urlsplit(value).path)) if value.startswith('file:') else Path(value)
@@ -198,7 +223,9 @@ def main():
     if not 1024<=args.port<=65535 or args.port==5000:parser.error('Use a separate local test port')
     if args.live:
         target=ROOT/'outputs/practice-workspace-20261203/live'
-        if (target/'local-test-account.json').exists():
+        if args.port == 5045:
+            app = start_workbench()
+        elif (target/'local-test-account.json').exists():
             app=open_existing_live_app(target)
         else:
             daily = Path((ROOT/'local-data-dir.txt').read_text(encoding='utf-8-sig').strip())

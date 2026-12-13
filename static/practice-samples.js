@@ -130,7 +130,7 @@ const PracticeSamples = (() => {
       const box = find('[data-question-points]');
       if (!box) return;
       const tasks = fields.kind.value === 'translation' ? parseTranslationTasks(fields.source_text?.value) : [];
-      if (!tasks.length) { box.hidden = true; box.innerHTML = ''; return; }
+      if (mode !== 'image' || !tasks.length) { box.hidden = true; box.innerHTML = ''; return; }
       const fallback = fields.points.value || String(defaults.translation);
       const total = tasks.reduce((sum, t) => {
         const val = Number(customQuestionPoints[t.num] ?? (t.inlinePoints || fallback));
@@ -151,7 +151,7 @@ const PracticeSamples = (() => {
         ? '<label class="field">阅读原文<textarea name="source_passage" maxlength="4000" rows="4" required></textarea></label><label class="field">超词规则<select name="word_policy"><option value="standard">常规模拟</option><option value="lenient">宽松练习</option><option value="strict">严苛考场</option></select></label>'
         : kind === 'essay'
           ? '<label class="field">写作要求<textarea name="requirements" maxlength="4000" rows="4" required></textarea></label>'
-          : '<label class="field">中文原题<textarea name="source_text" maxlength="4000" rows="4" placeholder="单题直接填写；多题请按 1. 2. 3. 编号换行填写" required></textarea></label><div data-question-points class="sample-qpoints" hidden></div><label class="field">参考译文<textarea name="reference" maxlength="4000" rows="4" placeholder="多题请按对应题号 1. 2. 3. 换行填写" required></textarea></label>';
+          : '<label class="field">中文原题<textarea name="source_text" maxlength="4000" rows="4" placeholder="单题直接填写；多题请按 1. 2. 3. 编号换行填写" required></textarea></label><div data-question-points class="sample-qpoints" hidden></div><label class="field">参考译文（选填）<textarea name="reference" maxlength="4000" rows="4" placeholder="多题请按对应题号 1. 2. 3. 换行填写"></textarea></label>';
       if (kind === 'translation') {
         fields.source_text.addEventListener('input', syncQuestionPoints);
         find('[data-question-points]').addEventListener('input', ({target}) => {
@@ -175,6 +175,7 @@ const PracticeSamples = (() => {
     function setMode(value) {
       if(mode!==value)requestKey=crypto.randomUUID();
       mode = value;
+      syncQuestionPoints();
       find('[data-sample-text]').hidden = mode !== 'text';
       find('[data-sample-images]').hidden = mode !== 'image';
       page.querySelectorAll('[data-mode]').forEach(btn => btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode)));
@@ -286,7 +287,7 @@ const PracticeSamples = (() => {
       if (pendingEdits.size || rows.contains(document.activeElement) && document.activeElement.matches('input')) return;
       rows.innerHTML=items.map(item=>{
         const subs = item.sub_items || [];
-        const isMulti = subs.length > 1;
+        const isMulti = subs.length > 0;
         const subChips = isMulti
           ? `<div class="sample-subchips">${subs.map(sub => `<span class="sample-subchip${sub.suggested_score_cents==null?' is-err':''}">第${e(sub.number)}题 ${sub.suggested_score_cents!=null?`${points(sub.suggested_score_cents)}/${points(sub.max_points_cents)}`:'未出分'}</span>`).join('')}</div>`
           : '';

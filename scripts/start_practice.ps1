@@ -12,7 +12,7 @@ if ($listener) {
     New-Item -ItemType Directory -Path $logs -Force | Out-Null
     Start-Process -FilePath $python -ArgumentList @('-u','scripts/practice_server.py','--live','--port','5045') -WorkingDirectory $project -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logs 'live-server.stdout.log') -RedirectStandardError (Join-Path $logs 'live-server.stderr.log') | Out-Null
 }
-for ($attempt=0; $attempt -lt 50; $attempt++) {
+for ($attempt=0; $attempt -lt 400; $attempt++) {
     try {
         $response = Invoke-WebRequest 'http://127.0.0.1:5045/teacher/login?next=/practice' -UseBasicParsing -TimeoutSec 2
         if ($response.StatusCode -eq 200) {
@@ -22,4 +22,4 @@ for ($attempt=0; $attempt -lt 50; $attempt++) {
     } catch {}
     Start-Sleep -Milliseconds 300
 }
-throw '试批服务启动未完成，请检查 outputs/practice-workspace-20261203/live-server.stderr.log。'
+throw '工作台启动未完成，请检查数据目录及备份磁盘空间，查看 outputs/practice-workspace-20261203/live-server.stderr.log。'

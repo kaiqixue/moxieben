@@ -14,6 +14,12 @@ ANSWERS='\n'.join(f'{i}. He likes to read book {i}.' for i in range(1,6))
 def materials(**kw):return dict(questions=QUESTIONS,reference=REFERENCES,answers=ANSWERS,combined='',**kw)
 
 class BatchParserTests(unittest.TestCase):
+    def test_reference_optional_but_numbered_when_supplied(self):
+        parsed=batch.parse_materials(dict(materials(),reference=''),'translation',5,'questions')
+        self.assertTrue(all(not r['question']['reference'] for r in parsed['rows']))
+        with self.assertRaisesRegex(ValueError,'题号'):
+            batch.parse_materials(dict(materials(),reference=REFERENCES.replace('2. ','8. ')),'translation',5,'questions')
+
     def test_five_questions_and_answers_are_paired_without_reusing_reference_as_student(self):
         d=batch.parse_materials(materials(),'translation',5)
         self.assertEqual(len(d['rows']),5);self.assertTrue(all(r['ready'] for r in d['rows']))

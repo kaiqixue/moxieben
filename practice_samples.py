@@ -7,7 +7,7 @@ from hashlib import sha256
 
 from flask import Response, abort, g, jsonify, request
 from grading_jobs import active_submission_job
-from practice_image import extract_inline_points_cents, parse_translation_tasks
+from practice_image import extract_inline_points_cents, parse_translation_tasks, number_error, validate_references
 from scoring_snapshot import canonical
 from scoring_contract import points_to_cents
 from werkzeug.exceptions import HTTPException
@@ -214,13 +214,13 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                         error=sub.get('error') or '',
                     ))
                 out['sub_items'] = sub_items
-                expected_count = len(multi_meta['numbers'])
+                alignment_error = number_error(multi_meta['numbers'], [s['number'] for s in sub_items])
                 if st == 'requesting':
                     out['state'] = 'running'
                 elif st == 'succeeded':
                     scored = [s for s in sub_items if s['suggested_score_cents'] is not None]
                     failed_subs = [s for s in sub_items if s['suggested_score_cents'] is None]
-                    if sub_items and not failed_subs and len(sub_items) <= expected_count:
+                    if sub_items and not failed_subs and not alignment_error:
                         out['state'] = 'succeeded'
                         out['suggested_score_cents'] = sum(s['suggested_score_cents'] for s in scored)
                         out['practice_id'] = scored[0].get('practice_id')
@@ -229,8 +229,8 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                         out['feedback'] = '；'.join(f"第{s['number']}题：{s['feedback']}" for s in sub_items if s['feedback'])
                     else:
                         out['state'] = 'failed'
-                        if len(sub_items) > expected_count:
-                            out['error'] = f'这张照片识别出 {len(sub_items)} 题，超出本题组设定的 {expected_count} 题；请检查照片是否拍到多份卷子。'
+                        if alignment_error:
+                            out['error'] = alignment_error
                         elif failed_subs:
                             out['error'] = '；'.join(f"第{s['number']}题：{s['error'] or '未出分'}" for s in failed_subs)
                         else:
@@ -345,7 +345,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             rows = conn.execute('SELECT * FROM practice_sample_items WHERE set_id=? ORDER BY seq, id', (sid,)).fetchall()
             cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
             base_pts_cents = points_to_cents(s['points'])
-            multi_meta = _multi_translation_meta(s['kind'], cfg, base_pts_cents)
+            multi_meta = _multi_translation_meta(s['kind'], cfg, base_pts_cents) if s['source_type']=='image' else None
             pts_cents = multi_meta['total_points_cents'] if multi_meta else base_pts_cents
             items = [_item_dto(conn, r, pts_cents, multi_meta=multi_meta) for r in rows]
         summary = _summarize(items, multi_meta=multi_meta)
@@ -480,8 +480,8 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             if kind == 'summary' and (not source_passage or len(source_passage) > 4000):
                 abort(400, description='概要写作须填写 4000 字以内的阅读原文')
             if kind == 'essay' and not requirements:abort(400,description='请填写全组共用的写作要求')
-            if kind == 'translation' and (not source_text or not reference_answers):
-                abort(400, description='中译英批量批改请填写中文原题和教师参考答案')
+            if kind == 'translation' and not source_text:
+                abort(400, description='中译英批量批改请填写中文原题')
             if word_policy not in WORD_POLICY_LABELS:abort(400,description='请选择有效的超词规则')
             if len(requirements) > 4000 or len(reference_answers) > 20000 or len(source_text)>4000 or len(teacher_prompt)>4000:
                 abort(400, description='题目要求或参考答案字数超出限制')
@@ -510,6 +510,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             if kind == 'translation':
                 try:
                     shared_tasks = parse_translation_tasks(source_text)
+                    validate_references(reference_answers, shared_tasks)
                 except ValueError as err:
                     abort(400, description=str(err))
                 if shared_tasks:
@@ -609,8 +610,13 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             abort(400, description='概要写作须提供 4000 字以内的阅读原文')
         if kind == 'essay' and not requirements:
             abort(400, description='请填写应用文/作文的写作要求')
-        if kind == 'translation' and (not source_text or not reference):
-            abort(400, description='中译英须填写中文原题与教师参考译文')
+        if kind == 'translation':
+            if not source_text:
+                abort(400, description='中译英须填写中文原题')
+            try:
+                validate_references(reference, parse_translation_tasks(source_text))
+            except ValueError as err:
+                abort(400, description=str(err))
         if len(source_text) > 4000 or len(requirements) > 4000 or len(reference) > 4000 or len(teacher_prompt)>4000:
             abort(400, description='题目材料须在 4000 字以内')
 
@@ -705,7 +711,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     except (ValueError, TypeError):
                         abort(400, description='人工参考分格式无效')
                     cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
-                    multi_meta = _multi_translation_meta(s['kind'], cfg, points_to_cents(s['points']))
+                    multi_meta = _multi_translation_meta(s['kind'], cfg, points_to_cents(s['points'])) if s['source_type']=='image' else None
                     max_cents = multi_meta['total_points_cents'] if multi_meta else points_to_cents(s['points'])
                     if not 0 <= ref_cents <= max_cents:
                         abort(400, description='人工参考分不能超出本题满分')

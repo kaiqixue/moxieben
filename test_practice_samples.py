@@ -217,6 +217,59 @@ class SampleTests(unittest.TestCase):
             self.assertEqual(self.a.get(self.endpoint).json['sets'],[])
             model.assert_not_called()
 
+    def test_contradiction_keeps_translation_budget_and_blocks_adoption(self):
+        body=dict(kind='translation',points=5,source_text='尽管下雨，他去学校。（despite）',
+                  teacher_prompt='指定词使用1分，语法2分，表达1分，内容1分',
+                  items=[dict(text='Although it was raining, he went to school.')])
+        grading=image_fixture.reply()['items'][0]['grading']
+        grading['scores']['grammar']=100
+        with patch('settings._open',side_effect=lambda *a,**k:image_fixture.TranslationImageTests.provider(self,grading)):
+            response=self.post(self.endpoint,body)
+            self.assertEqual(response.status_code,202,response.json)
+            self.app.extensions['grading_jobs'].drain()
+            item=self.a.get(self.endpoint+'/'+str(response.json['set']['id'])).json['items'][0]
+        self.assertIsNone(item['suggested_score_cents'])
+        self.assertIn('despite',item['error'])
+        result=item['native']['ai_result']
+        self.assertFalse(result['can_adopt'])
+        self.assertEqual(result['component_max_scores']['grammar'],2)
+        self.assertEqual(result['grammar_score'],2)
+
+    def test_number_alignment_and_optional_reference(self):
+        source='1. 尽管下雨，他去学校。（despite）\n2. 尽管下雨，他去学校。（despite）\n3. 尽管下雨，他去学校。（despite）'
+        for nums, problem in [([1],'缺题'),([1,2],'缺题'),([1,1,3],'重复题号'),([1,2,9],'未知题号'),
+                              ([1,2,3,4],'未知题号'),([3,1,2],'')]:
+            with self.subTest(nums=nums):
+                value=dict(items=[dict(image_fixture.reply()['items'][0],number=n) for n in nums])
+                with patch('settings._open',side_effect=lambda *a,**k:image_fixture.TranslationImageTests.provider(self,value)):
+                    response=self.a.post(self.endpoint,headers=self.csrf(self.a),data=dict(
+                        kind='translation',source_text=source,points='5',images=[self._photo('test.png')]))
+                    self.assertEqual(response.status_code,202,response.json)
+                    self.app.extensions['grading_jobs'].drain()
+                    batch=self.a.get(self.endpoint+'/'+str(response.json['set']['id'])).json
+                item=batch['items'][0]
+                self.assertEqual(item['state'],'failed' if problem else 'succeeded',item['error'])
+                self.assertIn(problem,item['error'])
+                self.assertEqual(item['suggested_score_cents'],None if problem else 1410)
+                self.assertEqual([s['suggested_score_cents'] for s in item['sub_items']],
+                                 [470 if n<=3 and nums.count(n)==1 else None for n in nums])
+                self.assertEqual(batch['summary']['succeeded'],int(not problem))
+
+    def test_text_uniform_max_and_reference_alignment_before_enqueue(self):
+        source='1. 他来了。\n2. 他走了。'
+        body=dict(kind='translation',points=5,source_text=source,items=[dict(text='1. He came.\n2. He left.')])
+        with patch('settings._open') as model:
+            for ref in ['1. He came.', '1. A\n1. B','1. A\n3. B','1. A\n2. ', 'A\nB']:
+                self.assertEqual(self.post(self.endpoint,dict(body,reference=ref)).status_code,400)
+                response=self.a.post(self.endpoint,headers=self.csrf(self.a),data=dict(
+                    kind='translation',source_text=source,reference_answers=ref,images=[self._photo('test.png')]))
+                self.assertEqual(response.status_code,400)
+            response=self.post(self.endpoint,body)
+            self.assertEqual(response.status_code,202,response.json)
+            self.assertEqual(response.json['set']['question_numbers'],[])
+            self.assertEqual(response.json['set']['points'],5)
+            model.assert_not_called()
+
     def test_multi_question_translation_photos_split_tasks_support_per_question_points_and_csv(self):
         items_reply = [
             dict(

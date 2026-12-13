@@ -60,7 +60,7 @@ def row_issues(row):
     if not row.get('answer_id') or not row.get('student_answer','').strip():issues.append('尚未确认对应的学生作答')
     if row.get('ambiguous'):issues.append('题号重复或对应不确定，请确认')
     if kind not in ('translation','summary','essay','summary_cloze'):issues.append('请选择本题题型')
-    if kind=='translation' and not(q['source_text'].strip() and (direct or q['reference'].strip())):issues.append('请补充中文原题；高级逐点评分还须参考译文')
+    if kind=='translation' and not q['source_text'].strip():issues.append('请补充中文原题')
     if kind=='summary' and not q['source_passage'].strip():issues.append('请补充概要原文')
     if kind in ('essay','summary') and not q['key_points'] and not direct:issues.append('请补充本题内容要点')
     if kind=='essay' and not q['requirements'].strip():issues.append('请补充写作题目要求')
@@ -88,6 +88,9 @@ def parse_materials(materials,kind,points,source_mode='combined'):
     # Keep references embedded next to a question in the question stream, not student work.
     records=answer_records(answers,kind);rows=[]
     if questions.strip():
+        if kind=='translation' and refs.strip():
+            from practice_image import parse_translation_tasks, validate_references
+            validate_references(refs, parse_translation_tasks(questions))
         draft=task_import.preview_text(questions,kind,answers_text=refs,default_points=points)
         for i,q in enumerate(draft['questions']):
             k='translation' if q.get('scoring_mode')=='translation' else q['kind'];conf=q.get('writing_config') or {}

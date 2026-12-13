@@ -33,6 +33,29 @@ def _config(q):
 
 def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,NATURAL_SCORE_VERSION,ESSAY_TEXT_VERSION,ESSAY_BANDS_VERSION,SUMMARY_BANDS_VERSION,TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY,TRANSLATION_ERRORS_VERSION,*ESSAY_VERSIONS,*TRANSLATION_VERSIONS)
 
+def _uses_word(word,text):
+    tokens=set(re.findall(r"[a-z]+(?:-[a-z]+)*",text.lower()))
+    if word in tokens:return True
+    # Accept common inflections. An unmatched form is a review flag, never an automatic deduction.
+    forms={word+s for s in ('s','es','ed','ing','er','est')}
+    if word.endswith('e'):
+        forms.update((word+'d',word[:-1]+'ing',word+'r',word+'st'))
+    if word.endswith('y'):
+        forms.update(word[:-1]+s for s in ('ies','ied','ier','iest'))
+    if word.endswith('ie'):forms.add(word[:-2]+'ying')
+    if re.search(r'[^aeiou][aeiou][^aeiouwxy]$',word):
+        forms.update(word+word[-1]+s for s in ('ing','ed','er','est'))
+    irregular=('be am is are was were been being','go went gone','do did done','have has had',
+               'take took taken','make made','get got gotten','write wrote written','run ran',
+               'see saw seen','come came','give gave given','think thought','bring brought',
+               'buy bought','choose chose chosen','begin began begun','feel felt','leave left',
+               'find found','speak spoke spoken','know knew known','keep kept','tell told',
+               'teach taught','send sent','build built','pay paid','say said','eat ate eaten',
+               'good better best','bad worse worst','child children','person people')
+    for group in irregular:
+        if word in group.split():forms.update(group.split())
+    return bool(tokens & forms)
+
 def _required_translation_word(q,instructions):
     source=q.get('source_text','') or ''
     terms=re.findall(r'[（(]\s*([A-Za-z][A-Za-z-]{0,39})\s*[）)]',source)
@@ -80,7 +103,7 @@ def definition(q,instructions=''):
         d['dimensions']=dict(zip(('semantic','grammar','completeness','expression'),parts))
     budgets={}
     for key in d['dimensions']:
-        names={'organization':'组织(?:结构)?|文体|organization','semantic':'语义|意义|semantic','grammar':'语法|语言准确性|grammar','expression':'表达|expression','completeness':'指定词(?:汇)?|completeness','content':'内容|content','language':'语言|language'}[key]
+        names={'organization':'组织(?:结构)?|文体|organization','semantic':'语义|意义|内容|semantic','grammar':'语法|语言准确性|grammar','expression':'表达|expression','completeness':'指定词(?:汇)?(?:使用|运用)?|completeness','content':'内容|content','language':'语言|language'}[key]
         values={points_to_cents(v) for v in re.findall('(?:'+names+r')\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:分|points?)',instructions,re.I)}
         if len(values)>1:raise ValueError('教师分值要求存在冲突，请统一后再评分')
         if values:budgets[key]=values.pop()
@@ -515,6 +538,17 @@ def score(raw,d,text,*,all_comments=False,question=None):
             uncapped_component_scores_cents=uncapped_components,
             score_cap_reason=score_cap_reason)
     common.update(parse_meta,partial_result=bool(content_meta.get('partial_valid_dimensions')))
+    if version==TEACHER_TRANSLATION_VERSION and not uncertain and not score_cap_applied:
+        word=d['source_metadata'].get('notes','').removeprefix('指定词：')
+        if (maximum.get('completeness') and components['completeness']==maximum['completeness']
+                and re.fullmatch('[a-z-]+',word) and not _uses_word(word,text)):
+            reason=f'指定词 {word} 获满分，但译文中未识别到该词或常见词形，请教师复核。'
+            cents=None
+            components['completeness']=None
+            reviews['completeness']=dict(score_cents=None,reason=reason)
+            common.update(can_adopt=False,needs_teacher_review=True,partial_result=True,
+                          review_reason=reason,pending_dimensions=dict(completeness=reason),
+                          risk_flags=['specified_word_conflict'])
     if content_meta:common['prompt_version']=d['source_metadata']['source_version']
     if kind!='translation':return dict(common,score=None if cents is None else cents/100,components={k:None if n is None else n/100 for k,n in components.items()})
-    return dict(common,suggested_score=None if cents is None else cents/100,suggested_score_cents=cents,max_score=d['total_score_cents']/100,confidence_level='low' if uncertain else 'high',criteria_results=[],**{k+'_score':None if n is None else n/100 for k,n in components.items()})
+    return dict(common,suggested_score=None if cents is None else cents/100,suggested_score_cents=cents,max_score=d['total_score_cents']/100,confidence_level='low' if cents is None else 'high',criteria_results=[],**{k+'_score':None if n is None else n/100 for k,n in components.items()})

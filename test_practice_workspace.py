@@ -28,6 +28,15 @@ class PracticeTests(unittest.TestCase):
         return self.post('/api/practice',dict(request_key='create-'+kind,kind=kind,points=25 if kind=='essay' else 5,
             source_text='他喜欢阅读。',reference='He enjoys reading.',requirements='Write about a school activity.',
             source_passage='Students improved the garden together.',key_points=['Describe an activity.'],template='The students {{s1}} together.'))
+    def test_optional_translation_reference_in_both_modes(self):
+        for direct in [False,True]:
+            self.app.config['PRACTICE_DIRECT_ENABLED']=direct
+            body=dict(kind='translation',source_text='1. 他来了。\n2. 他走了。',points=5,request_key='optional-ref-'+str(direct))
+            self.assertEqual(self.post('/api/practice',dict(body,reference='1. Yes\n3. No')).status_code,400)
+            result=self.post('/api/practice',body)
+            self.assertIn(result.status_code,(200,201),result.json)
+            self.assertFalse(result.json['question']['answer'])
+
     def test_question_image_import_is_private_validated_and_not_automatically_graded(self):
         def upload(key,client=None,data=None,extra=None):
             client=client or self.a

@@ -234,7 +234,10 @@ def register(app,db,row,stamp,uploads,decode_photo):
             points=value.get('key_points',[])
             if not isinstance(points,list) or len(points)>40 or any(not isinstance(t,str) or not t.strip() or len(t)>500 for t in points):raise ValueError('内容要点无效')
             direct=bool(app.config.get('PRACTICE_DIRECT_ENABLED') and kind in ('translation','essay','summary'))
-            if kind=='translation' and (not texts['source_text'].strip() or not direct and not texts['reference'].strip()):raise ValueError('翻译须有中文原题；高级逐点评分还须参考译文')
+            if kind=='translation':
+                if not texts['source_text'].strip():raise ValueError('翻译须有中文原题')
+                if texts['reference'].strip():
+                    practice_image.validate_references(texts['reference'],practice_image.parse_translation_tasks(texts['source_text']))
             if kind=='summary' and not texts['source_passage'].strip():raise ValueError('概要写作须有原文材料')
             if kind=='essay' and not direct and not texts['source_passage'].strip() and not points:
                 from essay_trial import task_points

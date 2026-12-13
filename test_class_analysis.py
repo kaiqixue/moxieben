@@ -28,6 +28,38 @@ class ClassAnalysisTests(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.get_data(as_text=True))
         return response.json
 
+    def test_legacy_machine_outliers_never_become_common_errors(self):
+        qid=self.task['questions'][0]['id']
+        ids=[self.seed(i,t)[0] for i,t in enumerate(['maxed opted','ad adop','adopted','has adopted'])]
+        with self.conn() as conn,conn:
+            conn.execute("UPDATE questions SET kind='grammar',hint='adopt',answer='have adopted' WHERE id=?",(qid,))
+            before=list(conn.iterdump())
+        report=self.analysis()
+        q=report['questions'][0]
+        self.assertEqual(q['pending_groups'],[dict(answer_status='illegible',text='识别存疑 / 需对照原图',count=2)])
+        self.assertEqual((q['wrong_count'],q['valid_count'],report['counts']['pending_questions']),(2,2,2))
+        self.assertEqual({g['text'] for g in q['common_answers']},{'adopted','has adopted'})
+        self.assertEqual({m['submission_id'] for m in q['mistakes']},set(ids[2:]))
+        for sid in ids[:2]:
+            detail=self.client.get(f'/api/submissions/{sid}').json
+            self.assertTrue(detail['reviews'][0]['uncertain'])
+            self.assertIsNone(detail['score'])
+        with self.conn() as conn:self.assertEqual(list(conn.iterdump()),before)
+        self.post(f'/api/submissions/{ids[0]}/reviews/{qid}',{'quick_decision':'incorrect'})
+        after=self.analysis()
+        self.assertEqual(after['counts']['pending_questions'],1)
+        self.assertEqual(after['counts']['wrong_answers'],3)
+
+    def test_singleton_spelling_and_review_link_agree(self):
+        sid,_=self.seed(0,'adpot')
+        qid=self.task['questions'][0]['id']
+        with self.conn() as conn,conn:
+            conn.execute("UPDATE questions SET kind='grammar',hint='adopt',answer='have adopted' WHERE id=?",(qid,))
+        self.assertEqual(self.analysis()['counts']['pending_questions'],1)
+        self.assertTrue(self.client.get(f'/api/submissions/{sid}').json['reviews'][0]['uncertain'])
+        self.seed(1,'adpot')
+        self.assertEqual(self.analysis()['counts']['wrong_answers'],2)
+
     def test_wrong_rates_exclude_uncertainty_exempt_and_keep_teacher_decisions(self):
         sid,_=self.seed(0,'recieve');self.seed(1,'receive',True)
         corrected,_=self.seed(2,'recieve');self.seed(3,'recieve')

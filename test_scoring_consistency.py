@@ -11,6 +11,16 @@ def labelled(case,basis):
     for p in raw['semantic_points']:p['basis_kind']=basis if p['score']<p['max_score'] else 'equivalent'
     return raw
 
+def scoped_standard(case):
+    # Replay the version that introduced explicit scope, using the archived budgets.
+    d=deepcopy(case['standard'])
+    if d['question_type']=='essay':
+        d['source_metadata']['source_version']=direct.ESSAY_VERSION
+        d['policy']['subcriteria']=direct.content_requirements(case['question'],'')
+    else:
+        d['source_metadata']['source_version']=direct.TRANSLATION_VERSION
+    return d
+
 class ConsistencyTests(unittest.TestCase):
     def test_old_receipts_are_preserved_not_retroactively_repaired(self):
         for c,expected in zip(CASES,[23,25,4.9,4.25]):
@@ -18,7 +28,7 @@ class ConsistencyTests(unittest.TestCase):
             self.assertEqual(r.get('score',r.get('suggested_score')),expected);self.assertEqual(c,before)
 
     def test_frozen_format_scope_prevents_content_double_deduction(self):
-        c=CASES[0];d=direct.definition(c['question']);p=d['policy']['subcriteria'][-1]
+        c=CASES[0];d=scoped_standard(c);p=d['policy']['subcriteria'][-1]
         self.assertEqual(p['scoring_dimension'],'organization');self.assertEqual(p['role'],'required')
         raw=json.loads(c['raw_response']);before=deepcopy(raw)
         r=direct.score(raw,d,c['student_answer'])
@@ -33,15 +43,15 @@ class ConsistencyTests(unittest.TestCase):
         c=CASES[0]
         for instruction,dimension in [('Include a polite greeting and closing.','organization'),('Use a salutation and a signature.','organization'),('Include the date and place.','content')]:
             q=dict(c['question'],context=instruction,writing_config={})
-            self.assertEqual(direct.definition(q)['policy']['subcriteria'][0]['scoring_dimension'],dimension)
+            self.assertEqual(direct.content_requirements(q,'')[0]['scoring_dimension'],dimension)
         q=dict(c['question'],context='Include a greeting and state the group size.',writing_config={})
-        self.assertEqual([p['scoring_dimension'] for p in direct.definition(q)['policy']['subcriteria']],['organization','content'])
+        self.assertEqual([p['scoring_dimension'] for p in direct.content_requirements(q,'')],['organization','content'])
         q=dict(c['question'],context='You may include a greeting.',writing_config={})
-        self.assertEqual(direct.definition(q)['policy']['subcriteria'][0]['role'],'optional')
+        self.assertEqual(direct.content_requirements(q,'')[0]['role'],'optional')
 
     def test_grammar_and_style_do_not_reduce_semantic_credit(self):
         for c,basis,total in [(CASES[2],'style_preference',5),(CASES[3],'grammar_only',4.5)]:
-            d=direct.definition(c['question']);raw=labelled(c,basis);before=deepcopy(raw)
+            d=scoped_standard(c);raw=labelled(c,basis);before=deepcopy(raw)
             r=direct.score(raw,d,c['student_answer'])
             self.assertEqual(r['suggested_score'],total);self.assertEqual(r['semantic_score'],3)
             self.assertTrue(r['semantic_adjustments']);self.assertEqual(raw,before)
@@ -51,7 +61,7 @@ class ConsistencyTests(unittest.TestCase):
             self.assertTrue(unresolved['unresolved_semantic_points'])
 
     def test_independent_meaning_error_and_grammar_both_survive(self):
-        c=CASES[3];d=direct.definition(c['question']);raw=labelled(c,'meaning_error')
+        c=CASES[3];d=scoped_standard(c);raw=labelled(c,'meaning_error')
         raw['semantic_points'][-1].update(score=.25,reason='构造：否定改成肯定，独立意义反转。')
         text=c['student_answer'].replace('did not postponed','postponed').replace('volunteers arrived','volunteers arrives')
         r=direct.score(raw,d,text);self.assertEqual(r['suggested_score'],3.5);self.assertEqual(r['grammar_score'],.5)
