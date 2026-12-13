@@ -220,7 +220,7 @@ def register(app,db,row,stamp,uploads,decode_photo):
     @app.post('/api/practice')
     @serialized
     def practice_create():
-        value=payload(('request_key','kind','points','source_text','reference','requirements','source_passage','key_points','template'))
+        value=payload(('request_key','kind','points','source_text','reference','requirements','source_passage','key_points','template','anchor_papers'))
         return create(value)
 
     def create(value,reuse=None,initial_text=None):
@@ -245,6 +245,8 @@ def register(app,db,row,stamp,uploads,decode_photo):
             if kind in ('summary','essay') and not points and not (direct and (kind=='summary' or not texts['source_passage'].strip())):raise ValueError('请先填写本题内容要点')
             if kind=='essay' and not texts['requirements'].strip():raise ValueError('应用文写作须有题目要求')
             config=writing_grading.config(dict(profile='custom',source_passage=texts['source_passage'],requirements=texts['requirements'],key_points=[dict(requirement_id='p'+str(i+1),text=t) for i,t in enumerate(points)]),kind) if kind!='translation' else {}
+            if 'anchor_papers' in value:
+                config=writing_grading.config(dict(config,anchor_papers=value['anchor_papers']),kind,total/100)
         except (ValueError,TypeError) as e:abort(400,description=str(e))
         digest=fingerprint(value)
         with db() as conn:

@@ -45,7 +45,7 @@ RULES=[
 def word_policy(q,instructions):
     """Only explicit limits are executable; unsupported numeric wording is never guessed."""
     from writing_grading import config
-    cfg=config(q.get('writing_config'),'essay');low,high=cfg['word_min'],cfg['word_max']
+    cfg=config(q.get('writing_config'),'essay',q.get('points',1000));low,high=cfg['word_min'],cfg['word_max']
     if low is None and high is None:low,high=120,150
     enabled=True;unit=r'(?:words?\b|词)'
     patterns=[(r'(\d{1,4})\s*[-–—~～至到]\s*(\d{1,4})\s*'+unit,'range'),
@@ -106,7 +106,22 @@ def prompt(q,d,text):
     template=d['policy'].get('essay_prompt_template')
     instruction=template['text'] if template else Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
     revision=template['revision'] if template else PROMPT_REVISION+'-legacy-unfrozen'
-    return instruction+'\n数据：'+json.dumps(dict(question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision=revision,template_binding='frozen' if template else 'legacy-unfrozen',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},band_score_ranges=band_score_ranges(d),bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],word_count_penalty_enabled=d['policy'].get('word_count_penalty_enabled',True),student_answer=text),ensure_ascii=False)
+    from writing_grading import config,ANCHOR_RULE
+    cfg=config(q.get('writing_config'),'essay',d['total_score_cents']/100)
+    anchors={}
+    if 'anchor_papers' in cfg:
+        instruction+='\n'+ANCHOR_RULE
+        anchors['anchor_papers']=cfg['anchor_papers']
+    return instruction+'\n数据：'+json.dumps(dict(**anchors,question=q.get('context',''),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],rubric_version=VERSION,prompt_revision=revision,template_binding='frozen' if template else 'legacy-unfrozen',rules=d['policy']['special_cases'],budgets={k:v/100 for k,v in d['dimensions'].items()},band_score_ranges=band_score_ranges(d),bands=d['score_bands'],word_range=[d['policy']['word_min'],d['policy']['word_max']],word_count_penalty_enabled=d['policy'].get('word_count_penalty_enabled',True),student_answer=text),ensure_ascii=False)
+
+def check_quote(points,dim,rule,quote):
+    # ponytail: 只提示明显异常的已定位扣分引文，普通拼写不猜 OCR 置信度。
+    match=re.search(r'[?*]{2,}|[�□■@#|{}\x00-\x08]|[a-zA-Z]\d+[a-zA-Z]|[A-Za-z]{24,}|[a-z][A-Z][a-z]+[A-Z]',quote)
+    if match:
+        start=max(0,match.start()-80)
+        points.append(dict(rule=rule,dimension=dim,quote=quote[start:start+240],
+            reason='扣分引文可能有乱码或粘连，请核对原图中的拼写与分词。'))
+
 
 def score(value,d,text):
     import practice_direct as direct
@@ -115,6 +130,7 @@ def score(value,d,text):
     status=value.get('status','normal')
     if status not in ('normal','off_topic','opposite','copied','unreadable','uncertain'):raise ValueError('作文特殊情形无效')
     scores={};reviews={};pending={};seen={};verified=[];task_feedback=[];comments=value.get('comments',[])
+    checks=[]
     primary=dict(task_omission='content',content_error='content',development='content',format='content',grammar='language',vocabulary='language',variety='language',cohesion='organization',structure='organization')
     task=d['policy']['task_prompt']+'\n'+d['policy']['requirements']
     for dim in sorted(d['dimensions'],key=lambda k:k=='organization'):
@@ -152,6 +168,8 @@ def score(value,d,text):
                     fix=issue.get('correction')
                     if quote and isinstance(fix,str) and fix.strip() and fix.strip()!=quote.strip():identity=('edit',text[:a]+fix+text[b:])
                     else:identity=(kind,quote,issue['explanation'])
+                if n<budget/100 and kind!='task_omission' and quote:
+                    check_quote(checks,dim,kind,quote)
                 if n<budget/100 and identity in seen and seen[identity]!=dim:raise ValueError('同一更正已归属其他主维度，不能重复用于降低本维分数')
                 if n<budget/100:seen[identity]=dim
                 if kind in ('grammar','vocabulary') and issue.get('correction'):
@@ -182,6 +200,12 @@ def score(value,d,text):
     if status=='copied' and compact(text)!=compact(d['policy']['task_prompt']):pending['content']='没有可核对的抄袭来源，不能确认全文抄袭'
     if status in ('uncertain','unreadable'):pending['overall']=value.get('feedback') or '模型无法可靠判断'
     count=result['word_count'];low,high=result['word_range'];result['short_text_additional_downgrade_deferred']=enabled and count<80
+    result['image_check_points']=checks
+    if status in ('uncertain','unreadable'):
+        checks.append(dict(rule=status,dimension='overall',quote=text[:120],reason='识别或判读不确定，请对照原图核实转录。'))
+    if enabled and low is not None and count<low/2:
+        checks.append(dict(rule='severe_short',dimension='content',quote=text[-120:],
+            reason=f'{count} 词，不足最低要求 {low} 词的一半，影响内容档位，请核对漏行。'))
     if status in ('off_topic','opposite'):
         # A status tag cannot override contradictory dimension judgments. Reuse
         # content issues; locatable text supports audit, not semantic proof.
@@ -218,6 +242,8 @@ def score(value,d,text):
     penalty=0 if not enabled or within else 100 if near else 200
     if penalty:
         required=f'{low}–{high}词' if low is not None and high is not None else f'至少{low}词' if low is not None else f'至多{high}词'
+        checks.append(dict(rule='word_count',dimension='overall',quote=text[-120:],
+            reason=f'{count} 词，要求{required}，涉及字数扣分，请核对原图末行和分词。'))
         amount=min(net,penalty);net-=amount;result['total_adjustments'].append(dict(rule='word_count',delta_cents=-amount,reason=f'{count}词，要求{required}，字数调整'))
     if status in ('off_topic','copied','opposite'):
         cap=500 if status=='opposite' else 0

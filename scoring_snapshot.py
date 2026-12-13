@@ -17,6 +17,9 @@ def build(question,review,standard,model,*,prompt_version,ocr_revision=None):
     config=question.get('writing_config') or {}
     if isinstance(config,str):
         config=json.loads(config)
+    if 'anchor_papers' in config:
+        from copy import deepcopy
+        config=deepcopy(config)
     slot_input=review.get('score_v2_input') or {}
     if isinstance(slot_input,str):
         slot_input=json.loads(slot_input)

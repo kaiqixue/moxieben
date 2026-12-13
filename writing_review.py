@@ -143,6 +143,27 @@ def register(app,db,row,detail,stamp):
         with db() as conn:
             return jsonify(contract_dto(conn,sid) if wants_contract() else dto(conn,sid))
 
+    @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/writing-anchors')
+    def save_writing_anchors(sid,qid):
+        data=payload(('expected_revision','anchor_papers'))
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            sub,q,_,_=snapshot(conn,sid,qid)
+            row(conn,'tasks',sub['task_id'])
+            revision_check(data.get('expected_revision'),digest(q))
+            if q['kind']!='essay' or 'anchor_papers' not in data:fail('请提交本题的脱敏作文标杆卷。')
+            changed=dict(q['writing_config'])
+            if data['anchor_papers']==[]:
+                changed.pop('anchor_papers',None)
+            else:
+                changed['anchor_papers']=data['anchor_papers']
+            try:changed=grading.config(changed,'essay',q['points'])
+            except ValueError as exc:fail(str(exc))
+            if changed!=q['writing_config']:
+                conn.execute('UPDATE questions SET writing_config=? WHERE id=?',(encode(changed),qid))
+                event(conn,sid,qid,dict(action='writing_anchors_updated',before=digest(q['writing_config']),after=digest(changed)))
+            return response(conn,sid)
+
     @app.post('/api/submissions/<int:sid>/reviews/<int:qid>/writing-points')
     def save_writing_points(sid,qid):
         data=payload(('expected_revision','key_points'))

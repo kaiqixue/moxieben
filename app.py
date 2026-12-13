@@ -391,7 +391,7 @@ def create_app(config=None):
                 fail('此账号不能进入教学工作台。', 403)
             enabled = {'index', 'list_classes', 'create_class', 'get_class', 'update_class',
                        'list_tasks', 'import_word', 'import_task_text', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
-                       'get_writing','save_writing_points','grade_writing','confirm_writing','undo_writing',
+                       'get_writing','save_writing_points','save_writing_anchors','grade_writing','confirm_writing','undo_writing',
                        'create_member', 'update_member', 'transfer_member', 'import_members',
                        'search_students', 'get_student', 'update_student', 'get_assignment',
                        'save_answer_card_format', 'set_assignment_archive', 'append_assignment_student',
@@ -484,7 +484,7 @@ def create_app(config=None):
                 aids.update(r[0] for r in conn.execute(query, (args[key],) * query.count('?')) if r[0])
             if deleting_task:
                 aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=?', (args['tid'],)))
-            if request.endpoint=='save_writing_points':
+            if request.endpoint in ('save_writing_points','save_writing_anchors'):
                 aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=(SELECT task_id FROM submissions WHERE id=?)',(sid,)))
             if target_rid is not None:
                 aids.update(r[0] for r in conn.execute('SELECT assignment_id FROM assignment_students WHERE id=?', (target_rid,)))
@@ -853,7 +853,8 @@ def create_app(config=None):
             if q.get('kind') not in ('word', 'phrase', 'sentence', 'grammar', *writing_grading.KINDS):
                 fail('请选择支持的题型。')
             try:
-                writing_config=writing_grading.config(q.get('writing_config'),q['kind']) if q['kind'] in writing_grading.KINDS else {}
+                maximum=number(1 if q.get('points') in (None,'') else q['points'], 0.01)
+                writing_config=writing_grading.config(q.get('writing_config'),q['kind'],maximum) if q['kind'] in writing_grading.KINDS else {}
             except (ValueError,TypeError) as exc:fail(str(exc))
             q['writing_config']=writing_config
             mode = q.get('scoring_mode', 'strict')
@@ -868,7 +869,7 @@ def create_app(config=None):
             if not isinstance(variants, list) or len(variants) > 20:
                 fail('每题最多设置 20 个可接受变体。')
             validated.append((n, q['kind'], text(q.get('answer',''), '标准答案',required=q['kind'] not in writing_grading.KINDS),
-                              dumps([text(v, '可接受变体') for v in variants]), number(1 if q.get('points') in (None,'') else q['points'], 0.01),
+                              dumps([text(v, '可接受变体') for v in variants]), maximum,
                               text(q.get('context', ''), '题目上下文', 10000, required=False),
                               text(q.get('hint', ''), '提示词', 200, required=False),
                               text(q.get('paper_section', ''), '卷面分组', 40, required=False),

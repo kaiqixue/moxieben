@@ -4,10 +4,10 @@ from writing_grading import score_response,word_count,config,limits
 
 class WritingGradingTests(unittest.TestCase):
     def result(self):
-        return dict(components={'content':3,'language':4},errors=[],coverage=[],feedback='Keep the key result.',strengths=[],next_steps=[])
+        return dict(components={'content':3,'language':4},errors=[],coverage=[dict(requirement_id='p1',verdict='missing',evidence='')],feedback='Keep the key result.',strengths=[],next_steps=[])
 
     def test_literal_evidence_and_caps_are_enforced(self):
-        q={'kind':'summary','points':10};r=self.result()
+        q={'kind':'summary','points':10,'writing_config':dict(key_points=[dict(requirement_id='p1',text='Explain why')])};r=self.result()
         r['errors']=[dict(quote='went home',type='content',explanation='Example explanation',suggestion='Example correction')]
         result=score_response(r,q,'She went home.')
         self.assertEqual(result['score'],7)
@@ -20,7 +20,7 @@ class WritingGradingTests(unittest.TestCase):
         with self.assertRaises(ValueError):score_response(r,q,'She went home.')
 
     def test_empty_error_list_does_not_invent_faults_and_total_is_computed(self):
-        result=score_response(self.result(),{'kind':'summary_cloze','points':10},'I am well.')
+        result=score_response(self.result(),{'kind':'summary_cloze','points':10,'writing_config':dict(key_points=[dict(requirement_id='p1',text='Explain why')])},'I am well.')
         self.assertEqual(result['errors'],[])
         self.assertEqual(result['score'],7)
         self.assertEqual(sum(limits({'kind':'essay','points':1.01}).values()),101)

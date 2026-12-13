@@ -53,6 +53,8 @@ def writing_rules_prompt(question,teacher_prompt):
     kind=question['kind'];draft['score_bands']={d:[] for d in draft['dimensions']}
     configuration=question.get('writing_config') or {}
     if isinstance(configuration,str):configuration=json.loads(configuration)
+    if 'anchor_papers' in configuration:
+        configuration={k:v for k,v in configuration.items() if k!='anchor_papers'}
     task_instruction={
         'essay':'本题只评价应用文的任务完成、内容发展、语言和组织、读者意识及邮件等文体要求。参考范文可以为空，不是冲突，也无须提供原文材料。',
         'summary':'本题只评价概要的核心信息、准确性、概括改写、语言和组织。以阅读原文和核心要点为依据，参考范文可以为空，不是冲突。',

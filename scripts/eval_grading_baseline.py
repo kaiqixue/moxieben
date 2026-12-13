@@ -236,6 +236,59 @@ def evaluate(rows, base, source):
     return groups
 
 
+def phase4_replay():
+    import practice_direct
+    import writing_grading
+
+    anchor = dict(label='中档', score=17, text='We shared our books at the fair. I enjoyed meeting new readers.',
+                  reason='叙事清晰，细节不足。')
+    # 同一题、同一转录，两组手工构造的分项回执。第二次只改变语言分。
+    samples = [
+        ('high', 23, 130, (7, 7, 4), (9, 9, 4), 'normal'),
+        ('mid', 17, 119, (8, 8, 4), (8, 7, 4), 'normal'),
+        ('low', 10, 55, (6, 9, 4), (5, 8, 3), 'normal'),
+        ('review', 15, 125, (6, 6, 3), (6, 6, 3), 'unreadable'),
+    ]
+    groups = {}
+    for mode, papers in [('without_anchors', []), ('with_anchors', [anchor])]:
+        q = dict(kind='essay', scoring_mode='strict', points=25, context='Describe a book fair.',
+                 answer='', writing_config=dict(anchor_papers=papers) if papers else {})
+        d = practice_direct.definition(q)
+        q['scoring_standard'] = dict(definition=d)
+        rows, triggers = [], {}
+        for ident, teacher, count, plain, anchored, status in samples:
+            words = ('We shared books and met new readers at the fair. ' * 14).split()[:count]
+            if ident == 'mid':
+                words[1] = 'sh�red'
+            text = ' '.join(words)
+            payload = json.loads(writing_grading.prompt_v2(q, d, text).rsplit('\n数据：', 1)[1])
+            if payload.get('anchor_papers', []) != papers or payload['student_answer'] != text:
+                raise ValueError('作文重放输入与提示词不一致')
+            content, language, organization = anchored if papers else plain
+            scores = []
+            for offset in (0, -.5):
+                components = {}
+                for dim, score in dict(content=content, language=language+offset, organization=organization).items():
+                    band = next(b for b in d['score_bands'][dim] if b['min_score_cents']<=score*100<=b['max_score_cents'])
+                    components[dim] = dict(score=score, band_id=band['id'], reason='合成分档依据', issues=[])
+                if ident == 'mid':
+                    components['language']['issues'].append(dict(kind='grammar', quote='sh�red',
+                        explanation='核实动词拼写', correction='shared'))
+                reply = dict(components=components, status=status, feedback='合成评语', priority_action='检查原文')
+                result = writing_grading.score_v2_response(reply, q, text)
+                if not offset:
+                    triggers[ident] = [p['rule'] for p in result['image_check_points']]
+                if result['score'] is not None:
+                    scores.append(result['score'])
+            rows.append(dict(id=ident, teacher_score=teacher, max_score=25, text=dict(scores=scores),
+                             note='原图核对 '+('、'.join(triggers[ident]) or '无')))
+        stats, cases = writing(rows, 'text')
+        stats.update(mode_count=len(rows), image_check_cases=sum(map(bool, triggers.values())),
+                     image_check_points=sum(map(len, triggers.values())))
+        groups[mode] = dict(source='synthetic_demo', metrics=stats, cases=cases, image_check_rules=triggers)
+    return groups
+
+
 def phase3_replay():
     """Construct receipts independently of the demo's labels and candidate scores."""
     import practice_direct as direct
@@ -293,7 +346,7 @@ def dataset(path, candidate):
     return evaluate(rows, path.parent, data['source'])
 
 
-LABELS = dict(raw_count='原始记录', sample_count='去重样本', unique_images='唯一原图', image_files='原图文件',
+LABELS = dict(image_check_cases='首评提示篇数', image_check_points='首评原图核对提示数', raw_count='原始记录', sample_count='去重样本', unique_images='唯一原图', image_files='原图文件',
               ambiguous_pages='多页未定位记录', mode_count='本路径样本', auto_count='自动出分', coverage='自动出分覆盖率',
               review_rate='人工复核 / 待核对率', error_count='自动出分错误', error_rate='自动出分错误率',
               large_box_rate='大框比例', labeled='有人工转写的自动项', recognition_errors='识图错', scoring_errors='评分错',
@@ -340,6 +393,10 @@ synthetic_demo 为合成演示，不代表生产效果。— 表示无可用数�
         heading = {'grammar':'语法填空','translation':'翻译','essay':'作文'}[kind]
         path = '原图 → 出分' if mode=='image' else '人工校对文本 → 出分'
         out.append(f'<section><h2>{heading} · {path}</h2><p><b>{escape(source)}</b></p>')
+        if b.get('phase4'):
+            out.append('<aside>阶段 4 · 改前为无标杆卷，改后为有标杆卷。相同合成转录，每篇每组重放两次预设回执。'
+                       '未调用模型或 OCR。分数差异与波动由模拟回执产生，不能推断标杆卷的真实效果。'
+                       '原图核对按首评统计，含待复核样本。</aside>')
         if b.get('phase3'):
             out.append('<aside>阶段 3 · synthetic_demo。仅对照合成翻译文本。基线只有分数，没有原始回执。'
                        '本次按样本说明构造输入和响应，重放百分制与逐单元协议，未调用模型或识图。'
@@ -394,12 +451,26 @@ def main():
     parser.add_argument('--db', type=Path, help='只读语法库，单独指定时不含演示集')
     parser.add_argument('--samples', type=Path, help='脱敏或演示 JSON，单独指定时不读取数据库')
     parser.add_argument('--candidate', action='store_true')
+    parser.add_argument('--phase4', action='store_true', help='离线重放合成作文分档与标杆卷对照')
     parser.add_argument('--phase3', action='store_true', help='离线重放合成翻译协议并生成文本对比报告')
     parser.add_argument('--phase2', action='store_true', help='仅重放本地语法机器证据，另存 phase2-candidate.json')
     parser.add_argument('--compare', nargs=2, type=Path)
     parser.add_argument('--out', type=Path, default=ROOT/'outputs/eval-baseline')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.phase4:
+        if args.phase2 or args.phase3 or args.compare or args.samples or args.candidate or args.db:
+            parser.error('--phase4 仅与 --out 配合使用')
+        groups = phase4_replay()
+        key = 'synthetic_demo / essay / text'
+        html = report({key:groups['without_anchors']}, {key:dict(groups['with_anchors'], phase4=True)})
+        path = args.out/'phase4-candidate.json'
+        path.write_text(json.dumps(groups, ensure_ascii=False, indent=2), encoding='utf8')
+        folder = args.out/'phase4-compare'
+        folder.mkdir(exist_ok=True)
+        (folder/'report.html').write_text(html, encoding='utf8')
+        print(path, folder/'report.html')
+        return
     if args.phase3:
         if args.phase2 or args.compare or args.samples or args.candidate or args.db:
             parser.error('--phase3 仅与 --out 配合使用')

@@ -14,7 +14,8 @@ vm.runInContext("const Translation={creationFields:()=>''};",context);
   for(const points of [undefined,null,'']){context.testQuestion={kind:'essay',points};const html=vm.runInContext("answerRow(1,'',testQuestion)",context);assert.match(html,/class="points-input"[^>]*value="1"/);assert(!/placeholder="参考答案[^>]* required/.test(html));}
   context.testQuestion={kind:'essay',points:25,variants:['first','second']};const html=vm.runInContext("answerRow(1,'',testQuestion)",context);assert.match(html,/value="25"/);assert.match(html,/first \| second/);
   await vm.runInContext('Writing.loadSubmission(state.submission)',context);
-  const review=vm.runInContext('Writing.reviewHTML(state.submission.reviews[0])',context);assert.match(review,/待核对/);assert.match(review,/教师确认后/);assert.match(review,/&lt;script&gt;/);assert(!review.includes('<script>'));
+  q.ai_result.image_check_points=[{dimension:'language',reason:'检查分词',quote:'<script>'}];
+  const review=vm.runInContext('Writing.reviewHTML(state.submission.reviews[0])',context);assert.match(review,/待核对/);assert.match(review,/脱敏标杆卷（0\/3）/);assert.match(review,/建议核对原图/);assert.match(review,/检查分词<br>&lt;script&gt;/);assert.match(review,/教师确认后/);assert.match(review,/&lt;script&gt;/);assert(!review.includes('<script>'));
   assert.equal(vm.runInContext("Writing.highlighted('a b a',[{start:4,end:5,quote:'a'}])",context),'a b <mark>a</mark>');
   const button={dataset:{writingAction:'grade',id:'1'},closest(){return this;}};
   const action=listeners.click[0];await Promise.all([action({target:button}),action({target:button})]);

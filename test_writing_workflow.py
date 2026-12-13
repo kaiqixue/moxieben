@@ -13,7 +13,7 @@ class WritingWorkflowTests(unittest.TestCase):
     def setup_writing(self):
         response=self.post('/api/tasks',{'name':'Writing','questions':[{'number':1,'kind':'essay',
             'answer':'','points':1,'context':'Describe an important experience.',
-            'writing_config':{'profile':'custom'}}]})
+            'writing_config':{'profile':'custom','key_points':[dict(requirement_id='event',text='Describe the experience')]}}]})
         self.assertEqual(response.status_code,201,response.json)
         task=response.json;sid=self.submission(task);self.image(sid)
         qid=task['questions'][0]['id'];route=f'/api/submissions/{sid}/reviews/{qid}'
@@ -25,7 +25,7 @@ class WritingWorkflowTests(unittest.TestCase):
 
     def result(self):
         return {'components':{'content':.3,'language':.3,'organization':.1},'errors':[],
-                'coverage':[],'feedback':'Explain why the experience mattered.',
+                'coverage':[dict(requirement_id='event',verdict='met',evidence='I went home.')],'feedback':'Explain why the experience mattered.',
                 'strengths':['Clear event.'],'next_steps':['Add reflection.']}
 
     def test_suggestion_stays_pending_is_reused_and_can_be_confirmed_then_undone(self):
