@@ -100,7 +100,7 @@ class TeacherWorkbenchTests(unittest.TestCase):
         self.assertEqual(first.json, self.client.get(url).json)
         self.assertEqual(self.client.get('/api/assignments/99999/attention').status_code, 404)
 
-    def test_reviewed_supplement_error_leaves_attention_without_erasing_evidence(self):
+    def test_supplement_error_is_question_attention_not_submission_failure(self):
         sid, pid = self.page()
         qid = self.task['questions'][0]['id']
         error = '局部补识别失败，原图与整页识别结果已保留，可再次点击重试。'
@@ -110,12 +110,12 @@ class TeacherWorkbenchTests(unittest.TestCase):
             conn.execute('UPDATE reviews SET transcript=?,auto_result=? WHERE submission_id=?',
                          ('recieve', json.dumps({'uncertain': True, 'reason': '补识别失败'}), sid))
         url = f"/api/assignments/{self.assignment['id']}/attention"
-        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 1)
+        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 0)
         self.assertEqual(self.client.get(url).json['summary']['uncertain_questions'], 1)
         with patch('settings.recognize_selected') as cloud:
             confirmed = self.post(f'/api/submissions/{sid}/reviews/{qid}', {'transcript': 'recieve', 'confirmed': True})
             self.assertEqual(confirmed.status_code, 200)
-            self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 1)
+            self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 0)
             reviewed = self.post(f'/api/pages/{pid}/reviewed', {'confirmed': True})
             self.assertEqual(reviewed.status_code, 200)
             self.assertEqual(self.client.get(url).json['summary']['attention_count'], 0)
@@ -134,7 +134,7 @@ class TeacherWorkbenchTests(unittest.TestCase):
             reviewed_at = conn.execute('SELECT MAX(created_at) FROM review_events WHERE submission_id=?', (sid,)).fetchone()[0]
             conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
                          (sid, qid, reviewed_at, json.dumps({'action': 'automatic_decision'})))
-        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 1)
+        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 0)
         self.post(f'/api/pages/{pid}/reviewed', {'confirmed': True})
         self.assertEqual(self.client.get(url).json['summary']['attention_count'], 0)
         # New OCR evidence also invalidates an acknowledgement when no decision was saved.
@@ -145,7 +145,7 @@ class TeacherWorkbenchTests(unittest.TestCase):
         with self.conn() as conn, conn:
             conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,0,?)',
                          (pid, newer, json.dumps({'source': 'automatic_region_supplement', 'error': error})))
-        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 1)
+        self.assertEqual(self.client.get(url).json['summary']['failed_submissions'], 0)
 
     def test_manual_acknowledgement_does_not_hide_primary_or_submission_failure(self):
         sid, pid = self.page()

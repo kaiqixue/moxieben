@@ -162,7 +162,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
             (app.logger.error if manual else app.logger.warning)('OCR failed on page %s',pid)
             with db() as conn:
                 if supplementary:
-                    conn.execute("UPDATE pages SET status='done',error=?,needs_review=0 WHERE id=?",(message,pid))
+                    conn.execute("UPDATE pages SET status='done',error='',needs_review=0 WHERE id=?",(pid,))
                 else:
                     conn.execute("UPDATE pages SET status='error',error=?,needs_review=1 WHERE id=?",(message,pid))
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,0,?)',
@@ -226,7 +226,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
             message = '局部补识别失败，原图与整页识别结果已保留，可再次点击重试。'
             app.logger.warning('Region OCR failed on page %s',pid)
             with db() as conn:
-                conn.execute('UPDATE pages SET region_supplement_attempted=0,error=? WHERE id=?',(message,pid))
+                conn.execute('UPDATE pages SET region_supplement_attempted=0 WHERE id=?',(pid,))
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,0,?)',
                              (pid,stamp(),dumps({'source':'automatic_region_supplement','error':message,'crop_box':box})))
             return None
@@ -368,6 +368,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                     conn.execute('INSERT INTO review_events(submission_id,question_id,created_at,snapshot) VALUES(?,?,?,?)',
                         (sid,q['question_id'],stamp(),dumps({'action':'automatic_decision','after':decision,
                             'question':row(conn,'questions',q['question_id']),'rules':rules})))
+                conn.execute("UPDATE pages SET error='' WHERE submission_id=? AND status='done' AND error!=''",(sid,))
                 conn.execute("UPDATE submissions SET grading_state='final',grading_error='',updated_at=? WHERE id=?",(stamp(),sid))
                 return jsonify(detail(conn,sid))
         except Exception:

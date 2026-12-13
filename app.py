@@ -1235,7 +1235,7 @@ def create_app(config=None):
             detail = submission_detail(conn, sid)
         used = resolved = 0
         skipped = {}
-        metrics = dict(requests=0, valid=0, suggestions=0, reused_suggestions=0, pending=0)
+        metrics = dict(requests=0, valid=0, suggestions=0, reused_suggestions=0, pending=0, failed_questions=0)
         for page in detail['pages']:
             if page['status'] != 'done':
                 continue
@@ -1249,7 +1249,8 @@ def create_app(config=None):
                 metrics[key] += result.get(key,0)
             if result.get('error_code'):
                 reason='整页接口失败：'+visual_error_message(result['error_code'])
-                skipped[reason] = skipped.get(reason,0)+result.get('considered',0)
+                affected = result.get('failed_questions', result.get('considered',0))
+                skipped[reason] = skipped.get(reason,0)+affected
                 metrics['failed_pages'] = metrics.get('failed_pages',0)+1
                 if result['error_code'] not in ('output_truncated','response_format','empty_response','image_too_large'):
                     metrics['stopped'] = 1
@@ -1511,6 +1512,7 @@ def create_app(config=None):
                             suggestions=saved, reused_suggestions=reused, pending=pending,
                             resolved=resolved, considered=len(candidates), error_code=error_code)
             if error_code:
+                response['failed_questions'] = len(numbers)
                 response['error'] = visual_error_message(error_code) + '；原记录保留，请检查设置后主动重试。'
             return jsonify(response), 502 if error_code else 200
         finally:
@@ -1902,7 +1904,7 @@ def create_app(config=None):
                 conn.execute('UPDATE submissions SET updated_at=? WHERE id=?',(now(),sid))
                 for page in detail['pages']:
                     if page['id'] in used_pages and page['status'] == 'uploaded' and page['blocks']:
-                        conn.execute("UPDATE pages SET status='done',needs_review=0 WHERE id=?",(page['id'],))
+                        conn.execute("UPDATE pages SET status='done',needs_review=0,error='' WHERE id=?",(page['id'],))
                         conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,1,?)',
                                      (page['id'],now(),dumps({'source':'reused_existing_identity_ocr','blocks':page['blocks']})))
             result = submission_detail(conn,sid)

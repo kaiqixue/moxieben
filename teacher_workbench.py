@@ -14,9 +14,11 @@ def submission_attention(detail):
         return {'failed':False, 'ungraded':False, 'uncertain':0, 'attention':False}
     uncertain = sum(q['uncertain'] for q in detail['reviews'])
     confirmed = all(q['confirmed'] for q in detail['reviews'])
+    # Legacy supplements left error text on successfully graded pages.
     failed = detail['grading_state'] == 'failed' or any(
         p['status'] == 'error' or (p.get('error') and not (
-            p['status'] == 'done' and confirmed and p.get('manually_reviewed') and not p['needs_review']))
+            p['status'] == 'done' and (detail['grading_state'] == 'final' or
+                (confirmed and p.get('manually_reviewed') and not p['needs_review']))))
         for p in pages)
     return {'failed': bool(failed), 'ungraded': has_submission_content(detail) and not detail['is_final'] and not failed and not uncertain,
             'uncertain': uncertain, 'attention': has_submission_content(detail) and (not detail['is_final'] or failed or bool(uncertain))}

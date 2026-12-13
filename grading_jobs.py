@@ -287,7 +287,15 @@ class GradingJobs:
             for unit in options['scoring_units']:
                 state=unit.get('outcome') or 'pending'
                 counts[state]=counts.get(state,0)+1
-        return {'outcome_counts':counts,'ai_incomplete':bool(stats.get('failed_pages') or stats.get('stopped'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
+        incomplete = bool(stats.get('stopped') or options.get('ai_reserved') or (
+            value['stage']=='ai_review' and (value['state'] in ('interrupted','failed') or
+                (value['state']=='done' and value['completed'] < value['total']))))
+        failed_questions = stats.get('failed_questions')
+        if failed_questions is None:
+            failed_questions = sum(n for reason,n in options.get('ai_skipped',{}).items()
+                                   if reason.startswith('整页接口失败：'))
+        return {'outcome_counts':counts,'ai_incomplete':incomplete,
+                'ai_failed_questions':failed_questions} | {key: json.loads(value[key]) if key == 'errors' else value[key]
                  for key in ('id', 'assignment_id', 'submission_id', 'state', 'stage', 'message', 'completed',
                             'total', 'errors', 'created_at', 'updated_at')}
 

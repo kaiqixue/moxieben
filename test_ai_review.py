@@ -172,9 +172,10 @@ class AIReviewTests(unittest.TestCase):
     def test_page_parser_rejects_duplicate_numbers_and_hides_provider_errors(self):
         config = dict(api_key='secret-test', model='test', base_url='https://vision.example.test/v1')
         item = dict(number=1, status='readable', transcript='why')
-        with patch('settings._chat', return_value=json.dumps([item,item])):
-            with self.assertRaises(ValueError):
-                real_reread_page(config, b'png', [1])
+        other = dict(item,number=2)
+        with patch('settings._chat', return_value=json.dumps([item,other,dict(item,number='1')])):
+            self.assertEqual(real_reread_page(config, b'png', [1,2]),
+                             [dict(number=1,status='ambiguous',transcript=''),other])
         sid,before=self.prepare()
         with patch('settings.reread_page',side_effect=ValueError('secret-test')):
             response=self.post(f'/api/submissions/{sid}/visual-reread-page',dict(page_id=before['pages'][0]['id']))
@@ -185,7 +186,7 @@ class AIReviewTests(unittest.TestCase):
         self.assertIn('error_message',suggestion)
         self.assertNotIn('secret-test',suggestion['error_message'])
 
-    def test_page_content_failure_continues_batch_and_reports_incomplete(self):
+    def test_page_content_failure_continues_batch_and_reports_affected_questions(self):
         from settings import VisualReviewError
         sid,before=self.prepare()
         with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn,conn:
@@ -200,11 +201,25 @@ class AIReviewTests(unittest.TestCase):
         self.assertEqual(model.call_count,2)
         result=self.client.get(f"/api/grading-jobs/{job['id']}").json['job']
         self.assertIn('输出被截断',result['message'])
-        self.assertTrue(result['ai_incomplete'])
+        self.assertFalse(result['ai_incomplete'])
+        self.assertEqual(result['completed'],result['total'])
+        self.assertEqual(result['ai_failed_questions'],2*len(before['reviews']))
         with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn:
             options=json.loads(conn.execute('SELECT options FROM grading_jobs WHERE id=?',(job['id'],)).fetchone()[0])
         self.assertNotIn('stopped',options['ai_metrics'])
         self.assertEqual(options['ai_metrics']['failed_pages'],2)
+
+    def test_completed_batch_counts_only_reread_errors_in_historical_jobs(self):
+        from grading_jobs import GradingJobs
+        job=dict(id=1,assignment_id=1,submission_id=None,state='done',stage='ai_review',
+                 message='AI 复核结束：旧汇总。',completed=34,total=34,errors='[]',created_at='',updated_at='',
+                 options=json.dumps(dict(ai_metrics=dict(requests=25,valid=24,failed_pages=1,pending=7),
+                                         ai_skipped={'整页接口失败：格式异常':2,'笔迹或题号仍无法确认':5})))
+        result=GradingJobs.dto(job)
+        self.assertFalse(result['ai_incomplete'])
+        self.assertEqual(result['ai_failed_questions'],2)
+        for changed in (dict(completed=33),dict(state='interrupted'),dict(state='failed')):
+            self.assertTrue(GradingJobs.dto(job | changed)['ai_incomplete'])
 
     def test_page_reread_has_room_for_image_model_reasoning_and_json(self):
         import settings

@@ -125,6 +125,21 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(result['uncertain_count'],2)
         self.assertFalse(any(q['confirmed_blank'] for q in result['reviews']))
 
+    def test_supplement_failure_and_regrading_leave_done_page_without_errors(self):
+        sid=self.submission(self.create_task())
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks('1. receive'),'done')
+        with patch('settings.recognize_selected',side_effect=TimeoutError()), self.assertLogs(self.app.logger,level='WARNING'):
+            result=self.grade(sid)
+        self.assertEqual(result['grading_state'],'final')
+        self.assertEqual(result['uncertain_count'],1)
+        self.assertEqual(result['pages'][0]['error'],'')
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn,conn:
+            conn.execute("UPDATE pages SET error='旧补识别失败' WHERE id=?",(page['id'],))
+        result=self.post(f'/api/submissions/{sid}/auto-grade',{'reextract':True}).json
+        self.assertEqual(result['pages'][0]['error'],'')
+        self.assertFalse(result['recognition']['failed'])
+
     def test_service_failure_retry_retains_image_history_and_hides_secret(self):
         task=self.create_task();sid=self.submission(task);page=self.image(sid).json
         with patch('settings.recognize_selected',side_effect=RuntimeError('secret-token-do-not-log')):

@@ -41,11 +41,17 @@ def _prepare_upload(path):
         return buf.getvalue(), 'photo.jpg', 'image/jpeg', width, height, send_w, send_h
 
 
+class _EmptyResult(ValueError):
+    """A completed job returned no usable text."""
+
+
 def _get_with_retry(url, *, retries=2, **kwargs):
     """Retry idempotent GET calls on transient network/SSL drops without duplicating POST jobs."""
     for attempt in range(retries + 1):
         try:
             return requests.get(url, **kwargs)
+        except requests.Timeout:
+            raise  # ConnectTimeout also inherits ConnectionError. Use the shared retry below.
         except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
             if attempt >= retries:
                 raise
@@ -94,6 +100,8 @@ def _parse_result(raw, width, height, *, send_width=None, send_height=None):
                 if not isinstance(parsed, list):
                     raise ValueError()
                 pages.extend(parsed)
+        if not pages:
+            raise _EmptyResult()
         if len(pages) != 1:
             raise ValueError()
         page = pages[0]
@@ -102,6 +110,8 @@ def _parse_result(raw, width, height, *, send_width=None, send_height=None):
             pruned = json.loads(pruned)
         regions = pruned.get('parsing_res_list') or []
         markdown = page.get('markdown', {}).get('text')
+        if markdown is None and not regions:
+            raise _EmptyResult()
         if not isinstance(markdown, str) and not regions:
             raise ValueError()
         angle = pruned.get('doc_preprocessor_res', {}).get('angle', 0)
@@ -143,9 +153,13 @@ def _parse_result(raw, width, height, *, send_width=None, send_height=None):
                 if line.strip():
                     blocks.append({'id': len(blocks), 'text': line.strip(), 'box': [0, 0, width, height],
                                    'confidence': None, 'approximate': True, 'reading_order': len(blocks)})
+        if not blocks:
+            raise _EmptyResult()
         if len(blocks) > 2000:
             raise ValueError()
         return {'blocks': blocks, 'raw': {'pruned_result': pruned, 'markdown': markdown or ''}}
+    except _EmptyResult:
+        raise
     except (KeyError, TypeError, ValueError, AttributeError):
         raise ValueError('PaddleOCR 识别结果格式无效或不是单张照片结果，请重试；不能据此判定学生未作答。') from None
 
@@ -177,7 +191,10 @@ def recognize(path, config, *, db=None):
         with db() as conn:
             saved = conn.execute('SELECT job_id FROM cloud_ocr_jobs WHERE request_key=?', (request_key,)).fetchone()
             job_id = saved['job_id'] if saved else None
-    try:
+    completed_response = None
+
+    def run():
+        nonlocal job_id, completed_response
         if not job_id:
             response = requests.post(endpoint, headers=headers,
                 data={'model': model, 'optionalPayload': json.dumps(options)},
@@ -193,8 +210,8 @@ def recognize(path, config, *, db=None):
             remaining = MAX_WAIT - (time.monotonic() - started)
             if remaining <= 0:
                 raise ValueError('PaddleOCR 等待任务超时，原图和复核记录保留。云端任务可能仍在运行，请勿连续重复提交。')
-            response = _get_with_retry(endpoint + '/' + quote(job_id, safe=''), headers=headers,
-                                       timeout=(min(15, remaining), min(30, remaining)), allow_redirects=False)
+            response = completed_response or _get_with_retry(endpoint + '/' + quote(job_id, safe=''),
+                headers=headers, timeout=(min(15, remaining), min(30, remaining)), allow_redirects=False)
             if response.status_code in (404, 410):
                 forget()
                 raise ValueError('云端原任务已失效，本次未重新提交；再次点击重试将创建新任务。')
@@ -206,6 +223,7 @@ def recognize(path, config, *, db=None):
                 forget()
                 raise ValueError('PaddleOCR 云端任务失败，请检查照片清晰度、文件格式和控制台状态后重试。')
             if state == 'done':
+                completed_response = response  # On a download timeout, retry only the download.
                 result_url = data.get('resultUrl', {}).get('jsonUrl', '')
                 address = urlsplit(result_url)
                 if address.scheme != 'https' or not address.hostname or address.username or address.password:
@@ -238,6 +256,16 @@ def recognize(path, config, *, db=None):
             if state not in ('pending', 'running'):
                 raise ValueError('PaddleOCR 返回未知任务状态，请检查服务后重试。')
             time.sleep(min(3, max(0, MAX_WAIT - (time.monotonic() - started))))
+    try:
+        try:
+            return run()
+        except (_EmptyResult, requests.Timeout) as exc:
+            if isinstance(exc, _EmptyResult):
+                job_id = completed_response = None  # A new job is needed for an empty result.
+            time.sleep(1.5)
+        return run()
+    except _EmptyResult:
+        raise ValueError('云端重试后仍未识别到文字，原图已保留，请核对照片后重试。') from None
     except requests.Timeout:
         raise ValueError('PaddleOCR 请求超时，原图保留；任务可能已提交，请稍后重试，避免重复计费。') from None
     except requests.exceptions.SSLError:

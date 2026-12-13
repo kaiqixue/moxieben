@@ -9,6 +9,57 @@ from pathlib import Path
 
 
 class SettingsTests(TestCase):
+    def test_page_reread_extracts_json_and_isolates_invalid_questions(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        reply='结果如下：```json\n[{"number":"1","status":"readable","transcript":"receive","note":"ok"}, {"number":2,"status":"readable","transcript":"!!!"}]\n```'
+        with patch('settings._chat',return_value='题号 [1, 2] '+reply+' 请核对。'):
+            result=settings.reread_page(config,b'png',[1,2])
+        self.assertEqual(result,[{'number':1,'status':'readable','transcript':'receive'},
+                                 {'number':2,'status':'ambiguous','transcript':''}])
+
+    def test_page_reread_requires_json_array_and_keeps_api_key_guard(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        for reply in ('[]', '[null, 1, {}]'):
+            with patch('settings._chat',return_value=reply):
+                self.assertEqual(settings.reread_page(config,b'png',[1]),[])
+        for reply in ('没有数组','[{"number":1,"status":"readable","transcript":"secret"}]',
+                      r'[{"number":1,"status":"readable","transcript":"secr\u0065t"}]', 'secret: []'):
+            with self.subTest(reply=reply), patch('settings._chat',return_value=reply):
+                with self.assertRaises(settings.VisualReviewError) as caught:
+                    settings.reread_page(config,b'png',[1])
+                self.assertEqual(str(caught.exception),'response_format')
+
+    def test_page_reread_only_accepts_requested_numbers_and_valid_short_text(self):
+        import settings
+        items=[None,{},dict(number=True),dict(number=1.0),dict(number='9'*5000),
+               dict(number=99),dict(number='3.0'),dict(number='3',status='blank',transcript='guess')]
+        items.extend(dict(number=n,status='readable',transcript=t)
+                     for n,t in enumerate(['a'*161,'a\nb',None,'123','go '*21,'went'],4))
+        with patch('settings._chat',return_value='[说明] '+json.dumps(items)+' 完毕'):
+            result=settings.reread_page(dict(api_key='secret'),b'png',list(range(1,10)))
+        self.assertEqual(result,[dict(number=3,status='blank',transcript='')]+[
+            dict(number=n,status='ambiguous',transcript='') for n in range(4,9)]+[items[-1]])
+
+    def test_handwriting_rejects_invalid_reading_or_secret(self):
+        import settings
+        for reply in ('{"status":"readable"}','{"status":"readable","transcript":"3. went"}',
+                      '{"status":"readable","transcript":"went","note":"secret"}','no object'):
+            with self.subTest(reply=reply),patch('settings._chat',return_value=reply):
+                with self.assertRaises(ValueError) as caught:
+                    settings.reread_handwriting(dict(api_key='secret'),b'png',3)
+                self.assertEqual(settings.visual_error_code(caught.exception),'response_format')
+
+    def test_handwriting_reread_tolerates_explanation_and_clears_uncertain_text(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        for status in ('unreadable','blank','ambiguous'):
+            reply=f'识别结果：```json\n{{"status":"{status}","transcript":"guess","reason":"unclear"}}\n```'
+            with self.subTest(status=status), patch('settings._chat',return_value=reply):
+                self.assertEqual(settings.reread_handwriting(config,b'png',3),
+                                 {'status':status,'transcript':''})
+
     def test_deepseek_image_transcription_disables_thinking_only_on_official_endpoint(self):
         import settings
         response=__import__('unittest').mock.MagicMock()
