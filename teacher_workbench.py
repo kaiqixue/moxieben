@@ -18,7 +18,7 @@ def submission_attention(detail):
         p['status'] == 'error' or (p.get('error') and not (
             p['status'] == 'done' and confirmed and p.get('manually_reviewed') and not p['needs_review']))
         for p in pages)
-    return {'failed': bool(failed), 'ungraded': has_submission_content(detail) and not detail['is_final'] and not failed,
+    return {'failed': bool(failed), 'ungraded': has_submission_content(detail) and not detail['is_final'] and not failed and not uncertain,
             'uncertain': uncertain, 'attention': has_submission_content(detail) and (not detail['is_final'] or failed or bool(uncertain))}
 
 

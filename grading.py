@@ -84,7 +84,14 @@ def compare(actual, expected, variants, *, kind=None):
     matched = actual in accepted
     if not matched and kind == 'grammar':
         canonical_actual = _canonical_grammar_spelling(actual)
-        matched = any(_canonical_grammar_spelling(a) == canonical_actual for a in accepted)
+        leading_lower = (canonical_actual[0].lower() + canonical_actual[1:]) if canonical_actual else canonical_actual
+        for a in accepted:
+            ca = _canonical_grammar_spelling(a)
+            # Mid-sentence lowercase grammar answers tolerate leading uppercase (e.g. handwritten 'When' == 'when');
+            # sentence-initial uppercase answers (e.g. 'What') and mid-word capitals (e.g. 'adopteD') stay strict.
+            if ca == canonical_actual or (a == a.lower() and ca == leading_lower):
+                matched = True
+                break
     target = actual if matched else accepted[0]
     # Keep punctuation as separate tokens; similarity is used only to display differences.
     tokenize = lambda s: re.findall(r"\w+|[^\w\s]|\s+", s, flags=re.UNICODE)

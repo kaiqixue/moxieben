@@ -298,6 +298,75 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(after['reviews'][0]['score'],0)
         self.assertTrue(after['reviews'][1]['uncertain'])
 
+    def test_local_crop_guard_after_timeout_and_repeated_anomaly(self):
+        task=self.post('/api/tasks',dict(name='Crop',questions=[
+            dict(number=1,kind='grammar',answer='have adopted',points=1,hint='adopt')])).json
+        sid=self.submission(task)
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks('1. maxed opted'))
+        question=self.grade(sid)['reviews'][0]
+        route=f"/api/submissions/{sid}/reviews/{question['question_id']}/visual-reread"
+        crop=dict(page_id=page['id'],box=[0,0,620,60])
+        with patch('settings.visual_review_config',return_value=dict(model='mock')):
+            with patch('settings.reread_handwriting',side_effect=TimeoutError()):
+                self.assertEqual(self.post(route,crop).status_code,502)
+            q=self.client.get(f'/api/submissions/{sid}').json['reviews'][0]
+            self.assertIn('失败',q['auto_result']['reason'])
+            with patch('settings.reread_handwriting',return_value=dict(status='readable',transcript='maxed opted')):
+                self.assertFalse(self.post(route,crop).json['can_adopt'])
+            self.assertTrue(self.client.get(f'/api/submissions/{sid}').json['reviews'][0]['uncertain'])
+            with patch('settings.reread_handwriting',return_value=dict(status='readable',transcript='have adopted')):
+                response=self.post(route,crop)
+                self.assertTrue(response.json.get('applied'),response.json)
+            self.assertEqual(self.client.get(f'/api/submissions/{sid}').json['score'],1)
+
+    def test_ood_persisted_before_reread_then_only_safe_readings_resolve(self):
+        initial=['maxed opted','ad adop']*5
+        task=self.post('/api/tasks',dict(name='OCR guard',questions=[
+            dict(number=n,kind='grammar',answer='have adopted',points=1,hint='adopt')
+            for n in range(1,len(initial)+1)])).json
+        sid=self.submission(task)
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks(*(f'{i}. {t}' for i,t in enumerate(initial,1))))
+        with patch('settings.reread_page') as model:
+            graded=self.grade(sid)
+            model.assert_not_called()
+        self.assertEqual(graded['uncertain_count'],len(initial))
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn:
+            decisions=[json.loads(r[0]) for r in conn.execute('SELECT auto_result FROM reviews WHERE submission_id=?',(sid,))]
+        self.assertEqual(len(decisions),len(initial))
+        for decision in decisions:
+            self.assertTrue(decision['uncertain'])
+            self.assertIn('OCR',decision['reason'])
+            self.assertTrue(decision['ocr_anomaly_reasons'])
+        cfg=dict(enabled=True,model='mock',api_key='synthetic',base_url='https://mock.invalid')
+        path=f'/api/submissions/{sid}/visual-reread-page'
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:cfg}):
+            with patch('settings.reread_page',side_effect=TimeoutError()):
+                failed=self.post(path,dict(page_id=page['id']))
+            self.assertEqual(failed.status_code,502)
+            self.assertTrue(failed.json['error_code'])
+            self.assertEqual(failed.json['pending'],len(initial))
+            for r in self.client.get(f'/api/submissions/{sid}').json['reviews']:
+                self.assertTrue(r['uncertain'])
+                self.assertIn('失败',r['auto_result']['reason'])
+            replies=[('ambiguous',''),('unreadable',''),('readable','maxed opted'),('readable','ad adop'),
+                     ('readable','adopted'),('readable','have adopted'),('readable','haveadopted'),
+                     ('readable','have adopteD'),('readable','have adopte')]
+            items=[dict(number=i,status=status,transcript=t) for i,(status,t) in enumerate(replies,1)]
+            with patch('settings.reread_page',return_value=items):
+                res=self.post(path,dict(page_id=page['id']))
+        self.assertEqual(res.json['resolved'],2,res.json)
+        self.assertEqual(res.json['pending'],8)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual([r['score'] for r in after['reviews']],[None]*4+[0,1]+[None]*4)
+        self.assertEqual(after['reviews'][4]['transcript'],'adopted')
+        self.assertIn('未返回',after['reviews'][-1]['auto_result']['reason'])
+        for r in after['reviews'][4:6]:
+            self.assertFalse(r['uncertain'])
+            self.assertNotIn('ocr_anomaly_reasons',r['auto_result'])
+            self.assertTrue(r['auto_result']['ai_review']['original']['ocr_anomaly_reasons'])
+
     def test_grammar_ood_anomaly_catches_implausible_ocr_reads_and_ignores_normal_wrong_answers(self):
         task=self.post('/api/tasks',{'name':'Grammar OOD','questions':[
             {'number':1,'kind':'grammar','answer':'until','points':1,'hint':''},
@@ -340,8 +409,8 @@ class AutoGradeTests(unittest.TestCase):
         blocks=self.blocks('1. favored is a kind of code','2. lunch','3. before')
         self.seed(sid,page['id'],blocks)
         graded=self.grade(sid)
-        self.assertFalse(graded['reviews'][0]['uncertain'])
-        self.assertFalse(graded['reviews'][1]['uncertain'])
+        self.assertTrue(graded['reviews'][0]['uncertain'])
+        self.assertTrue(graded['reviews'][1]['uncertain'])
         fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
         vlm_items=[
             {'number':1,'status':'ambiguous','transcript':''},
@@ -373,6 +442,13 @@ class AutoGradeTests(unittest.TestCase):
         self.assertTrue(compare('travelled', 'traveled', [], kind='grammar')['matched'])
         # Dictation (word) remains strict
         self.assertFalse(compare('favoured', 'favored', [], kind='word')['matched'])
+        # Mid-sentence lowercase grammar answers tolerate leading uppercase; sentence-initial uppercase and mid-word caps stay strict
+        self.assertTrue(compare('When', 'when', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Why', 'why', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Is favoured', 'is favored', [], kind='grammar')['matched'])
+        self.assertFalse(compare('have adopteD', 'have adopted', [], kind='grammar')['matched'])
+        self.assertFalse(compare('what', 'What', [], kind='grammar')['matched'])
+        self.assertFalse(compare('When', 'when', [], kind='word')['matched'])
 
     def test_ood_clean_wrong_replaces_garbled_ocr_and_borderline_vlm_flags_uncertain(self):
         task=self.post('/api/tasks',{'name':'Clean Wrong + Borderline','questions':[

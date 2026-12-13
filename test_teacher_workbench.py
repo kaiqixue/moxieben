@@ -66,7 +66,9 @@ class TeacherWorkbenchTests(unittest.TestCase):
         result = self.client.get(f"/api/assignments/{self.assignment['id']}/attention")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json['summary']['uncertain_questions'], 1)
-        self.assertEqual(result.json['summary']['ungraded_submissions'], 1)
+        # Papers with uncertain questions are already graded and tracked under uncertain, not double-counted as ungraded.
+        self.assertEqual(result.json['summary']['ungraded_submissions'], 0)
+        self.assertEqual(result.json['summary']['attention_count'], 1)
         self.assertEqual([(i['kind'], i['submission_id'], i['question_id']) for i in result.json['items']], [('question', sid, qid)])
         summary = self.client.get(f"/api/assignments/{self.assignment['id']}").json
         self.assertEqual(summary['counts']['completed'], 1)
