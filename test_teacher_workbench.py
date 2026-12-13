@@ -71,17 +71,54 @@ class TeacherWorkbenchTests(unittest.TestCase):
                     before = list(conn.iterdump())
                 response = self.client.get(url)
                 self.assertEqual((response.status_code, response.mimetype), (200, 'image/png'))
+                self.assertEqual(response.headers['X-Crop-Kind'], 'page' if fallback else 'local')
                 with Image.open(io.BytesIO(response.data)) as crop:
                     if fallback:
                         self.assertLess(crop.height, 1600)
                         self.assertGreater(crop.width, 100)
                         self.assertAlmostEqual(crop.width / crop.height, .75, places=2)
                     else:
-                        self.assertGreater(crop.width, 900)
-                        self.assertTrue(100 < crop.height < 600)
+                        self.assertEqual(crop.size, (282, 102))
+                        self.assertGreater(crop.getpixel((20, 50))[2], crop.getpixel((20, 50))[0])
+                        self.assertEqual(crop.getpixel((21, 50)), (255, 255, 255))
                 with self.conn() as conn:
                     self.assertEqual(list(conn.iterdump()), before)
         self.assertEqual(self.client.get(f'/api/submissions/{sid}/questions/9999/crop').status_code, 404)
+
+    def test_crop_rotation_and_full_resolution(self):
+        sid, pid = self.page(size=(1600, 1200))
+        url = f"/api/submissions/{sid}/questions/{self.task['questions'][0]['id']}/crop"
+        for angle, box, marker in [(0,[200,100,440,160],(210,110)), (90,[1440,200,1500,440],(1489,210)),
+                                   (180,[1160,1040,1400,1100],(1389,1089)), (270,[100,760,160,1000],(110,989))]:
+            with self.subTest(angle=angle), self.conn() as conn:
+                self.run_record(pid, angle)
+                image = Image.new('RGB', (1600,1200), 'white')
+                image.putpixel(marker, (255,0,0))
+                image.save(self.root / 'uploads' / conn.execute('SELECT image FROM pages').fetchone()[0])
+                conn.execute('UPDATE reviews SET regions=?', (json.dumps([dict(page_id=pid,box=box)]),))
+                conn.commit()
+                with Image.open(io.BytesIO(self.client.get(url).data)) as crop:
+                    self.assertEqual(crop.size, (282,102))
+                    self.assertEqual(crop.getpixel((31,31)), (255,0,0))
+                with Image.open(io.BytesIO(self.client.get(url+'?full=1').data)) as full:
+                    self.assertEqual(full.size, (1200,1600) if angle in (90,270) else (1600,1200))
+                    self.assertEqual(full.getpixel((210,110)), (255,0,0))
+
+    def test_quick_region_samples_and_tighter_suggestion(self):
+        from teacher_workbench import quick_rotation, question_region
+        blocks = [dict(box=[94,y,891,y+145]) for y in (226,376,546)]
+        self.assertEqual(quick_rotation(270, blocks), 0)
+        self.assertEqual(quick_rotation(270, [dict(box=[x,1087,x+344,2871]) for x in (683,992,1346)]), 270)
+        def region(size, box, suggestion=None):
+            return question_region({1:dict(id=1,width=size,height=size)},
+                dict(automatic=None,regions=json.dumps([dict(page_id=1,box=box)])), suggestion or {})
+        self.assertEqual(region(1276,[94,226,891,371])[2], (62,194,923,403))
+        self.assertEqual(region(3024,[683,1087,1027,2871])[2], (607,1011,1103,2947))
+        big = [355,425,989,1207]
+        suggestion = dict(status='readable',crop=dict(page_id=1,box=[400,500,500,530]))
+        self.assertEqual(region(1276,big,suggestion)[3], 'local')
+        self.assertEqual(region(1276,big,dict(suggestion,scope='page'))[3], 'large')
+        self.assertEqual(region(1276,big,dict(suggestion,error_code='provider'))[3], 'large')
 
     def test_attention_shows_only_current_readable_suggestion_and_public_fields(self):
         sid, pid = self.page(size=(640, 240))
@@ -101,6 +138,7 @@ class TeacherWorkbenchTests(unittest.TestCase):
         response = self.client.get(url)
         self.assertEqual(len(response.json['items']), 1)
         item = response.json['items'][0]
+        self.assertEqual(item['crop_kind'], 'page')
         expected = dict(kind='question', number=1, question_number=1, points=2, answer='receive',
                         transcript='recieve', ai_transcript='receive', ai_suggested_score=2,
                         crop_url=f'/api/submissions/{sid}/questions/{qid}/crop')

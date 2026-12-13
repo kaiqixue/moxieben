@@ -1,10 +1,11 @@
 """Read-only teacher attention queue and lossless, on-demand image previews."""
 import io
 import json
+import math
 from pathlib import Path
 
 from flask import abort, g, jsonify, request, send_file
-from PIL import Image
+from PIL import Image, ImageDraw
 import writing_grading
 
 
@@ -202,6 +203,88 @@ def preview_info(conn, pid):
     return {'display_rotation': 0, 'manually_reviewed': reviewed}
 
 
+def question_region(pages, review, suggestion):
+    """Use original pixel coordinates for both the queue hint and the crop."""
+    def valid(region):
+        if not isinstance(region, dict) or type(region.get('page_id')) is not int:
+            return False
+        page, box = pages.get(region['page_id']), region.get('box')
+        return (page and isinstance(box, list) and len(box) == 4
+                and all(type(v) in (int, float) for v in box)
+                and 0 <= box[0] < box[2] <= page['width']
+                and 0 <= box[1] < box[3] <= page['height'])
+
+    pid, boxes = None, []
+    for raw in (review['automatic'], review['regions']):
+        if not isinstance(raw, str) or not raw.lstrip().startswith('['):
+            continue
+        regions = json.loads(raw)
+        for region in regions:
+            if valid(region) and pid in (None, region['page_id']):
+                pid = region['page_id']
+                boxes.append(region['box'])
+        if boxes:
+            break
+    bounds = [op(coords) for op, coords in zip((min, min, max, max), zip(*boxes))]
+    crop = suggestion.get('crop')
+    if (suggestion.get('status') == 'readable' and not suggestion.get('error_code')
+            and suggestion.get('scope', 'question') == 'question' and valid(crop)
+            and pid in (None, crop['page_id'])):
+        box = crop['box']
+        page = pages[crop['page_id']]
+        if (not bounds or (bounds[0] <= box[0] and bounds[1] <= box[1]
+                           and bounds[2] >= box[2] and bounds[3] >= box[3] and box != bounds)):
+            if (box[2]-box[0])*(box[3]-box[1]) < page['width']*page['height']:
+                pid, boxes, bounds = page['id'], [box], box
+    if not boxes:
+        return next(iter(pages.values()), None), [], None, 'page'
+    page = pages[pid]
+    x, y, right, bottom = bounds
+    large = (right-x)*(bottom-y) > .15*page['width']*page['height']
+    pad = max(4, round(min(.35*min(right-x, bottom-y), .025*min(page['width'], page['height']))))
+    rect = (max(0, math.floor(x)-pad), max(0, math.floor(y)-pad),
+            min(page['width'], math.ceil(right)+pad), min(page['height'], math.ceil(bottom)+pad))
+    return page, boxes, rect, 'large' if large else 'local'
+
+
+def quick_rotation(angle, blocks):
+    # A mistaken quarter turn makes horizontal paragraphs vertical. Only override
+    # with a strong page-wide consensus, using reading order for the direction.
+    lines = []
+    for block in blocks:
+        box = block.get('box') if isinstance(block, dict) else None
+        if isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box):
+            x, y, r, b = box
+            if 0 < 2*(b-y) <= r-x:
+                lines.append((False, y+b))
+            elif 0 < 2*(r-x) <= b-y:
+                lines.append((True, x+r))
+    sideways = angle in (90, 270)
+    positions = [pos for vertical, pos in lines if vertical != sideways]
+    if len(positions) >= max(3, .75*len(lines)):
+        forward = positions[-1] > positions[0]
+        return (0 if forward else 180) if sideways else (270 if forward else 90)
+    return angle
+
+
+def quick_image(source, boxes, rect, angle, full):
+    if full or not boxes:
+        image = source
+        if not full:
+            image.thumbnail((960, 960))
+    else:
+        image = source.crop(rect).convert('RGB')
+        draw = ImageDraw.Draw(image, 'RGBA')
+        stroke = max(2, round(max(image.size)/175))
+        for x, y, r, b in boxes:
+            draw.rectangle((x-rect[0]-stroke, y-rect[1]-stroke, r-rect[0]+stroke-1, b-rect[1]+stroke-1),
+                           outline=(0, 125, 235, 195), width=stroke)
+    if angle:
+        image = image.rotate(angle, expand=True)
+    image.info.clear()
+    return image
+
+
 def register(app, db, row, submission_detail, uploads, submission_summaries):
     def attention_response(conn, assignment_ids, submissions):
         conn.execute('BEGIN')
@@ -213,14 +296,24 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
         if pending:
             # Only full reviews can verify a suggestion against the current page and review history.
             marks = ','.join('?' for _ in pending)
+            current = {}
             for sid, in conn.execute(f'SELECT DISTINCT submission_id FROM visual_suggestions WHERE submission_id IN ({marks})',
                                      list(pending)):
                 suggestions = submission_detail(conn, sid).get('visual_suggestions', {})
+                current[sid] = suggestions
                 for qid, item in pending[sid].items():
                     suggestion = suggestions.get(qid, {})
                     if suggestion.get('status') == 'readable' and not suggestion.get('error_code'):
                         item.update(ai_transcript=suggestion['transcript'],
                                     ai_suggested_score=suggestion.get('suggested_score'))
+            pages = {sid: {} for sid in pending}
+            for p in conn.execute(f'SELECT id,submission_id,width,height FROM pages WHERE submission_id IN ({marks}) ORDER BY id', list(pending)):
+                pages[p['submission_id']][p['id']] = p
+            for r in conn.execute(f"""SELECT submission_id,question_id,regions,json_extract(auto_result,'$.regions') AS automatic
+                                      FROM reviews WHERE submission_id IN ({marks})""", list(pending)):
+                sid, qid = r['submission_id'], r['question_id']
+                if qid in pending[sid]:
+                    pending[sid][qid]['crop_kind'] = question_region(pages[sid], r, current.get(sid, {}).get(qid, {}))[3]
         return jsonify(summary=snapshot['summary'], items=snapshot['items'])
 
     @app.get('/api/workbench/assignments')

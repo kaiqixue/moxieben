@@ -306,13 +306,20 @@ details[open]>.class-details-summary{border-bottom:1px solid var(--border)}
 .quick-group{margin-top:22px;overflow-wrap:anywhere}
 .quick-group h3{margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--surface-accent);font-size:15px;font-weight:550}
 .quick-group h3 strong,.quick-suggestion{color:var(--accent-primary)}
-.quick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:14px}
+.quick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px}
 .quick-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px;background:var(--surface-page);border:1px solid var(--border);border-radius:var(--radius)}
 .quick-card p{margin:0}
-.quick-crop{display:block;overflow:hidden;background:var(--surface-panel);border:1px solid var(--border);border-radius:8px;text-align:right;font-size:12px}
+.quick-crop{display:block;padding:0;cursor:zoom-in;background:var(--surface-panel);border:1px solid var(--border);border-radius:8px;color:var(--accent-primary);font-size:13px}
 .quick-crop:hover{border-color:var(--accent-primary)}
-.quick-crop img{display:block;width:100%;height:132px;object-fit:contain;text-align:center}
-.quick-crop span{display:inline-block;padding:2px 8px}
+.quick-crop img{display:block;width:100%;height:216px;object-fit:contain}
+.quick-crop span{display:block;padding:6px 8px}
+.quick-paper{align-self:flex-end;line-height:1.6;padding:4px;font-size:14px}
+.quick-view[open]{display:flex;flex-direction:column;gap:8px;width:min(96vw,1400px);height:92dvh;padding:14px;overflow-wrap:anywhere}
+.quick-view strong{margin-right:auto}
+.quick-view [role=alert]:empty{display:none}
+.quick-scroll{flex:1;min-height:120px;background:var(--surface-panel);overflow:auto;overscroll-behavior:contain;display:grid}
+.quick-scroll>div{position:relative;margin:auto;overflow:hidden}
+.quick-scroll img{position:absolute;top:50%;left:50%;max-width:none;height:auto}
 .quick-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px}
 .quick-actions .btn{flex:1;padding-inline:6px;min-height:40px}
 .identity-attention{display:block}

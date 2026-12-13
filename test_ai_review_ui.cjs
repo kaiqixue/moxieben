@@ -48,7 +48,7 @@ vm.runInContext(`
   context.document.createElement=()=>({set innerHTML(html){this.content=html;}});
   panel.replaceChildren=html=>panel.innerHTML=html;
   const question=(sid,n)=>({kind:'question',id:`question:${sid}:${n}`,submission_id:sid,question_id:n,
-    question_number:n,student_name:'学生'+sid,student_code:'0'+sid,answer:'until',points:1.5,
+    question_number:n,student_name:'学生'+sid,student_code:'0'+sid,answer:'until',points:1.5,crop_kind:n===10?'page':'large',
     transcript:'unti',ai_transcript:'until',ai_suggested_score:1.5,crop_url:`/api/submissions/${sid}/questions/${n}/crop`});
   context.queue={items:[question(1,10),question(1,2),question(2,2),{kind:'ungraded',student_name:'待批学生'}],
     summary:{attention_count:4,uncertain_questions:3,uncertain_submissions:2,ungraded_submissions:1,failed_submissions:0,identity_photos:0}};
@@ -60,6 +60,44 @@ vm.runInContext(`
   assert.match(panel.innerHTML,/判对 · 1.5 分/);
   assert.match(panel.innerHTML,/AI 复读/);
   assert.equal((panel.innerHTML.match(/data-quick-review=/g)||[]).length,9);
+  assert.match(panel.innerHTML,/<button type="button" class="quick-crop"/);
+  assert.match(panel.innerHTML,/区域较大，点击图片放大核对/);
+  assert.match(panel.innerHTML,/未定位，显示整页/);
+  assert.match(panel.innerHTML,/打开完整答卷 ↗/);
+  const css=fs.readFileSync('static/style.css','utf8');
+  assert.match(css,/\.quick-grid\{[^}]*420px/);
+  assert.match(css,/\.quick-crop img\{[^}]*height:216px/);
+  const template=context.document.createElement;
+  const img={naturalWidth:800,naturalHeight:200,parentElement:{style:{}},style:{}};
+  const dialog={tagName:'DIALOG',dataset:{},children:[],setAttribute(){},append(node){this.children.push(node);},
+    showModal(){this.open=true;},close(){this.open=false;this.onclose();},remove(){this.removed=true;}};
+  context.document.createElement=tag=>tag==='dialog'?dialog:template();
+  context.ResizeObserver=class{observe(){}disconnect(){}};
+  elements.set('#assignment-attention',{append(node){assert.equal(node,dialog);}});
+  elements.set('.quick-scroll',{clientWidth:600,clientHeight:400});
+  elements.set('img',img);
+  elements.set('[role="alert"]',{});
+  elements.set('[data-tool="page"]',{});
+  for(const selector of ['.quick-actions','.quick-paper'])elements.set(selector,{cloneNode:()=>selector});
+  const trigger={closest:()=>({dataset:{attentionItem:'question:1:2'}})};
+  click({target:{closest:s=>s==='.quick-crop'?trigger:null}});
+  assert.equal(dialog.open,true);
+  assert.deepEqual(dialog.children,['.quick-actions','.quick-paper']);
+  const tool=tool=>dialog.onclick({target:{dataset:{tool},closest:()=>null}});
+  img.onload();
+  assert.equal(img.style.width,'600px');
+  tool('in');
+  assert.equal(img.style.width,'900px');
+  tool('out');
+  tool('turn');
+  assert.match(img.style.transform,/rotate\(90deg\)/);
+  assert.equal(img.parentElement.style.height,'400px');
+  tool('page');
+  assert.equal(img.src,'/api/submissions/1/questions/2/crop?full=1');
+  tool('page');
+  assert.equal(img.src,'/api/submissions/1/questions/2/crop');
+  assert.match(context.location.search,/parallel/);
+  console.log('PASS: quick card hints, modal controls, full page and rotation');
   const posts=[];
   context.toast=message=>assert.equal(message,'保存失败');
   context.setButtonBusy=()=>{};
@@ -68,11 +106,14 @@ vm.runInContext(`
     if(posts.length===1)throw Error('保存失败');
     return {recognition:{state:'completed'}};
   };
-  const verdict={dataset:{quickReview:'blank'},closest:()=>({dataset:{attentionItem:'question:1:2'}})};
+  const verdict={dataset:{quickReview:'blank'},closest:()=>dialog};
   const save=()=>click({target:{closest:s=>s==='[data-quick-review]'?verdict:null}});
   await save();
+  assert.equal(dialog.open,true);
+  assert.equal(elements.get('[role="alert"]').textContent,'保存失败');
   assert.equal(context.queue.summary.attention_count,4);
   await Promise.all([save(),save()]);
+  assert.equal(dialog.removed,true);
   assert.equal(posts.length,2);
   assert.equal(posts[1][0],'/api/submissions/1/reviews/2');
   assert.deepEqual({...posts[1][1].body},{quick_decision:'blank',confirmed:true,confirmed_blank:true,score_override:0});

@@ -100,17 +100,80 @@ const Workspace=(()=>{
     const locked=savingReviews.has(item.id)||classUI.data.archived||classUI.data.class_archived;
     return `<article class="quick-card" data-attention-item="${escapeHTML(item.id)}">
       <div><strong>${name}</strong> <span class="muted">${escapeHTML(item.student_code)}</span></div>
-      <a data-nav class="quick-crop" href="${escapeHTML(href)}" title="查看完整答卷">
+      <button type="button" class="quick-crop" title="放大核对">
         <img loading="lazy" decoding="async" src="${escapeHTML(item.crop_url)}" alt="${name}的作答原图">
-        <span>查看完整答卷 ↗</span>
-      </a>
+        <span>${item.crop_kind==='page'?'未定位，显示整页 · ':item.crop_kind==='large'?'区域较大，':''}点击图片放大核对</span>
+      </button>
       <p>当前识别 · <strong>${reading}</strong></p>
       ${hint?`<p class="tiny status-warning">${hint}</p>`:''}
       ${ai}
       ${item.quick_review===false?`<a class="btn small" data-nav href="${escapeHTML(href)}">打开评分面板</a>`:
         `<div class="quick-actions">${[['correct','判对',item.points,'primary'],['incorrect','判错',0,'danger'],['blank','未作答',0,'']].map(([decision,label,score,style])=>
           `<button type="button" class="btn small ${style}" data-quick-review="${decision}" ${locked?'disabled':''}>${label} · ${numberText(score)} 分</button>`).join('')}</div>`}
+      <a class="quick-paper" data-nav href="${escapeHTML(href)}">打开完整答卷 ↗</a>
     </article>`;
+  }
+  function openQuickImage(trigger){
+    const card=trigger.closest('[data-attention-item]'),id=card.dataset.attentionItem;
+    const item=classUI.attention.items.find(i=>i.id===id);
+    if(!item||savingReviews.has(id))return;
+    const dialog=document.createElement('dialog');
+    dialog.className='quick-view';
+    dialog.dataset.attentionItem=id;
+    dialog.setAttribute('aria-labelledby','quick-title');
+    dialog.innerHTML=`<div class="button-row">
+      <strong id="quick-title">${escapeHTML(item.student_name||item.student_code)} · 第 ${escapeHTML(item.question_number)} 题 · 标准答案 ${escapeHTML(item.answer||'见评分面板')}</strong>
+      <button class="btn small" data-tool="out">缩小</button><button class="btn small" data-tool="in">放大</button>
+      <button class="btn small" data-tool="turn">旋转 90°</button>
+      <button class="btn small" data-tool="page">查看整页</button>
+      <button class="btn small" data-tool="close" autofocus>关闭</button></div>
+      <div class="quick-scroll"><div><img alt="作答原图"></div></div>
+      <div role="alert"></div>`;
+    const actions=$('.quick-actions',card);
+    if(actions)dialog.append(actions.cloneNode(true));
+    dialog.append($('.quick-paper',card).cloneNode(true));
+    $('#assignment-attention').append(dialog);
+    const viewport=$('.quick-scroll',dialog),img=$('img',dialog),error=$('[role="alert"]',dialog);
+    let zoom=1,angle=0,full=item.crop_kind==='page';
+    function fit(){
+      if(!img.naturalWidth)return;
+      const sideways=angle%180!==0;
+      const w=sideways?img.naturalHeight:img.naturalWidth,h=sideways?img.naturalWidth:img.naturalHeight;
+      const scale=zoom*Math.min(viewport.clientWidth/w,viewport.clientHeight/h);
+      img.parentElement.style.width=w*scale+'px';
+      img.parentElement.style.height=h*scale+'px';
+      img.style.width=img.naturalWidth*scale+'px';
+      img.style.transform=`translate(-50%,-50%) rotate(${angle}deg)`;
+      viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
+      viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;
+    }
+    const page=$('[data-tool="page"]',dialog);
+    page.hidden=item.crop_kind==='page';
+    function load(){
+      zoom=1;
+      error.textContent='';
+      page.textContent=full?'查看局部':'查看整页';
+      img.src=item.crop_url+(full?'?full=1':'');
+    }
+    img.onload=fit;
+    img.onerror=()=>error.textContent='图片加载失败，请打开完整答卷核对。';
+    dialog.onclick=e=>{
+      if(e.target.closest('a'))return dialog.close();
+      switch(e.target.dataset.tool){
+        case 'close':return dialog.close();
+        case 'page':full=!full;return load();
+        case 'in':zoom=Math.min(8,zoom*1.5);break;
+        case 'out':zoom=Math.max(1,zoom/1.5);break;
+        case 'turn':angle=(angle+90)%360;break;
+        default:return;
+      }
+      fit();
+    };
+    const observer=new ResizeObserver(fit);
+    observer.observe(viewport);
+    dialog.onclose=()=>{observer.disconnect();dialog.remove();};
+    dialog.showModal();
+    load();
   }
   function quickGroups(items){
     const groups=new Map();
@@ -130,7 +193,8 @@ const Workspace=(()=>{
     const item=classUI.attention?.items.find(i=>i.id===id),version=state.routeVersion;
     if(!item||savingReviews.has(id)||state.busy)return;
     savingReviews.add(id);
-    $$('button',card).forEach(b=>b.disabled=true);
+    const modal=card.tagName==='DIALOG';
+    $$('[data-quick-review]',card).forEach(b=>b.disabled=true);
     setButtonBusy(button,true);
     const decision=button.dataset.quickReview;
     let saved;
@@ -141,12 +205,19 @@ const Workspace=(()=>{
     }catch(error){
       savingReviews.delete(id);
       if(version===state.routeVersion){
-        attention(classUI.attention,true);
-        toast(error.message,true);
+        if(modal&&card.open){
+          $('[role="alert"]',card).textContent=error.message;
+          $$('[data-quick-review]',card).forEach(b=>b.disabled=false);
+          setButtonBusy(button,false);
+        }else{
+          attention(classUI.attention,true);
+          toast(error.message,true);
+        }
       }
       return;
     }
-    if(card.isConnected&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    if(modal)card.close();
+    else if(card.isConnected&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
       await card.animate([{opacity:1},{opacity:0,transform:'translateY(-6px)'}],{duration:160,fill:'forwards'}).finished.catch(()=>{});
     }
     savingReviews.delete(id);
@@ -407,6 +478,8 @@ const Workspace=(()=>{
     if(view){updateAttention('view',view.dataset.attentionView==='parallel'?'parallel':'');return;}
     const verdict=e.target.closest('[data-quick-review]');
     if(verdict)return saveQuickReview(verdict);
+    const crop=e.target.closest('.quick-crop');
+    if(crop)return openQuickImage(crop);
     const card=e.target.closest('[data-card-save],[data-card-clear]');
     if(card){const box=$('[data-card-format]');if(card.hasAttribute('data-card-clear')){if(confirm('清除后打印的是原有完整学号栏，确定吗？'))saveCard(card,{clear:true});}else saveCard(card,{entry_mode:box.querySelector('[name=entry_mode]').value,id_length:Number(box.querySelector('[name=id_length]').value),id_prefix:box.querySelector('[name=id_prefix]').value.trim()});return;}
     const b=e.target.closest('[data-workspace-upload],[data-upload-retry],[data-upload-check],[data-upload-resend],[data-upload-remove],[data-upload-cancel-target]');if(!b||state.busy)return;

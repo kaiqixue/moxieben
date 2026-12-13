@@ -1142,51 +1142,36 @@ def create_app(config=None):
 
     @app.get('/api/submissions/<int:sid>/questions/<int:qid>/crop')
     def question_crop(sid, qid):
-        from ai_localization import original_box
         with db() as conn:
+            conn.execute('BEGIN')
             submission = row(conn, 'submissions', sid)
-            review = conn.execute('''SELECT r.auto_result,r.regions FROM reviews r
+            review = conn.execute('''SELECT json_extract(r.auto_result,'$.regions') AS automatic,r.regions FROM reviews r
                 JOIN questions q ON q.id=r.question_id
                 WHERE r.submission_id=? AND q.id=? AND q.task_id=?''',
                 (sid, qid, submission['task_id'])).fetchone()
             pages = {p['id']: p for p in conn.execute(
-                'SELECT id,image,width,height FROM pages WHERE submission_id=? ORDER BY id', (sid,))}
+                'SELECT id,image,width,height,blocks FROM pages WHERE submission_id=? ORDER BY id', (sid,))}
             if not review or not pages:
                 abort(404)
-            boxes, pid = [], None
-            for regions in ((json.loads(review['auto_result']) or {}).get('regions'), json.loads(review['regions'])):
-                if not isinstance(regions, list):
-                    continue
-                for region in regions:
-                    if not isinstance(region, dict) or type(region.get('page_id')) is not int:
-                        continue
-                    page = pages.get(region['page_id'])
-                    box = region.get('box')
-                    if (page and pid in (None, page['id']) and isinstance(box, list) and len(box) == 4
-                            and all(type(v) in (int, float) for v in box)
-                            and 0 <= box[0] < box[2] <= page['width']
-                            and 0 <= box[1] < box[3] <= page['height']):
-                        boxes.append(box)
-                        pid = page['id']
-                if boxes:
-                    break
-            page = pages[pid] if boxes else next(iter(pages.values()))
+            suggestion = {}
+            latest = conn.execute('''SELECT json_extract(result,'$.scope') FROM visual_suggestions
+                WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1''', (sid, qid)).fetchone()
+            if latest and latest[0] != 'page':
+                suggestion = submission_detail(conn, sid).get('visual_suggestions', {}).get(qid, {})
+            page, boxes, rect, kind = teacher_workbench.question_region(pages, review, suggestion)
             angle = teacher_workbench.preview_info(conn, page['id'])['display_rotation']
-        crop = None
-        if boxes:
-            # Pad in reading orientation so the right margin stays visible on sideways photos.
-            w, h = page['width'], page['height']
-            width, height = (h, w) if angle in (90, 270) else (w, h)
-            left, top, _, bottom = zip(*(original_box(b, width, height, -angle % 360) for b in boxes))
-            pad = max(height * .03, min(height * .07, max(bottom) - min(top)))
-            strip = [max(0, math.floor(min(left) - width * .07)), max(0, math.floor(min(top) - pad)),
-                     width, min(height, math.ceil(max(bottom) + pad))]
-            crop = original_box(strip, w, h, angle)
+            angle = teacher_workbench.quick_rotation(angle, json.loads(page['blocks']))
+        output = io.BytesIO()
         try:
-            png = visual_crop_png(page['image'], crop, angle, thumbnail=not boxes)
+            with Image.open(uploads / page['image']) as source:
+                image = teacher_workbench.quick_image(source, boxes, rect, angle, request.args.get('full') == '1')
+                image.save(output, 'PNG')
         except (OSError, ValueError):
             abort(404)
-        return send_file(io.BytesIO(png), mimetype='image/png')
+        output.seek(0)
+        response = send_file(output, mimetype='image/png')
+        response.headers['X-Crop-Kind'] = kind
+        return response
 
     def visual_overlaps(box, other):
         return (box[0] < other[2] and box[2] > other[0]
