@@ -175,18 +175,38 @@ def validate(value):
     return value
 
 
+def audit_translation_rubric(value):
+    try:
+        definition=validate(value)
+        if definition['question_type']!='translation':
+            raise ValueError('需要翻译标准')
+    except (TypeError, ValueError, KeyError) as exc:
+        return dict(errors=[str(exc)],warnings=[])
+    return _audit_validated_translation(definition)
+
+
+def _audit_validated_translation(definition):
+    from translation_grading import audit_translation_rubric as audit, placeholder
+    policy=definition['policy']
+    result=audit(dict(criteria=policy['criteria']),policy['source_text'],cents_to_points(definition['total_score_cents']))
+    for dimension,bands in definition['score_bands'].items():
+        if any(placeholder(b['description']) for b in bands):
+            result['errors'].append(f'{dimension} 发布前请替换占位档位并审核具体表现描述')
+    return result
+
+
 def validate_for_publish(value):
     """Publishing quality only; legacy versions and incomplete drafts remain readable."""
     value=validate(value)
+    if value['question_type']=='translation':
+        audit=_audit_validated_translation(value)
+        if audit['errors']:
+            raise ValueError('；'.join(audit['errors']))
+        return value
     for entries in value['score_bands'].values():
         for band in entries:
             if any(t in band['description'] for t in ('请教师填写','待教师审核','待补充','占位')):
                 raise ValueError('发布前请替换占位档位并审核具体表现描述')
-    if value['question_type']=='translation':
-        # ponytail: every funded criterion has a source anchor; refine per criterion only if tasks require it.
-        for criterion in value['policy']['criteria']:
-            if criterion['max_points_cents'] and not criterion.get('source_span'):
-                raise ValueError('发布前请补齐翻译单元的中文来源锚点')
     return value
 
 
@@ -365,7 +385,10 @@ def register(app,db,row,stamp):
               published_at=CASE WHEN ?='published' THEN ? ELSE published_at END
               WHERE scoring_standard_id=? AND version=?""",
               (target[1],target[1],owner(),target[1],note,target[1],stamp(),sid,version))
-            return jsonify(standard=load(conn,sid,version,owner()))
+            result=dict(standard=load(conn,sid,version,owner()))
+            if record['question_type']=='translation' and action in ('review','publish'):
+                result['audit']=audit_translation_rubric(record['definition'])
+            return jsonify(result)
 
     @app.get('/api/questions/<int:qid>/scoring-standard')
     def question_scoring_standard(qid):

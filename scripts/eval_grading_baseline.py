@@ -236,6 +236,53 @@ def evaluate(rows, base, source):
     return groups
 
 
+def phase3_replay():
+    """Construct receipts independently of the demo's labels and candidate scores."""
+    import practice_direct as direct
+    import translation_grading as grading
+    from practice_prompt import quick_definition
+
+    rows = {r['id']: r for r in json.loads(DEMO.read_text(encoding='utf8'))['samples']
+            if r['kind']=='translation'}
+    receipts = {}
+    for ident, source, answer, grammar in [
+            ('t1', '她喜欢阅读。', 'Reading is something she enjoys.', 100),
+            ('t2', '她昨天回家了。', 'She goes home yesterday.', 25),
+            ('t4', '他昨天去上学了。', 'He walks to school yesterday.', 25)]:
+        q = dict(scoring_mode='translation', kind='sentence', source_text=source, points=10, answer='')
+        definition = direct.definition(q)
+        raw = dict(score_unit='percent', scores=dict(semantic=100, grammar=grammar, expression=100),
+                   reasons=dict(semantic='equivalent', expression='自然',
+                                grammar='正确' if grammar==100 else '[root=tense] 过去时间误用现在时'),
+                   core_reversal=False, unreadable=False)
+        receipts[ident] = (definition, answer, raw)
+
+    source = '如果明天下雨，我们就留在家里。'
+    answer = 'We will stay home.'
+    definition = quick_definition(dict(scoring_mode='translation', source_text=source, points=10), '')
+    raw = dict(semantic_units=[dict(unit_id='meaning', verdict='partial', level='partial',
+                root_cause_id='condition', evidence=dict(quote=answer,start=0,end=len(answer)), explanation='遗漏条件')],
+               language_errors=[dict(error_id='e1',root_cause_id='condition',error_type='omission',
+                severity='major',student_quote='',start=0,end=0,source_quote='如果明天下雨',source_start=0,
+                source_end=6,explanation='遗漏条件',suggestion='If it rains tomorrow,',related_semantic_unit='meaning')],
+               acceptable_variants=[],overall_feedback='补全条件',uncertainty=[],needs_teacher_review=False)
+    receipts['t3'] = (definition, answer, raw)
+    if rows.keys()!=receipts.keys():
+        raise ValueError('合成翻译样本与协议回放不匹配')
+    for ident, (definition, answer, raw) in receipts.items():
+        result = grading.score_v2_response(raw, definition, answer, definition['policy']['source_text'])
+        score = result['suggested_score']
+        rows[ident]['text'] = dict(scores=[] if score is None else [score], review=not result['can_adopt'])
+        rows[ident]['note'] += ' · ' + definition['source_metadata']['source_version']
+        del rows[ident]['image']
+    groups = evaluate(list(rows.values()), DEMO.parent, 'synthetic_demo')
+    group = groups['synthetic_demo / translation / text']
+    group['phase3'] = True
+    group['receipts'] = {key:dict(standard=d,student_answer=text,response=raw)
+                         for key,(d,text,raw) in receipts.items()}
+    return groups
+
+
 def dataset(path, candidate):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     if data['source'] not in ('synthetic_demo', 'anonymized'):
@@ -293,6 +340,10 @@ synthetic_demo 为合成演示，不代表生产效果。— 表示无可用数�
         heading = {'grammar':'语法填空','translation':'翻译','essay':'作文'}[kind]
         path = '原图 → 出分' if mode=='image' else '人工校对文本 → 出分'
         out.append(f'<section><h2>{heading} · {path}</h2><p><b>{escape(source)}</b></p>')
+        if b.get('phase3'):
+            out.append('<aside>阶段 3 · synthetic_demo。仅对照合成翻译文本。基线只有分数，没有原始回执。'
+                       '本次按样本说明构造输入和响应，重放百分制与逐单元协议，未调用模型或识图。'
+                       't4 假定涂改已核对。差值不能归因为模型改善，未生成预测档位或重复评分。</aside>')
         if b.get('replay'):
             out.append('<aside>阶段 2 使用历史整页及局部 OCR 块重提取，按当前规则重算，教师判分仅作对照。'
                        '未调用模型。包含基线保存后已有规则的收益。段落框变小不代表已精确到单空。'
@@ -343,11 +394,25 @@ def main():
     parser.add_argument('--db', type=Path, help='只读语法库，单独指定时不含演示集')
     parser.add_argument('--samples', type=Path, help='脱敏或演示 JSON，单独指定时不读取数据库')
     parser.add_argument('--candidate', action='store_true')
+    parser.add_argument('--phase3', action='store_true', help='离线重放合成翻译协议并生成文本对比报告')
     parser.add_argument('--phase2', action='store_true', help='仅重放本地语法机器证据，另存 phase2-candidate.json')
     parser.add_argument('--compare', nargs=2, type=Path)
     parser.add_argument('--out', type=Path, default=ROOT/'outputs/eval-baseline')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.phase3:
+        if args.phase2 or args.compare or args.samples or args.candidate or args.db:
+            parser.error('--phase3 仅与 --out 配合使用')
+        baseline = json.loads((ROOT/'outputs/eval-baseline/baseline.json').read_text(encoding='utf8'))
+        groups = phase3_replay()
+        html = report({key:baseline[key] for key in groups}, groups)
+        path = args.out/'phase3-candidate.json'
+        path.write_text(json.dumps(groups,ensure_ascii=False,indent=2),encoding='utf8')
+        folder = args.out/'phase3-compare'
+        folder.mkdir(exist_ok=True)
+        (folder/'report.html').write_text(html,encoding='utf8')
+        print(path, folder/'report.html')
+        return
     if args.phase2:
         if args.compare or args.samples or args.candidate:
             parser.error('--phase2 仅与 --db 和 --out 配合使用')

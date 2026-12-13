@@ -115,7 +115,7 @@ def migrate(database):
 
 
 def register(app, db, row, stamp, detail):
-    from translation_grading import validate_rubric, score_response, rubric_prompt, grading_prompt
+    from translation_grading import validate_rubric, score_response, rubric_prompt, grading_prompt, acceptable_references, audit_translation_rubric
     endpoints_before = set(app.view_functions)
 
     def body():
@@ -180,7 +180,8 @@ def register(app, db, row, stamp, detail):
         return sub, q, dict(review)
 
     def input_snapshot(sub, q, review, rubric):
-        return dict(question=qsnapshot(q), rubric_id=rubric['id'], answer=review['transcript'],
+        # References change suggestions, not the identity of the published rubric.
+        return dict(question=dict(qsnapshot(q), variants=acceptable_references(q)), rubric_id=rubric['id'], answer=review['transcript'],
                     revision=review['translation_revision'], regions=review['regions'],
                     confirmed_blank=review['confirmed_blank'], assignment_student_id=sub.get('assignment_student_id'),
                     owner_id=sub.get('owner_id'), ocr_status=sub.get('grading_state'),
@@ -230,7 +231,7 @@ def register(app, db, row, stamp, detail):
                       'failed' if last and last['state'] in ('failed','unknown') else
                       ('awaiting_confirmation' if ai.get('can_adopt') else 'ai_anomaly') if ai and not ai['stale'] else 'waiting')
             output.append(dict(question_id=q['id'], number=q['number'], source_text=q['source_text'],
-                reference_answer=q['answer'], requirements=q['translation_requirements'], points=q['points'],
+                reference_answer=q['answer'], acceptable_references=acceptable_references(q), requirements=q['translation_requirements'], points=q['points'],
                 student_answer=review['transcript'], confirmed_blank=bool(review['confirmed_blank']), revision=review['translation_revision'],
                 rubric=rubric_dto(rubric), ai_result=ai, latest_attempt=run_dto(conn,last,sub,q,review,rubric),
                 teacher_confirmation=json.loads(review['translation_meta']) if review['confirmed'] else None,
@@ -244,8 +245,27 @@ def register(app, db, row, stamp, detail):
     @app.get('/api/questions/<int:qid>/translation-rubric')
     def translation_rubric(qid):
         with db() as conn:
-            question(conn,qid)
-            return jsonify(rubric=rubric_dto(latest_rubric(conn,qid)))
+            q=question(conn,qid)
+            return jsonify(rubric=rubric_dto(latest_rubric(conn,qid)),acceptable_references=acceptable_references(q))
+
+    @app.post('/api/questions/<int:qid>/translation-references')
+    def translation_reference_add(qid):
+        value=body()
+        ref=value.get('reference')
+        if set(value)!={'reference'} or not isinstance(ref,str) or not 1<=len(ref.strip())<=4000:
+            abort(400,description='请明确填写一条可接受参考译法，最多4000字。')
+        ref=ref.strip()
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            q=question(conn,qid)
+            writable(conn,task_id=q['task_id'])
+            refs=acceptable_references(q)
+            if ref not in refs and ref!=q['answer'].strip():
+                if len(refs)>=20:
+                    abort(400,description='每题最多保存20条可接受参考译法。')
+                refs.append(ref)
+                conn.execute('UPDATE questions SET variants=? WHERE id=? AND task_id=?',(dumps(refs),qid,q['task_id']))
+            return jsonify(question_id=qid,acceptable_references=refs)
 
     @app.post('/api/questions/<int:qid>/translation-rubrics')
     def translation_publish(qid):
@@ -261,11 +281,14 @@ def register(app, db, row, stamp, detail):
                 abort(409, description='细则版本已经变化，请刷新。')
             if conn.execute("SELECT 1 FROM grading_jobs WHERE state IN ('queued','running','interrupted') AND (task_id=? OR assignment_id IN (SELECT id FROM assignments WHERE task_id=?))",(q['task_id'],q['task_id'])).fetchone():
                 abort(409,description='请等待相关后台任务结束后发布细则。')
+            audit=audit_translation_rubric(value.get('rubric'),q['source_text'],q['points'])
+            if audit['errors']:
+                abort(400,description='；'.join(audit['errors']))
             try:
                 record = publish(conn,q,value.get('rubric'),'teacher')
             except ValueError:
                 abort(400, description='细则结构或分值预算无效。')
-            return jsonify(rubric=rubric_dto(record)),201
+            return jsonify(rubric=rubric_dto(record),audit=audit),201
 
     def wants_contract():
         try:
@@ -655,11 +678,20 @@ def register(app, db, row, stamp, detail):
             try:
                 raw=app.extensions['translation_model'](rubric_prompt(q))
                 value=validate_rubric(raw,q['points'])
+                # Legacy AI returned one holistic criterion per dimension without any spans.
+                criteria=value['criteria']
+                if (all('source_span' not in c for c in criteria)
+                        and len({c['dimension'] for c in criteria})==len(criteria)):
+                    for c in criteria:
+                        c['source_span']=dict(start=0,end=len(q['source_text']),text=q['source_text'])
+                audit=audit_translation_rubric(value,q['source_text'],q['points'])
+                if audit['errors']:
+                    raise ValueError('；'.join(audit['errors']))
                 with db() as conn:
                     conn.execute('BEGIN IMMEDIATE')
                     current=question(conn,qid)
                     writable(conn,task_id=q['task_id'])
-                    if digest(qsnapshot(current))!=digest(qsnapshot(q)):
+                    if qsnapshot(current)!=qsnapshot(q) or acceptable_references(current)!=acceptable_references(q):
                         raise ValueError('question changed')
                     rubric=publish(conn,current,value,'ai')
                     options.pop('rubric_requesting',None)

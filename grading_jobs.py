@@ -548,7 +548,7 @@ class GradingJobs:
                     ).fetchall()
                     if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
                         is_pure_writing_ai = True
-            if is_pure_writing_ai:
+            if is_pure_writing_ai and self.app.extensions.get('classroom_photo_transcribe'):
                 has_errors = bool(json.loads(job['errors']))
                 self.save(job, state='done', completed=len(ids),
                           message='手写照片识图转写结束（部分失败，请核对），已自动派发可评分答卷。' if has_errors else '手写照片识图转写完成，已自动启动全班 AI 批量评分。')
