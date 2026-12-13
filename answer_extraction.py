@@ -285,6 +285,45 @@ def answer_diagnostics(questions, pages):
     return diagnostics
 
 
+def refine_grammar_region(question, pages, item):
+    """Use this sheet's numbered span, never the position of a different sheet."""
+    regions = item['regions']
+    if question['kind'] != 'grammar' or not regions or any(r != regions[0] for r in regions):
+        return
+    region = regions[0]
+    page = next((p for p in pages if p['id'] == region['page_id']), None)
+    if not page or page.get('answer_layout') == 'separate' or sum(
+            number_occurrences(p).count(question['number']) for p in pages) != 1:
+        return
+    w, h = page['width'], page['height']
+    x, y, right, bottom = region['box']
+    if (right-x)*(bottom-y) <= .15*w*h:
+        return
+    diagnostics = {}
+    hits = grammar_candidates([question], [page], diagnostics)
+    # Even an OCR-empty blank has a verified marker and printed suffix.
+    span = (hits[0] if hits else diagnostics[question['question_id']])['regions']
+    if not span and question.get('hint'):
+        # A garbled answer can fail extraction while both printed anchors survive.
+        pattern = rf'[（(]\s*{question["number"]}\s*[)）][^\d]{{0,100}}[（(]\s*{re.escape(question["hint"])}\s*[)）]'
+        span = [dict(box=b['box'], block_ids=[b['id']]) for b in page['blocks']
+                if re.search(pattern, plain_ocr(b['text']), re.I)]
+    if not span:
+        return
+    boxes = [r['box'] for r in span]
+    # Pad all sides in original pixels so rotated insertions above/right survive.
+    pad = max(16, round(min(w, h)*.02))
+    box = [max(0, min(b[0] for b in boxes)-pad), max(0, min(b[1] for b in boxes)-pad),
+           min(w, max(b[2] for b in boxes)+pad), min(h, max(b[3] for b in boxes)+pad)]
+    if not (x <= box[0] < box[2] <= right and y <= box[1] < box[3] <= bottom):
+        return
+    ids = {r['block_ids'][0] for r in span}
+    blocks = [b for b in page['blocks'] if b['id'] in ids]
+    # A paragraph is useful for manual review but cannot certify an isolated blank.
+    item['shared_paragraph'] = len(number_occurrences(dict(page, blocks=blocks))) > 1
+    item['regions'] = [dict(region, box=box)]
+
+
 def missing_answer_crop(page, questions):
     """Crop a known numbered blank with its neighboring printed text, never an answer key."""
     blocks = reading_order(page['blocks'])

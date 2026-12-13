@@ -1192,6 +1192,8 @@ def create_app(config=None):
                 or question['kind'] not in ('word', 'phrase', 'grammar')
                 or evidence.get('source') not in ('region_supplementary_ocr', 'localization_ocr') or not regions):
             return skip('缺少可靠的单题局部区域')
+        if evidence.get('shared_paragraph') and evidence.get('source') == 'region_supplementary_ocr':
+            return skip('同一段落包含多题，请重新定位单空')
         pid = regions[0]['page_id']
         page = next((p for p in detail['pages'] if p['id'] == pid), None)
         if not page or page['status'] != 'done' or any(r['page_id'] != pid for r in regions):

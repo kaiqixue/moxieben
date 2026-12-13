@@ -24,14 +24,66 @@ def matched(row, text):
     return compare(text, row['answer'], row.get('variants', []), kind='grammar')['matched']
 
 
-def database(path):
+def replay(db, sheet, row, auto):
+    from answer_extraction import grammar_candidates, number_occurrences, refine_grammar_region
+    from automatic_grading import machine_decision
+
+    q = {k: row[k] for k in ('number', 'question_id', 'context', 'hint', 'answer', 'variants')}
+    q['kind'] = 'grammar'
+    pages = [dict(p, blocks=json.loads(p['blocks'])) for p in sheet.values()]
+    source = auto.get('source')
+    regions = auto.get('regions') or []
+    if not regions or source == 'no_valid_answer':
+        return dict(auto, uncertain=True), '缺少有效机器作答，保留待核对'
+    targets = pages
+    if source == 'region_supplementary_ocr':
+        pid = regions[0]['page_id']
+        run = db.execute("""SELECT result FROM ocr_runs WHERE page_id=? AND success=1
+            AND json_extract(result,'$.source')='automatic_region_supplement' ORDER BY id DESC LIMIT 1""",
+            (pid,)).fetchone()
+        if (not run or pid not in sheet or any(r['page_id'] != pid for r in regions)
+                or sum(number_occurrences(p).count(q['number']) for p in pages) != 1):
+            return dict(auto, uncertain=True), '局部证据不足或题号重复'
+        targets = [dict(sheet[pid], blocks=json.loads(run[0])['blocks'])]
+    found = grammar_candidates([q], targets)
+    if not found:
+        return dict(auto, uncertain=True), '重提取未唯一定位，保留历史框'
+    item = found[0]
+    if source == 'region_supplementary_ocr':
+        item['regions'] = [dict(r, block_ids=[]) for r in item['regions']]
+        refine_grammar_region(q, pages, item)
+    previous = {}
+    for e in auto.get('recognition_evidence', []):
+        previous = machine_decision(e, previous, q, e['source'])
+    if auto.get('uncertain') and not auto.get('recognition_conflict'):
+        previous['uncertain'] = True
+    result = machine_decision(item, previous, q, source)
+    reasons = dict(off_family_token='偏离提示词或功能词范围', invalid_characters='异常字符',
+                   excess_words='多余词', rare_spelling='近似拼写', trailing_article='尾随冠词',
+                   attached_ending='功能词尾部粘连风险', missing_hint_family='缺少提示词词族')
+    notes = [auto.get('transcript', '')]
+    if result['transcript'] != notes[0]:
+        notes.append('重提取为 ' + result['transcript'])
+    if result['recognition_conflict']:
+        notes.append('多次转写冲突')
+    elif auto.get('recognition_conflict'):
+        notes.append('清洗后转写一致')
+    notes.extend(reasons.get(k, k) for k in result.get('ocr_anomaly_reasons', []))
+    if source == 'region_supplementary_ocr':
+        notes.append('局部补识别')
+    if 'shared_paragraph' in result:
+        notes.append('本图多题段落，仅供定位' if result['shared_paragraph'] else '本图单题文本块')
+    return result, ' · '.join(notes)
+
+
+def database(path, *, phase2=False):
     pages = defaultdict(dict)
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute('BEGIN')
-        for p in db.execute('SELECT id,submission_id,original,width,height FROM pages'):
+        for p in db.execute('SELECT id,submission_id,original,width,height,blocks,status,answer_layout FROM pages'):
             pages[p['submission_id']][p['id']] = p
-        for r in db.execute("""SELECT r.*, q.number,q.answer,q.variants,q.points FROM reviews r
+        for r in db.execute("""SELECT r.*, q.number,q.answer,q.variants,q.points,q.context,q.hint FROM reviews r
                 JOIN questions q ON q.id=r.question_id WHERE q.kind='grammar' AND r.confirmed=1
                 ORDER BY r.submission_id,r.question_id"""):
             auto = json.loads(r['auto_result'] or '{}') or {}
@@ -40,6 +92,10 @@ def database(path):
             ids = {b['page_id'] for b in regions if b.get('page_id') in sheet} or set(sheet)
             if not ids:
                 raise ValueError('已确认语法题缺少原图，无法去重')
+            note = ''
+            if phase2:
+                auto, note = replay(db, sheet, r, auto)
+                regions = auto.get('regions') or []
             areas = []
             for region in regions:
                 p = sheet.get(region.get('page_id'))
@@ -52,6 +108,10 @@ def database(path):
                         transcript=auto.get('transcript', ''), review=auto.get('uncertain', False)
                         or 'transcript' not in auto, box_ratio=max(areas, default=0),
                         ambiguous_page=not regions and len(ids)>1)
+            if phase2:
+                item['note'] = f"{note} · 框 {item['box_ratio']:.1%}" if areas else note + ' · 无框'
+                if 'shared_paragraph' in auto:
+                    item['geometry'] = 'paragraph' if auto['shared_paragraph'] else 'single'
             score = r['score_override']
             item['teacher_correct'] = (score == r['points'] if score is not None else
                                        not r['confirmed_blank'] and matched(item, r['transcript']))
@@ -111,6 +171,8 @@ def grammar(rows):
         if r.get('question_number') is not None:
             status = f"第 {r['question_number']} 题 · {status}"
         cases[r['id']] = status + (' · 大框' if big else '') + (' · 教师判对' if r['teacher_correct'] else ' · 教师判错')
+        if r.get('note'):
+            cases[r['id']] += ' · ' + r['note']
     return dict(auto_count=len(errors), coverage=len(errors)/len(rows), error_count=sum(errors),
                 error_rate=avg(errors), review_rate=(len(rows)-len(errors))/len(rows),
                 large_box_rate=avg(large), labeled=labeled, recognition_errors=recognition if labeled else None,
@@ -165,6 +227,10 @@ def evaluate(rows, base, source):
                 stats, cases = grammar(selected) if kind=='grammar' else writing(selected, mode)
                 groups[f'{source} / {kind} / {mode}'] = dict(source=source, cases=cases,
                     metrics={**counts, 'mode_count':len(selected), **stats})
+                if kind == 'grammar' and any('geometry' in r for r in selected):
+                    groups[f'{source} / {kind} / {mode}']['geometry'] = {
+                        k: [r['id'] for r in selected if r.get('geometry') == k]
+                        for k in ('single', 'paragraph')}
     if not groups or any(r['kind'] not in ('grammar','translation','essay') for r in rows):
         raise ValueError('样本为空或题型无效')
     return groups
@@ -227,6 +293,20 @@ synthetic_demo 为合成演示，不代表生产效果。— 表示无可用数�
         heading = {'grammar':'语法填空','translation':'翻译','essay':'作文'}[kind]
         path = '原图 → 出分' if mode=='image' else '人工校对文本 → 出分'
         out.append(f'<section><h2>{heading} · {path}</h2><p><b>{escape(source)}</b></p>')
+        if b.get('replay'):
+            out.append('<aside>阶段 2 使用历史整页及局部 OCR 块重提取，按当前规则重算，教师判分仅作对照。'
+                       '未调用模型。包含基线保存后已有规则的收益。段落框变小不代表已精确到单空。'
+                       '转待核对不等于改判正确，请同时看覆盖率和错误数。翻译、作文演示数据保持不变。</aside>')
+            for key, label in [('single', '本图单题文本块'), ('paragraph', '本图多题段落，禁止直接作为单空自动复读')]:
+                ids = b.get('geometry', {}).get(key, [])
+                if ids:
+                    out.append(f'<p><b>{label}（{len(ids)}）</b>　{escape("、".join(ids))}</p>')
+            if left.keys() == right.keys():
+                for label, old, new in [('仍为大框', '大框', '大框'), ('出分错误转待核对', '出分错误', '待核对'),
+                                       ('原先一致转待核对', '一致', '待核对'), ('待核对转自动一致', '待核对', '一致')]:
+                    ids = [i for i in left if old in left[i] and new in right[i].split(' · ')[1:3]]
+                    if ids:
+                        out.append(f'<p><b>{label}（{len(ids)}）</b>　{escape("、".join(ids))}</p>')
         if comparing and left.keys()!=right.keys():
             out.append('<aside>两侧样本 ID 不完全一致，差值可能受样本变化影响。</aside>')
         out.append('<div class="grid">')
@@ -263,10 +343,23 @@ def main():
     parser.add_argument('--db', type=Path, help='只读语法库，单独指定时不含演示集')
     parser.add_argument('--samples', type=Path, help='脱敏或演示 JSON，单独指定时不读取数据库')
     parser.add_argument('--candidate', action='store_true')
+    parser.add_argument('--phase2', action='store_true', help='仅重放本地语法机器证据，另存 phase2-candidate.json')
     parser.add_argument('--compare', nargs=2, type=Path)
     parser.add_argument('--out', type=Path, default=ROOT/'outputs/eval-baseline')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.phase2:
+        if args.compare or args.samples or args.candidate:
+            parser.error('--phase2 仅与 --db 和 --out 配合使用')
+        db = args.db or DB
+        groups = evaluate(list(database(db, phase2=True)), db.parent, REAL)
+        if not args.db:
+            groups.update(dataset(DEMO, False))
+        groups[f'{REAL} / grammar / image']['replay'] = True
+        path = args.out/'phase2-candidate.json'
+        path.write_text(json.dumps(groups, ensure_ascii=False, indent=2), encoding='utf8')
+        print(path)
+        return
     if args.compare:
         html = report(*(json.loads(path.read_text(encoding='utf8')) for path in args.compare))
     else:

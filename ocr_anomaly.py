@@ -235,9 +235,16 @@ def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
                 found = typo = True
             else:
                 reasons.append('off_family_token')
+        if found and len(words) > 1 and words[-1] in ('a', 'an', 'the') and words[-1] not in reference:
+            reasons.append('trailing_article')
         if not found and not reasons:
             reasons.append('missing_hint_family')
     elif kind=='grammar' and reference and reference <= ENGLISH_FUNCTION_WORDS:
+        # A short attached ending can turn one function word into another (with/in).
+        if len(words) == 1 and words[0] in ENGLISH_FUNCTION_WORDS and any(
+                len(w) >= 4 and words[0].startswith(w) and 0 < len(words[0])-len(w) <= 2
+                for w in reference):
+            reasons.append('attached_ending')
         if any(w not in ENGLISH_FUNCTION_WORDS for w in words):
             # A misspelt function word (e.g. "unti") still needs review even without AI.
             if single_spelling_edit(transcript, question['answer']):

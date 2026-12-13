@@ -11,10 +11,39 @@ from pathlib import Path
 from flask import jsonify, request
 from PIL import Image
 
-from answer_extraction import answer_diagnostics, missing_answer_crop, number_occurrences
-from grading import SHORT_BLANK_KINDS, normalize, normalize_for_kind
+from answer_extraction import answer_diagnostics, missing_answer_crop, number_occurrences, refine_grammar_region
+from grading import SHORT_BLANK_KINDS, compare, normalize, normalize_for_kind
 
 PROCESSING_VERSION = 3
+
+
+def machine_decision(item, previous, q_row, source, *, check_anomaly=True):
+    evidence = list(previous.get('recognition_evidence', []))
+    observation = {'transcript': item['transcript'], 'source': source}
+    if observation not in evidence:
+        evidence.append(observation)
+    q_kind = q_row['kind']
+    readings = {normalize_for_kind(e['transcript'], q_kind) for e in evidence}
+    disagreement = len(readings) > 1
+    if disagreement and q_kind == 'grammar' and len({t[:1].lower()+t[1:] for t in readings}) == 1:
+        # Only collapse leading case when every reading passes the strict grammar rule.
+        answers = ocr_anomaly.accepted(q_row)
+        if answers and all(compare(t, answers[0], answers[1:], kind=q_kind)['matched'] for t in readings):
+            disagreement = False
+    clean_transcript = normalize_for_kind(item['transcript'], q_kind) if (q_kind in SHORT_BLANK_KINDS and not disagreement) else item['transcript']
+    if not clean_transcript:
+        clean_transcript = item['transcript']
+    uncertain = bool(item.get('uncertain')) or bool(previous.get('uncertain')) or disagreement
+    decision = dict(item, transcript=clean_transcript, uncertain=uncertain,
+        processing_version=PROCESSING_VERSION,
+        source=source, recognition_evidence=evidence, recognition_conflict=disagreement,
+        reason=('整页或局部识别转录不同，采用补识别原文，已保留各次文字供核对。' if disagreement else
+                item.get('reason') or ('识别存在歧义，请对照原图核对。' if uncertain else '按明确题号提取并严格计分')))
+    if check_anomaly:
+        report = ocr_anomaly.detect_ocr_anomaly(clean_transcript, q_row)
+        if report['is_ood']:
+            ocr_anomaly.flag_decision(decision, report)
+    return decision
 
 
 def migrate(database):
@@ -67,26 +96,10 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
             old = dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,qid)).fetchone())
             previous = prior.get(qid, {})
             source = item.get('source','existing_ocr') if not supplement else 'supplementary_ocr'
-            evidence = list(previous.get('recognition_evidence', []))
-            observation = {'transcript': item['transcript'], 'source': source}
-            if observation not in evidence:
-                evidence.append(observation)
             q_row = row(conn, 'questions', qid)
-            q_kind = q_row['kind']
-            disagreement = len({normalize_for_kind(e['transcript'], q_kind) for e in evidence}) > 1
-            clean_transcript = normalize_for_kind(item['transcript'], q_kind) if (q_kind in SHORT_BLANK_KINDS and not disagreement) else item['transcript']
-            if not clean_transcript:
-                clean_transcript = item['transcript']
-            uncertain = bool(item.get('uncertain')) or bool(previous.get('uncertain')) or disagreement
-            decision = dict(item, transcript=clean_transcript, uncertain=uncertain,
-                processing_version=PROCESSING_VERSION,
-                source=source, recognition_evidence=evidence, recognition_conflict=disagreement,
-                reason=('整页或局部识别转录不同，采用补识别原文，已保留各次文字供核对。' if disagreement else
-                        item.get('reason') or ('识别存在歧义，请对照原图核对。' if uncertain else '按明确题号提取并严格计分')))
-            if not old['teacher_edited'] and not old['confirmed'] and old['score_override'] is None:
-                report = ocr_anomaly.detect_ocr_anomaly(clean_transcript, q_row)
-                if report['is_ood']:
-                    ocr_anomaly.flag_decision(decision, report)
+            decision = machine_decision(item, previous, q_row, source,
+                check_anomaly=not old['teacher_edited'] and not old['confirmed'] and old['score_override'] is None)
+            clean_transcript = decision['transcript']
             prior[qid] = decision
             if json.loads(old['auto_result']) == decision and (old['teacher_edited'] or (
                 old['transcript'] == clean_transcript and json.loads(old['regions']) == item['regions'])):
@@ -255,6 +268,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                     continue
                 item.update(source='region_supplementary_ocr',reason='从题号所在局部区域补识别，按原词严格计分。')
                 item['regions'] = [dict(r,block_ids=[]) for r in item['regions']]
+                refine_grammar_region(q, value['pages'], item)
                 result[qid] = item
         return result
 
