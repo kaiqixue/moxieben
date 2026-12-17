@@ -4,7 +4,9 @@ import io
 import json
 import os
 import re
+import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
@@ -67,6 +69,27 @@ class SampleTests(unittest.TestCase):
                     self.assertEqual(len(rows), 3)
             self.assertEqual(model.call_count, 4)
         self.assertEqual(self.b.get(self.endpoint).json['sets'], [])
+
+    def test_single_sample_detail_outside_recent_history(self):
+        with patch('settings._open', side_effect=prompt_mock_open) as model:
+            url = self.create_text('essay')
+            self.app.extensions['grading_jobs'].drain()
+            item = self.a.get(url).json['items'][0]
+            headers = self.csrf(self.a)
+            for i in range(100):
+                response = self.a.post('/api/practice', headers=headers, json=dict(
+                    request_key=f'newer-{i}', kind='essay', points=25, requirements='Describe a trip.'))
+                self.assertIn(response.status_code, (200, 201), response.json)
+            recent = self.a.get('/api/practice').json['sessions']
+            self.assertEqual(len(recent), 100)
+            self.assertNotIn(item['practice_id'], [row['id'] for row in recent])
+            path = f"/api/practice/{item['practice_id']}"
+            detail = self.a.get(path).json
+            self.assertEqual(detail['id'], item['practice_id'])
+            self.assertEqual(detail['projection']['suggested_score_cents'], item['suggested_score_cents'])
+            self.assertEqual(detail['transcript'], 'Students learn science by working in a garden.')
+            self.assertEqual(self.b.get(path).status_code, 404)
+            self.assertEqual(model.call_count, 2)
 
     def test_two_photos_use_one_request_each_and_no_formal_grades(self):
         def photo(color):
@@ -202,7 +225,14 @@ class SampleTests(unittest.TestCase):
             item=result['items'][0]
             self.assertIsNone(item['suggested_score_cents'])
             self.assertEqual(self.a.patch(url+'/items/'+str(item['id']),json=dict(teacher_ref_score=26),headers=self.csrf(self.a)).status_code,400)
-            self.assertEqual(self.a.patch(url+'/items/'+str(item['id']),json=dict(teacher_ref_score=0),headers=self.csrf(self.a)).status_code,200)
+            filled = self.a.patch(url+'/items/'+str(item['id']),json=dict(teacher_ref_score=0),headers=self.csrf(self.a)).json
+            manual = filled['items'][0]
+            self.assertEqual((manual['effective_score_cents'], manual['score_source'], manual['effective_state']), (0, 'teacher', 'succeeded'))
+            self.assertTrue(manual['has_teacher_override'])
+            self.assertIsNone(manual['suggested_score_cents'])
+            self.assertIsNone(manual['diff_cents'])
+            self.assertEqual(filled['summary']['effective_avg_score_cents'], 0)
+            self.assertEqual(self.a.patch(url+'/items/'+str(item['id']),json=dict(sub_number=1,teacher_ref_score=1),headers=self.csrf(self.a)).status_code,400)
             cleared=self.a.patch(url+'/items/'+str(item['id']),json=dict(teacher_ref_score=None,label='Anonymous B'),headers=self.csrf(self.a))
             self.assertEqual(cleared.status_code,200,cleared.json)
             self.assertIsNone(cleared.json['items'][0]['teacher_ref_score_cents'])
@@ -334,17 +364,174 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(item['state'], 'succeeded', item)
         self.assertEqual(len(item['sub_items']), 3)
         self.assertEqual([s['max_points_cents'] for s in item['sub_items']], [300, 300, 400])
+        details = {}
+        for sub, expected in zip(item['sub_items'], items_reply):
+            path = f"/api/practice/{sub['practice_id']}"
+            detail = details[path] = self.a.get(path).json
+            self.assertEqual(detail['id'], sub['practice_id'])
+            self.assertIn(expected['source_text'][2:], detail['question']['source_text'])
+            self.assertEqual(detail['transcript'], expected['student_answer'])
+            self.assertEqual(detail['image_url'], item['image_url'])
+            self.assertEqual(detail['projection']['suggested_score_cents'], sub['suggested_score_cents'])
+            self.assertTrue(detail['native']['ai_result']['component_reviews'])
+            self.assertEqual(self.b.get(path).status_code, 404)
+        if os.environ.get('PLAYWRIGHT_MODULE'):
+            fixture = dict(details, html=self.a.get('/practice').text, batch=batch)
+            subprocess.run(['node', 'scripts/check_practice_sample_detail.cjs'], cwd=Path(__file__).parent,
+                           input=json.dumps(fixture).encode(), check=True)
         self.assertEqual(item['suggested_score_cents'], sum(s['suggested_score_cents'] for s in item['sub_items']))
         self.assertEqual(len(batch['summary']['question_stats']), 3)
         self.assertIsNone(item['sub_items'][0]['projection']['teacher_final_score_cents'])
+        self.assertEqual(item['effective_score_cents'], item['suggested_score_cents'])
+        self.assertEqual(item['score_source'], 'ai')
         # Teacher reference score validates against total 10 points
         ok = self.a.patch(f"{url}/items/{item['id']}", json=dict(teacher_ref_score=9.5), headers=self.csrf(self.a))
         self.assertEqual(ok.status_code, 200, ok.json)
+        self.assertEqual(ok.json['items'][0]['teacher_ref_score_cents'], 950)
         self.assertEqual(self.a.patch(f"{url}/items/{item['id']}", json=dict(teacher_ref_score=10.5), headers=self.csrf(self.a)).status_code, 400)
+        path = f"{url}/items/{item['id']}"
+        headers = self.csrf(self.a)
+
+        def save(number, score, status=200):
+            result = self.a.patch(path, json=dict(sub_number=number, teacher_ref_score=score), headers=headers)
+            self.assertEqual(result.status_code, status, result.json)
+            if status == 200:
+                return result.json['items'][0]
+
+        self.assertEqual(self.b.patch(path, json=dict(sub_number=1, teacher_ref_score=2), headers=self.csrf(self.b)).status_code, 404)
+        for invalid in (3.01, -1, '2.001', '1.000', True):
+            save(1, invalid, 400)
+        save(4, 1, 400)
+        missing_third = [dict(s) for s in item['sub_items']]
+        missing_third[2]['suggested_score_cents'] = None
+        ai1, ai2 = [s['suggested_score_cents'] for s in missing_third[:2]]
+        with patch.dict(self.app.extensions, practice_image_view=lambda _: dict(state='succeeded', items=missing_third)):
+            filled = save(3, 3)
+            self.assertEqual((filled['state'], filled['effective_state']), ('failed', 'succeeded'))
+            self.assertTrue(filled['has_teacher_override'])
+            self.assertEqual(filled['effective_score_cents'], ai1 + ai2 + 300)
+            self.assertIsNone(filled['suggested_score_cents'])
+            self.assertIsNone(filled['diff_cents'])
+            third = filled['sub_items'][2]
+            self.assertEqual((third['effective_score_cents'], third['score_source']), (300, 'teacher'))
+            self.assertIsNone(third['suggested_score_cents'])
+            self.assertIsNone(third['diff_cents'])
+            stats = self.a.get(url).json['summary']
+            self.assertEqual((stats['effective_succeeded'], stats['effective_avg_score_cents']), (1, ai1 + ai2 + 300))
+            self.assertEqual((stats['succeeded'], stats['avg_score_cents'], stats['mae_cents']), (0, None, None))
+            changed = save(1, 0)
+            first = changed['sub_items'][0]
+            self.assertEqual((first['suggested_score_cents'], first['effective_score_cents'], first['diff_cents']), (ai1, 0, ai1))
+            self.assertEqual(changed['effective_score_cents'], ai2 + 300)
+            exported = next(csv.DictReader(io.StringIO(self.a.get(url+'/export.csv').data.decode('utf-8-sig'))))
+            self.assertEqual(exported['effective_score_cents'], str(ai2 + 300))
+            self.assertEqual(exported['AI总建议分'], '')
+            self.assertEqual(float(exported['第3题最终分']), 3)
+            cleared = save(3, None)
+            self.assertIsNone(cleared['effective_score_cents'])
+            self.assertEqual(cleared['effective_state'], 'failed')
+            self.assertIsNone(cleared['sub_items'][2]['score_source'])
+        partial = save('1', '2.48')
+        self.assertIsNone(partial['teacher_ref_score_cents'])
+        self.assertIsNone(partial['diff_cents'])
+        first_diff = item['sub_items'][0]['suggested_score_cents'] - 248
+        self.assertEqual(partial['sub_items'][0]['diff_cents'], first_diff)
+        self.assertIsNone(partial['sub_items'][1]['diff_cents'])
+        save(2, 0)
+        full = save(3, 4)
+        self.assertEqual(full['teacher_ref_score_cents'], 648)
+        self.assertEqual(full['diff_cents'], item['suggested_score_cents'] - 648)
+        self.assertEqual(self.a.patch(path, json=dict(teacher_ref_score=9), headers=headers).status_code, 400)
+        missing = [dict(s) for s in item['sub_items']]
+        missing[1]['suggested_score_cents'] = None
+        with patch.dict(self.app.extensions, practice_image_view=lambda _: dict(state='succeeded', items=missing)):
+            batch = self.a.get(url).json
+            result = batch['items'][0]
+            self.assertIsNone(result['diff_cents'])
+            self.assertEqual(result['teacher_ref_score_cents'], 648)
+            self.assertEqual([s['diff_cents'] for s in result['sub_items']],
+                             [first_diff, None, missing[2]['suggested_score_cents'] - 400])
+            first, second, third = batch['summary']['question_stats']
+            self.assertEqual((first['ref_compared_count'], first['ref_avg_score_cents'], first['mean_bias_cents'], first['mae_cents']),
+                             (1, 248, first_diff, abs(first_diff)))
+            self.assertEqual((second['ref_compared_count'], second['ref_avg_score_cents'], second['mean_bias_cents']), (0, 0, None))
+            self.assertEqual(third['mae_cents'], abs(third['mean_bias_cents']))
+        for number, blank in [(2, None), (3, '')]:
+            cleared = save(number, blank)
+            self.assertIsNone(cleared['teacher_ref_score_cents'])
+            self.assertIsNone(cleared['sub_items'][number-1]['teacher_ref_score_cents'])
+            self.assertIsNone(cleared['sub_items'][number-1]['diff_cents'])
+            self.assertEqual(cleared['sub_items'][0]['teacher_ref_score_cents'], 248)
         # CSV includes per-question columns
         rows = list(csv.reader(io.StringIO(self.a.get(url + '/export.csv').data.decode('utf-8-sig'))))
         self.assertEqual(rows[0][:8], ['样本编号', '题型', '状态', 'AI总建议分', '总满分', '第1题', '第2题', '第3题'])
         self.assertEqual(rows[1][4], '10.0')
+
+    def test_sample_score_refresh_and_student_reports(self):
+        subprocess.run(['node', '-'], cwd=Path(__file__).parent, check=True, input=r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const nodes = new Map();
+function find(key) {
+  if (!nodes.has(key)) nodes.set(key, {
+    querySelector:find, querySelectorAll:()=>[], isConnected:true, closest:()=>({}),
+    contains:el=>!!el, addEventListener(type, fn){ this[type]=fn; }, setAttribute(){}
+  });
+  return nodes.get(key);
+}
+global.document = {querySelector:find, getElementById:find, addEventListener(){}};
+global.location = {search:'?sample_set=1'};
+global.MutationObserver = class { observe(){} };
+global.escapeHTML = global.numberText = String;
+find('#main').firstElementChild = find('page');
+find('[data-sample-form]').elements = {kind:{value:'essay'}, points:find('points'), answers:{}};
+const load = name => fs.readFileSync('static/'+name+'.js','utf8');
+const Practice = eval(load('practice')+';Practice');
+const samples = eval(load('practice-samples')+';PracticeSamples');
+const set = {title:'试批',total_count:2,points:12,question_numbers:['1','2','3']};
+const item = {id:1,label:'样本',kind:'translation',max_points_cents:1200,effective_state:'failed',
+  sub_items:[300,400,null].map((score,i)=>({number:String(i+1),effective_score_cents:score,
+    max_points_cents:[300,400,500][i],projection:score==null?null:{suggested_score_cents:score}}))};
+const single = {id:2,label:'单题',kind:'translation',max_points_cents:500,effective_state:'failed'};
+const batch = {set,items:[item,single],summary:{completed:2}};
+global.api = async url => url.endsWith('sample-sets') ? {sets:[]} : batch;
+(async()=>{
+  await samples.render();
+  const rows=find('[data-sample-rows]'), group=find('[data-group-pdf]');
+  assert.match(rows.innerHTML,/未出分/);
+  assert.match(rows.innerHTML,/data-item-pdf="2" disabled/);
+  await group.onclick();
+  const print=find('student-report-print-root');
+  assert.match(print.innerHTML,/总分待补齐/);
+  const adjacent = document.activeElement = {matches:()=>true,value:'1.5'};
+  Object.assign(item.sub_items[2],{effective_score_cents:300,score_source:'teacher',teacher_ref_score_cents:300});
+  Object.assign(item.sub_items[0],{effective_score_cents:200,score_source:'teacher',teacher_ref_score_cents:200});
+  Object.assign(item,{effective_score_cents:900,has_teacher_override:true,effective_state:'succeeded'});
+  Object.assign(single,{effective_score_cents:0,score_source:'teacher',effective_state:'succeeded',has_teacher_override:true});
+  rows.focusout({target:{matches:s=>s.includes('data-ref'),value:'3',defaultValue:'',validity:{valid:true},
+    dataset:{ref:'1',subNumber:'3'},hasAttribute:()=>true}});
+  await group.onclick();
+  assert.match(print.innerHTML,/总分 9 \/ 12/);
+  const score=find('[data-score="1"]').innerHTML;
+  assert.match(score,/已出分（含人工）<br>9 \/ 12/);
+  assert.match(score,/第3题 3\/5（人工）/);
+  assert.doesNotMatch(score,/is-err|未出分/);
+  assert.equal(adjacent.value,'1.5');
+  assert.equal(find('[data-item-pdf="2"]').disabled,false);
+  assert.equal(group.disabled,false);
+  const open = id => rows.onclick({target:{matches:()=>true,dataset:{itemPdf:id}}});
+  await open(2);
+  assert.match(print.innerHTML,/最终得分（人工）<\/span><strong>0 \/ 5 分/);
+  await open(1);
+  assert.match(print.innerHTML,/总分 9 \/ 12/);
+  assert.match(print.innerHTML,/最终得分（人工）<\/span><strong>2 \/ 3 分/);
+  assert.match(print.innerHTML,/最终得分（人工）<\/span><strong>3 \/ 5 分/);
+  assert.equal(item.sub_items[0].projection.suggested_score_cents,300);
+  await group.onclick();
+  assert.equal(print.innerHTML.match(/student-report-sheet/g).length,4);
+  assert.doesNotMatch(print.innerHTML,/待教师复核总分/);
+})().catch(err=>{console.error(err);process.exitCode=1;});
+'''.encode('utf-8'))
 
     def test_local_recompute_scores_saved_raw_response_without_calling_model(self):
         items_reply = [

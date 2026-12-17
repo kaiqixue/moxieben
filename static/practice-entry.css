@@ -115,7 +115,10 @@
 @keyframes entry-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .workbench-page .practice-score-calculation > .tiny { display: none; }
 @media(min-width:1000px) { .workbench-page .practice-grid { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); } }
-@media(max-width:999px) { .workbench-page .practice-grid { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:999px) {
+  .workbench-page .practice-grid { grid-template-columns: minmax(0,1fr); }
+  .sample-detail .practice-review { order: -1; }
+}
 @media(max-width:700px) {
   .workbench-page #main { padding: 10px 12px 20px; }
   .entry-tabs { overflow-x: auto; }

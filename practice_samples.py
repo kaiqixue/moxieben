@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 from uuid import uuid4
 from hashlib import sha256
 
@@ -60,8 +61,11 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
         )''')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_practice_sample_sets_owner ON practice_sample_sets(owner_id, id)')
         conn.execute('CREATE INDEX IF NOT EXISTS idx_practice_sample_items_set ON practice_sample_items(set_id, seq, id)')
-        if 'error' not in {r[1] for r in conn.execute('PRAGMA table_info(practice_sample_items)')}:
+        columns = {r[1] for r in conn.execute('PRAGMA table_info(practice_sample_items)')}
+        if 'error' not in columns:
             conn.execute("ALTER TABLE practice_sample_items ADD COLUMN error TEXT NOT NULL DEFAULT ''")
+        if 'sub_refs_json' not in columns:
+            conn.execute("ALTER TABLE practice_sample_items ADD COLUMN sub_refs_json TEXT NOT NULL DEFAULT '{}'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sample_set_request ON practice_sample_sets(owner_id,json_extract(config_json,'$._request_key'))")
 
     def create_group(kind,title,points,source_type,cfg,rows,key):
@@ -107,10 +111,18 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             return dict(numbers=list(tasks.keys()), question_points=derived, total_points_cents=sum(derived.values()))
         return None
 
-    def _item_dto(conn, item_row, points_cents, multi_meta=None):
+    def _score_fields(ai, ref):
+        return dict(
+            effective_score_cents=ref if ref is not None else ai,
+            score_source='teacher' if ref is not None else 'ai' if ai is not None else None,
+            diff_cents=ai - ref if ai is not None and ref is not None else None,
+        )
+
+    def _item_dto(conn, item_row, points_cents, kind, multi_meta=None):
         item = dict(item_row)
         out = dict(
             id=item['id'],
+            kind=kind,
             seq=item['seq'],
             label=item['label'],
             source_type=item['source_type'],
@@ -133,10 +145,10 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             sub_items=[],
             recomputable=False,
         )
+        alignment_error = None
         if item.get('error'):
             out.update(state='failed',error=item['error'])
-            return dict(out,diff_cents=None,max_points_cents=points_cents)
-        if item['source_type'] == 'text' and item['practice_id']:
+        elif item['source_type'] == 'text' and item['practice_id']:
             p = dto(item['practice_id'])
             proj = p.get('projection') or {}
             native = p.get('native') or {}
@@ -190,15 +202,20 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             st = img_view.get('state') or 'queued'
             if multi_meta:
                 q_pts_map = multi_meta['question_points']
+                refs = json.loads(item['sub_refs_json'])
                 sub_items = []
                 for sub in items:
                     sub_native = sub.get('native') or {}
                     sub_ai = sub_native.get('ai_result') or {}
                     num = str(sub.get('number') or '')
+                    ai = sub.get('suggested_score_cents')
+                    ref = refs.get(num)
                     sub_items.append(dict(
                         number=num,
                         practice_id=sub.get('practice_id'),
-                        suggested_score_cents=sub.get('suggested_score_cents'),
+                        suggested_score_cents=ai,
+                        teacher_ref_score_cents=ref,
+                        **_score_fields(ai, ref),
                         max_points_cents=q_pts_map.get(num, sub.get('max_points_cents') or points_cents),
                         source_text=sub.get('source_text') or '',
                         transcript=sub.get('transcript') or sub.get('student_answer') or '',
@@ -285,16 +302,25 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                 else:
                     out['state'] = 'queued'
 
-        if out['suggested_score_cents'] is not None and out['teacher_ref_score_cents'] is not None:
-            out['diff_cents'] = out['suggested_score_cents'] - out['teacher_ref_score_cents']
+        out.update(_score_fields(out['suggested_score_cents'], out['teacher_ref_score_cents']))
+        if multi_meta:
+            # A historical total reference is only for comparison. Require every configured question.
+            subs = out['sub_items']
+            overridden = any(s['score_source'] == 'teacher' for s in subs)
+            complete = bool(subs) and not alignment_error and all(s['effective_score_cents'] is not None for s in subs)
+            out['effective_score_cents'] = sum(s['effective_score_cents'] for s in subs) if complete else None
+            out['score_source'] = ('teacher' if overridden else 'ai') if complete else None
+            out['has_teacher_override'] = overridden
         else:
-            out['diff_cents'] = None
+            out['has_teacher_override'] = out['score_source'] == 'teacher'
+        out['effective_state'] = 'succeeded' if out['effective_score_cents'] is not None else out['state']
         out['max_points_cents'] = points_cents
         return out
 
     def _summarize(items, multi_meta=None):
         total = len(items)
         succeeded_scores = [it['suggested_score_cents'] for it in items if it['state'] == 'succeeded' and it['suggested_score_cents'] is not None]
+        effective_scores = [it['effective_score_cents'] for it in items if it['effective_score_cents'] is not None]
         failed_count = sum(1 for it in items if it['state'] in ('failed', 'unknown'))
         pending_count = sum(1 for it in items if it['state'] in ('queued', 'running'))
         completed_count = total - pending_count
@@ -310,22 +336,31 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
         question_stats = []
         if multi_meta:
             for num in multi_meta['numbers']:
-                scores = [
-                    sub['suggested_score_cents']
+                subs = [
+                    sub
                     for it in items
                     for sub in (it.get('sub_items') or [])
-                    if str(sub.get('number')) == str(num) and sub.get('suggested_score_cents') is not None
+                    if sub['number'] == num
                 ]
+                scores = [s['suggested_score_cents'] for s in subs if s['suggested_score_cents'] is not None]
+                refs = [s['teacher_ref_score_cents'] for s in subs if s['teacher_ref_score_cents'] is not None]
+                paired = [s['diff_cents'] for s in subs if s['diff_cents'] is not None]
                 question_stats.append(dict(
                     number=num,
                     max_points_cents=multi_meta['question_points'].get(num),
                     succeeded=len(scores),
                     avg_score_cents=round(sum(scores) / len(scores)) if scores else None,
+                    ref_compared_count=len(paired),
+                    ref_avg_score_cents=round(sum(refs) / len(refs)) if refs else None,
+                    mae_cents=round(sum(map(abs, paired)) / len(paired)) if paired else None,
+                    mean_bias_cents=round(sum(paired) / len(paired)) if paired else None,
                 ))
         return dict(
             total=total,
             completed=completed_count,
             succeeded=len(succeeded_scores),
+            effective_succeeded=len(effective_scores),
+            effective_avg_score_cents=round(sum(effective_scores) / len(effective_scores)) if effective_scores else None,
             failed=failed_count,
             pending=pending_count,
             recomputable_count=recomputable_count,
@@ -347,7 +382,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
             base_pts_cents = points_to_cents(s['points'])
             multi_meta = _multi_translation_meta(s['kind'], cfg, base_pts_cents) if s['source_type']=='image' else None
             pts_cents = multi_meta['total_points_cents'] if multi_meta else base_pts_cents
-            items = [_item_dto(conn, r, pts_cents, multi_meta=multi_meta) for r in rows]
+            items = [_item_dto(conn, r, pts_cents, s['kind'], multi_meta=multi_meta) for r in rows]
         summary = _summarize(items, multi_meta=multi_meta)
         return dict(
             set=dict(
@@ -382,6 +417,8 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                 out.append(dict(
                     **v['set'],
                     completed_count=v['summary']['completed'],
+                    effective_succeeded=v['summary']['effective_succeeded'],
+                    effective_avg_score_cents=v['summary']['effective_avg_score_cents'],
                     succeeded_count=v['summary']['succeeded'],
                     average_score=round(v['summary']['avg_score_cents'] / 100, 2) if v['summary']['avg_score_cents'] is not None else None,
                 ))
@@ -686,8 +723,10 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
     @app.patch('/api/practice/sample-sets/<int:sid>/items/<int:item_id>')
     def update_sample_item(sid, item_id):
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or not data or set(data) - {'label', 'teacher_ref_score'}:
+        if not isinstance(data, dict) or not data or set(data) - {'label', 'teacher_ref_score', 'sub_number'}:
             abort(400, description='请提供要修改的样本字段')
+        if 'sub_number' in data and 'teacher_ref_score' not in data:
+            abort(400, description='请提供该题人工参考分')
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             s = owned_set(conn, sid)
@@ -701,8 +740,21 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     abort(400, description='样本编号或名称须为 1 到 60 个字符')
                 label = val
             ref_cents = item['teacher_ref_score_cents']
+            refs = json.loads(item['sub_refs_json'])
             if 'teacher_ref_score' in data:
+                base = points_to_cents(s['points'])
+                meta = _multi_translation_meta(s['kind'], json.loads(s['config_json']), base) if s['source_type']=='image' else None
+                max_cents = meta['total_points_cents'] if meta else base
                 raw_score = data['teacher_ref_score']
+                if 'sub_number' in data:
+                    num = str(data['sub_number'])
+                    if not meta or num not in meta['question_points']:
+                        abort(400, description='该样本没有此题号')
+                    max_cents = meta['question_points'][num]
+                    if raw_score not in (None, '') and not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]{1,2})?|\.[0-9]{1,2})', str(raw_score)):
+                        abort(400, description='人工参考分须为非负数，最多两位小数')
+                elif refs:
+                    abort(400, description='已分题给分，请按题修改人工参考分')
                 if raw_score in (None, ''):
                     ref_cents = None
                 else:
@@ -710,14 +762,17 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                         ref_cents = points_to_cents(raw_score)
                     except (ValueError, TypeError):
                         abort(400, description='人工参考分格式无效')
-                    cfg = {k:v for k,v in json.loads(s['config_json'] or '{}').items() if not k.startswith('_')}
-                    multi_meta = _multi_translation_meta(s['kind'], cfg, points_to_cents(s['points'])) if s['source_type']=='image' else None
-                    max_cents = multi_meta['total_points_cents'] if multi_meta else points_to_cents(s['points'])
                     if not 0 <= ref_cents <= max_cents:
                         abort(400, description='人工参考分不能超出本题满分')
+                if 'sub_number' in data:
+                    if ref_cents is None:
+                        refs.pop(num, None)
+                    else:
+                        refs[num] = ref_cents
+                    ref_cents = sum(refs.values()) if refs.keys() == meta['question_points'].keys() else None
             conn.execute(
-                'UPDATE practice_sample_items SET label=?, teacher_ref_score_cents=? WHERE id=?',
-                (label, ref_cents, item_id),
+                'UPDATE practice_sample_items SET label=?, teacher_ref_score_cents=?, sub_refs_json=? WHERE id=?',
+                (label, ref_cents, canonical(refs), item_id),
             )
             conn.execute('UPDATE practice_sample_sets SET updated_at=? WHERE id=?', (stamp(), sid))
         return jsonify(view_set(sid))
@@ -729,13 +784,16 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
         buf = io.StringIO()
         writer = csv.writer(buf)
         q_nums = s.get('question_numbers') or []
+        final_cols = ['最终分', 'effective_score_cents', *[f'第{n}题最终分' for n in q_nums]]
         if q_nums:
-            writer.writerow(['样本编号', '题型', '状态', 'AI总建议分', '总满分', *[f'第{n}题' for n in q_nums], '人工参考分', '分差(AI-人工)', '学生作答', 'AI总评'])
+            writer.writerow(['样本编号', '题型', '状态', 'AI总建议分', '总满分', *[f'第{n}题' for n in q_nums], '人工参考分', '分差(AI-人工)', '学生作答', 'AI总评', *final_cols])
         else:
-            writer.writerow(['样本编号', '题型', '状态', 'AI建议分', '满分', '人工参考分', '分差(AI-人工)', '分项得分', '学生作答', 'AI总评'])
+            writer.writerow(['样本编号', '题型', '状态', 'AI建议分', '满分', '人工参考分', '分差(AI-人工)', '分项得分', '学生作答', 'AI总评', *final_cols])
         state_names = {'succeeded': '已完成', 'failed': '批改未完成', 'unknown': '结果待核查', 'queued': '排队中', 'running': '批改中'}
         dim_names = {'content': '内容', 'language': '语言', 'organization': '组织结构', 'expression': '表达', 'semantic': '语义', 'completeness': '要点完整', 'grammar': '语法'}
         for it in data['items']:
+            final = it['effective_score_cents']
+            final_pts = final / 100 if final is not None else ''
             ai_pts = f"{it['suggested_score_cents'] / 100:.2f}".rstrip('0').rstrip('.') if it['suggested_score_cents'] is not None else ''
             ref_pts = f"{it['teacher_ref_score_cents'] / 100:.2f}".rstrip('0').rstrip('.') if it['teacher_ref_score_cents'] is not None else ''
             diff_pts = f"{it['diff_cents'] / 100:+.2f}".rstrip('0').rstrip('.') if it.get('diff_cents') is not None else ''
@@ -756,6 +814,8 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     diff_pts,
                     _csv_safe(it.get('transcript') or ''),
                     _csv_safe(it.get('feedback') or it.get('error') or ''),
+                    final_pts, final,
+                    *[sub_map[n]['effective_score_cents'] / 100 if sub_map.get(n, {}).get('effective_score_cents') is not None else '' for n in q_nums],
                 ])
             else:
                 comp_parts = []
@@ -774,6 +834,7 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     _csv_safe(' / '.join(comp_parts)),
                     _csv_safe(it.get('transcript') or ''),
                     _csv_safe(it.get('feedback') or it.get('error') or ''),
+                    final_pts, final,
                 ])
         csv_bytes = ('\ufeff' + buf.getvalue()).encode('utf-8')
         return Response(

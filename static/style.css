@@ -813,3 +813,31 @@ main{padding:0}
  .sidebar-collapsed .nav-menu{position:absolute;left:calc(100% + 16px);top:0;min-width:190px;padding:8px;background:var(--surface-panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-2);z-index:8}
  .sidebar-collapsed .nav-menu .nav-label{display:inline}
 }
+.practice-samples [data-score] {
+  min-width: 9rem;
+  font-variant-numeric: tabular-nums;
+}
+.practice-samples .sample-score-line {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2.4rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.practice-samples .sample-score-line input[data-ref] {
+  width: 6.2rem;
+  padding: .3rem .4rem;
+}
+.practice-samples input[data-ref].is-missing {
+  border-color: var(--danger, #c62828);
+  background: #fff8f8;
+}
+.practice-samples input[data-ref].is-save-error {
+  border-color: var(--danger, #c62828);
+  box-shadow: 0 0 0 2px rgba(198, 40, 40, .18);
+}
+.practice-samples .sample-save-ok {
+  color: #15803d;
+  font-weight: 500;
+}

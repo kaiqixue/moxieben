@@ -10,10 +10,28 @@ const PracticeSamples = (() => {
     const message=error?.message||'提交未完成。';
     return error?.status>=400&&error.status<500?message:`${message} 若请求中断，先查看历史记录；材料未改时再次点击会读取原批次，不重复安排评分。`;
   };
-  const report = item => ({...item, student_label:item.label, student_answer:item.transcript});
-  const itemReports = item => item.sub_items?.length > 1
-    ? item.sub_items.filter(sub => sub.suggested_score_cents != null).map(sub => ({...sub, student_label:`${item.label} · 第 ${sub.number} 题`, student_answer:sub.transcript}))
-    : (item.suggested_score_cents != null ? [report(item)] : []);
+  const effScore = obj => obj?.effective_score_cents ?? obj?.teacher_ref_score_cents ?? obj?.suggested_score_cents ?? null;
+  function itemReports(item) {
+    const multi = item.sub_items?.length > 0;
+    const itemEff = effScore(item);
+    const total = itemEff == null ? '总分待补齐' : `总分 ${points(itemEff)} / ${points(item.max_points_cents)}`;
+    return (multi ? item.sub_items : [item]).filter(part => effScore(part) != null).map(part => ({
+      ...part, effective_score_cents:effScore(part), kind:item.kind, student_answer:part.transcript,
+      student_label:multi ? `${item.label} · 第 ${part.number} 题 · ${total}` : item.label,
+    }));
+  }
+  function scoreCell(item, set) {
+    const itemEff = effScore(item);
+    const state = states[item.effective_state ?? item.state] || '待核查';
+    const manual = (item.has_teacher_override ?? (item.teacher_ref_score_cents != null)) && itemEff != null;
+    const chips = (item.sub_items || []).map(sub => {
+      const score = effScore(sub);
+      const source = (sub.score_source ?? (sub.teacher_ref_score_cents != null ? 'teacher' : null)) === 'teacher' ? '（人工）' : '';
+      return `<span class="sample-subchip${score==null?' is-err':''}">第${e(sub.number)}题 ${score==null?'未出分':points(score)+'/'+points(sub.max_points_cents)+source}</span>`;
+    }).join('');
+    return `${state}${manual?'（含人工）':''}<br>${points(itemEff)} / ${numberText(set.points)}${chips?`<div class="sample-subchips">${chips}</div>`:''}`;
+  }
+  const comment = item => (effScore(item) == null && item.error) || item.feedback?.slice(0,180) || '—';
   function parseTranslationTasks(raw) {
     const text = (raw || '').replace(/\r\n?/g, '\n');
     const re = /^\s*(?:第\s*)?(\d+)\s*(?:题\s*)?[.．、:：)）-]\s*/gm;
@@ -77,7 +95,7 @@ const PracticeSamples = (() => {
     const sid = new URLSearchParams(location.search).get('sample_set');
     root.innerHTML = `<div class="practice-shell practice-samples">
       <header class="practice-header"><h1>批量样本批改（免名单）</h1><a class="btn" href="/practice" data-nav>返回单独批改</a></header>
-      <p class="notice">同一道题，批改多份匿名作答，无需班级名单。AI 建议分和人工参考分用于对照，不计入正式成绩。</p>
+      <p class="notice">同一道题，批改多份匿名作答，无需班级名单。人工分保存后即为该题最终分，清空恢复 AI 建议分。试批不计入正式成绩。</p>
       ${document.querySelector('meta[name=practice-mock]')?'<p class="notice">当前为合成模拟预览，识别和分数仅验证操作流程。</p>':''}
       <p data-sample-message role="status" aria-live="polite"></p>
       <form data-sample-form ${sid?'hidden':''}>
@@ -105,7 +123,7 @@ const PracticeSamples = (() => {
         <h2 data-result-title>批量批改结果与校准对照</h2>
         <div class="button-row"><button type="button" class="btn" data-group-pdf disabled>导出全组学生版 PDF</button><button type="button" class="btn" data-recompute hidden>本地重新算分（不重调模型）</button><a class="btn" href="${endpoint}/${encodeURIComponent(sid||'')}/export.csv">导出对照表 CSV</a><a class="btn" data-nav href="${home}">新一批样本</a></div>
         <progress data-progress aria-label="批改进度"></progress><p data-metrics></p><p data-question-stats class="tiny muted"></p><p data-bands class="tiny muted"></p>
-        <div class="table-wrap"><table><thead><tr><th>样本</th><th>状态与建议分</th><th>评语</th><th>人工参考分</th><th>分差</th><th>操作</th></tr></thead><tbody data-sample-rows></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>样本</th><th>状态与最终分</th><th>评语</th><th>人工补分 / 改判（留空沿用 AI 分）</th><th>分差（AI − 人工）</th><th>操作</th></tr></thead><tbody data-sample-rows></tbody></table></div>
       </div></section>
       <details class="card"><summary class="card-content">历史批量样本组</summary><div class="card-content" data-sample-history>正在读取…</div></details>
     </div>`;
@@ -117,7 +135,9 @@ const PracticeSamples = (() => {
     let mode = 'text', photos = [], data, saving = false, requestKey=crypto.randomUUID(), customQuestionPoints = {};
     form.addEventListener('input',()=>{if(!saving)requestKey=crypto.randomUUID();});
     form.addEventListener('change',()=>{if(!saving)requestKey=crypto.randomUUID();});
-    const pendingEdits = new Set();
+    const pendingEdits = new Map();
+    const failedEdits = new Set();
+    let saveQueue = Promise.resolve();
     const photosPreview = find('[data-photo-preview]');
     const observer = new MutationObserver(() => {
       if (page.isConnected) return;
@@ -266,55 +286,137 @@ const PracticeSamples = (() => {
       finally { saving=false; form.querySelector('[type=submit]').disabled=false; }
     };
 
+    function refSummary(item, set) {
+      const filled = item.sub_items.filter(sub => sub.teacher_ref_score_cents != null).length;
+      const missing = item.sub_items.filter(sub => effScore(sub) == null).length;
+      const itemEff = effScore(item);
+      if (missing) return `仅需补填 ${missing} 道未出分题（其余默认用 AI 分）`;
+      if (filled && itemEff != null)
+        return `已补/改 ${filled} 题 · 最终 ${points(itemEff)} / ${numberText(set.points)}`;
+      return '留空默认沿用 AI 分（改哪题填哪题）';
+    }
+    function differences(item) {
+      if (!item.sub_items?.length) return signed(item.diff_cents);
+      return item.sub_items.map(sub => `<div class="sample-score-line">第${e(sub.number)}题 ${signed(sub.diff_cents)}</div>`).join('')
+        + `<div class="tiny">总分差 ${signed(item.diff_cents)}</div>`;
+    }
+    const historyScore = set => `已出分 ${set.effective_succeeded??0}/${set.total_count} · 最终均分 ${points(set.effective_avg_score_cents)}`;
     function show(batch) {
       data = batch;
       const {set,summary,items} = batch;
       find('[data-result-title]').textContent=set.title;
+      const history = find(`[data-history-score="${set.id}"]`);
+      if (history) history.textContent = historyScore({...set,...summary});
       const progress=find('[data-progress]');
       progress.max=set.total_count; progress.value=summary.completed;
-      find('[data-metrics]').textContent=`已处理 ${summary.completed}/${set.total_count} · 已出分 ${summary.succeeded} · AI 均分 ${points(summary.avg_score_cents)} · 最高 / 最低 ${points(summary.max_score_cents)} / ${points(summary.min_score_cents)} · 已对照 ${summary.ref_compared_count} · 平均绝对分差 ${points(summary.mae_cents)} · 平均偏差 ${signed(summary.mean_bias_cents)}`;
-      find('[data-group-pdf]').disabled=!summary.succeeded;
+      find('[data-metrics]').textContent=`已处理 ${summary.completed}/${set.total_count} · 已出分 ${summary.effective_succeeded??summary.succeeded??0} · 最终均分 ${points(summary.effective_avg_score_cents??summary.avg_score_cents)} · AI 均分 ${points(summary.avg_score_cents)} · AI 最高 / 最低 ${points(summary.max_score_cents)} / ${points(summary.min_score_cents)} · 已对照 ${summary.ref_compared_count} · 平均绝对分差 ${points(summary.mae_cents)} · 平均偏差 ${signed(summary.mean_bias_cents)}`;
+      find('[data-group-pdf]').disabled=!items.some(item=>itemReports(item).length);
       const recomputeBtn = find('[data-recompute]');
       if (recomputeBtn) recomputeBtn.hidden = !(summary.recomputable_count > 0);
       const qStats = find('[data-question-stats]');
       if (qStats) qStats.textContent = (summary.question_stats||[]).length
-        ? '分题均分：' + summary.question_stats.map(q => `第 ${q.number} 题 ${points(q.avg_score_cents)} / ${points(q.max_points_cents)}`).join(' · ')
+        ? '分题均分：' + summary.question_stats.map(q => q.ref_avg_score_cents == null
+          ? `第 ${q.number} 题 ${points(q.avg_score_cents)} / ${points(q.max_points_cents)}`
+          : `第 ${q.number} 题 AI ${points(q.avg_score_cents)} / 人工 ${points(q.ref_avg_score_cents)}（平均偏差 ${signed(q.mean_bias_cents)}，对照 ${q.ref_compared_count} 份）`).join(' · ')
         : '';
       const dimNames={content:'内容',language:'语言',organization:'组织结构',grammar:'语法',semantic:'语义',expression:'表达',completeness:'指定词'};
       const bandNames={b1:'一档',b2:'二档',b3:'三档',b4:'四档',b5:'五档'};
       find('[data-bands]').textContent=Object.entries(summary.band_counts||{}).map(([dim,counts])=>(dimNames[dim]||'分项')+'：'+Object.entries(counts).map(([band,count])=>(bandNames[band]||band+'档')+' '+count+'份').join('、')).join('；');
       const rows=find('[data-sample-rows]');
-      if (pendingEdits.size || rows.contains(document.activeElement) && document.activeElement.matches('input')) return;
+      if (pendingEdits.size || failedEdits.size || rows.contains(document.activeElement) && document.activeElement.matches('input')) {
+        for (const item of items) {
+          const score = rows.querySelector(`[data-score="${item.id}"]`);
+          if (score) score.innerHTML = scoreCell(item, set);
+          const feedback = rows.querySelector(`[data-comment="${item.id}"]`);
+          if (feedback) feedback.textContent = comment(item);
+          const pdf = rows.querySelector(`[data-item-pdf="${item.id}"]`);
+          if (pdf) pdf.disabled = !itemReports(item).length;
+          const total = rows.querySelector(`[data-total="${item.id}"]`);
+          if (total && item.sub_items?.length) total.textContent = refSummary(item, set);
+          const diff = rows.querySelector(`[data-diff="${item.id}"]`);
+          if (diff) diff.innerHTML = differences(item);
+        }
+        return;
+      }
       rows.innerHTML=items.map(item=>{
         const subs = item.sub_items || [];
         const isMulti = subs.length > 0;
-        const subChips = isMulti
-          ? `<div class="sample-subchips">${subs.map(sub => `<span class="sample-subchip${sub.suggested_score_cents==null?' is-err':''}">第${e(sub.number)}题 ${sub.suggested_score_cents!=null?`${points(sub.suggested_score_cents)}/${points(sub.max_points_cents)}`:'未出分'}</span>`).join('')}</div>`
-          : '';
         const actionLinks = isMulti
-          ? subs.filter(sub => sub.practice_id).map(sub => `<a class="btn small" data-nav href="/practice?id=${sub.practice_id}">第${e(sub.number)}题详批</a>`).join(' ')
-          : (item.practice_id ? `<a class="btn small" data-nav href="/practice?id=${item.practice_id}">查看详批</a>` : '');
+          ? subs.filter(sub => sub.practice_id).map(sub => `<a class="btn small" data-nav href="/practice?id=${sub.practice_id}&amp;from_sample_set=${set.id}">第${e(sub.number)}题详批</a>`).join(' ')
+          : (item.practice_id ? `<a class="btn small" data-nav href="/practice?id=${item.practice_id}&amp;from_sample_set=${set.id}">查看详批</a>` : '');
         const hasPdf = itemReports(item).length > 0;
+        const inputs = isMulti
+          ? subs.map(sub => {
+              const needFill = effScore(sub) == null;
+              const ph = sub.suggested_score_cents != null ? `AI ${points(sub.suggested_score_cents)}` : '需补分';
+              return `<label class="sample-score-line">第${e(sub.number)}题
+              <input class="${needFill?'is-missing':''}" aria-label="${e(item.label)}第${e(sub.number)}题人工分" data-ref="${item.id}" data-sub-number="${e(sub.number)}" type="number" min="0" max="${sub.max_points_cents/100}" step=".01" placeholder="${e(ph)}" value="${sub.teacher_ref_score_cents==null?'':sub.teacher_ref_score_cents/100}">
+              / ${points(sub.max_points_cents)}</label>`;
+            }).join('')
+            + `<div class="tiny" data-total="${item.id}">${refSummary(item,set)}</div><div class="tiny" data-save-status="${item.id}"></div>`
+          : `<input class="${effScore(item)==null?'is-missing':''}" aria-label="${e(item.label)}人工分" data-ref="${item.id}" type="number" min="0" max="${set.points}" step=".01" placeholder="${e(item.suggested_score_cents!=null?'AI '+points(item.suggested_score_cents):'需补分')}" value="${item.teacher_ref_score_cents==null?'':item.teacher_ref_score_cents/100}"><div class="tiny" data-save-status="${item.id}"></div>`;
         return `<tr><td><label class="field"><span class="sr-only">样本 ${item.seq} 备注名</span><input data-label="${item.id}" aria-label="样本 ${item.seq} 备注名" maxlength="60" value="${e(item.label)}"></label>${item.image_url?`<br><a href="${e(item.image_url)}" target="_blank" rel="noopener"><img class="sample-thumb" src="${e(item.image_url)}" alt="查看原图"></a>`:''}</td>
-        <td>${states[item.state]||'待核查'}<br>${points(item.suggested_score_cents)} / ${numberText(set.points)}${subChips}</td>
-        <td>${e(item.error||item.feedback?.slice(0,180)||'—')}</td>
-        <td><input aria-label="${e(item.label)}人工参考分" data-ref="${item.id}" type="number" min="0" max="${set.points}" step=".01" value="${item.teacher_ref_score_cents==null?'':item.teacher_ref_score_cents/100}"></td>
-        <td>${signed(item.diff_cents)}</td><td><div class="sample-actions">${actionLinks}${hasPdf?`<button class="btn small" type="button" data-item-pdf="${item.id}">学生版 PDF</button>`:''}</div></td></tr>`;
+        <td data-score="${item.id}">${scoreCell(item,set)}</td>
+        <td data-comment="${item.id}">${e(comment(item))}</td>
+        <td>${inputs}</td>
+        <td data-diff="${item.id}">${differences(item)}</td><td><div class="sample-actions">${actionLinks}<button class="btn small" type="button" data-item-pdf="${item.id}" ${hasPdf?'':'disabled'}>学生版 PDF</button></div></td></tr>`;
       }).join('');
     }
-    find('[data-sample-rows]').addEventListener('focusout',async ({target})=>{
-      if (!target.matches('[data-ref],[data-label]') || target.value===target.defaultValue) return;
+    function saveInput(target, force = false) {
+      if (!target || !target.matches('[data-ref],[data-label]')) return;
       const label=target.matches('[data-label]');
-      if (!target.validity.valid || label&&!target.value.trim()) { message(label?'备注名不能为空，最多60字。':'人工参考分须在零到满分之间，最多保留两位小数。'); target.value=target.defaultValue; return; }
-      pendingEdits.add(target);
-      try {
-        const updated=await api(`${endpoint}/${sid}/items/${target.dataset.ref||target.dataset.label}`,{method:'PATCH',body:label?{label:target.value}:{teacher_ref_score:target.value||null}});
-        target.defaultValue=target.value;
-        pendingEdits.delete(target); show(updated); message(label?'备注名已保存。':'人工参考分已保存。');
-      } catch (_) { target.value=target.defaultValue; message('保存失败，已恢复原值，请再试一次。'); }
-      finally { pendingEdits.delete(target); }
+      const value=target.value, previous=pendingEdits.get(target)?.value ?? target.defaultValue;
+      const itemId = target.dataset.ref||target.dataset.label;
+      const rowStatus = find(`[data-save-status="${itemId}"]`);
+      if (!target.validity.valid || label&&!value.trim()) {
+        const errMsg = label?'备注名不能为空，最多60字。':'人工分须在零到满分之间，最多保留两位小数。';
+        if (rowStatus) { rowStatus.className = 'tiny status-warning'; rowStatus.textContent = errMsg; }
+        message(errMsg);
+        return;
+      }
+      if (!force && !failedEdits.has(target) && value===previous) return;
+      const body=label?{label:value}:{teacher_ref_score:value||null};
+      if (target.hasAttribute('data-sub-number')) body.sub_number=target.dataset.subNumber;
+      const edit={value};
+      pendingEdits.set(target,edit);
+      if (rowStatus) { rowStatus.className = 'tiny muted'; rowStatus.textContent = '正在保存…'; }
+      saveQueue=saveQueue.then(async ()=>{
+        try {
+          const updated=await api(`${endpoint}/${sid}/items/${itemId}`,{method:'PATCH',body});
+          target.defaultValue=value;
+          failedEdits.delete(target);
+          target.classList?.toggle('is-missing', false);
+          target.classList?.toggle('is-save-error', false);
+          if (pendingEdits.get(target)===edit) pendingEdits.delete(target);
+          show(updated);
+          const freshStatus = find(`[data-save-status="${itemId}"]`);
+          if (freshStatus) { freshStatus.className = 'tiny sample-save-ok'; freshStatus.textContent = label?'备注名已保存 ✓':'已保存并生效 ✓'; }
+          message(label?'备注名已保存。':'人工分已保存并生效。');
+        } catch (error) {
+          if (pendingEdits.get(target)===edit) pendingEdits.delete(target);
+          failedEdits.add(target);
+          target.classList?.toggle('is-save-error', true);
+          const errText = error.message||'保存失败，请确认服务已重启后重试。';
+          const freshStatus = find(`[data-save-status="${itemId}"]`);
+          if (freshStatus) {
+            freshStatus.className = 'tiny status-warning';
+            freshStatus.innerHTML = `未保存：${e(errText)} <button type="button" class="btn small" data-retry-save="${e(itemId)}">重试</button>`;
+          }
+          message(`保存失败：${errText}`);
+        }
+      });
+    }
+    find('[data-sample-rows]').addEventListener('keydown',event=>{
+      if (event.key==='Enter' && !event.isComposing && event.target.matches('[data-ref],[data-label]')) {
+        event.preventDefault();
+        event.target.blur();
+      }
     });
-    find('[data-group-pdf]').onclick=()=>Practice.openBatchStudentReport(data.items.flatMap(itemReports),data.set.title,'全组');
+    find('[data-sample-rows]').addEventListener('focusout',({target})=>saveInput(target));
+    find('[data-group-pdf]').onclick=async ()=>{
+      await saveQueue;
+      Practice.openBatchStudentReport(data.items.flatMap(itemReports),data.set.title,'全组');
+    };
     find('[data-recompute]').onclick=async ()=>{
       const btn=find('[data-recompute]');
       btn.disabled=true;
@@ -327,8 +429,16 @@ const PracticeSamples = (() => {
       } catch (error) { message(error?.message||'本地重新算分失败，请稍后重试。'); }
       finally { btn.disabled=false; }
     };
-    find('[data-sample-rows]').onclick=({target})=>{
+    find('[data-sample-rows]').onclick=async ({target})=>{
+      if (target.matches('[data-retry-save]')) {
+        const retryId = target.dataset.retrySave;
+        for (const inp of [...failedEdits]) {
+          if ((inp.dataset.ref||inp.dataset.label) === retryId) saveInput(inp, true);
+        }
+        return;
+      }
       if (!target.matches('[data-item-pdf]')) return;
+      await saveQueue;
       const item=data.items.find(it=>it.id===Number(target.dataset.itemPdf));
       const list=itemReports(item);
       if (list.length > 1) Practice.openBatchStudentReport(list, data.set.title, item.label);
@@ -336,16 +446,17 @@ const PracticeSamples = (() => {
     };
     async function poll() {
       try {
+        const before=saveQueue;
         const batch=await api(endpoint+'/'+encodeURIComponent(sid));
         if (!page.isConnected) return;
-        if (!pendingEdits.size) show(batch);
+        if (!pendingEdits.size && before===saveQueue) show(batch);
         if (batch.summary.pending) setTimeout(()=>{ if(page.isConnected) poll(); },1500);
       } catch (_) { if (page.isConnected) message('暂时无法读取批改结果，刷新页面可重新查看。'); }
     }
     if (sid) poll();
     try {
       const {sets}=await api(endpoint);
-      find('[data-sample-history]').innerHTML=sets.length?sets.map(set=>`<p><a data-nav href="/practice?sample_set=${set.id}">${e(set.title)}</a> · ${e(set.kind_label)} · 已出分 ${set.succeeded_count}/${set.total_count} · 均分 ${set.average_score==null?'—':numberText(set.average_score)}</p>`).join(''):'暂无批量样本记录。';
+      find('[data-sample-history]').innerHTML=sets.length?sets.map(set=>`<p><a data-nav href="/practice?sample_set=${set.id}">${e(set.title)}</a> · ${e(set.kind_label)} · <span data-history-score="${set.id}">${historyScore(set.id===data?.set.id?{...set,...data.summary}:set)}</span></p>`).join(''):'暂无批量样本记录。';
     } catch (_) { find('[data-sample-history]').textContent='暂时无法读取历史记录。'; }
   }
   return {render,submissionError};

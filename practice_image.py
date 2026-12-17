@@ -39,19 +39,96 @@ def extract_inline_points_cents(text):
 class ImageResponseShapeError(ValueError):
     pass
 
+_REPEATED_STATUS = re.compile(r'"status"\s*:\s*"(readable|unreadable)"(,\s*"status"\s*:\s*"\1")(?=\s*,\s*"grading"\s*:)')
+_SUGGESTION_LINE = re.compile(r'[ \t]*"suggestion"[ \t]*:[ \t]*"(?:[^"\\]|\\.)+')
+
+def _last_translation(prefix):
+    # Validate the path at a proposed edit. This probe is never returned as a page.
+    page = translation_grading.parse_json(prefix + '}]}')
+    items = page.get('items')
+    if not isinstance(items, list) or not items or not isinstance(items[-1], dict):
+        raise ValueError('缺少可定位的翻译题')
+    item = items[-1]
+    if item.get('kind') != 'translation' or 'number' not in item:
+        raise ValueError('无法确认翻译题结构')
+    return item
+
+def _repair_page_syntax(text, error):
+    cause = error.__cause__
+    if str(error) == '重复 JSON 字段: status':
+        match = _REPEATED_STATUS.search(text)
+        if match:
+            item = _last_translation(text[:match.start(2)])
+            if item.get('status') == match[1]:
+                return text[:match.start(2)] + text[match.end(2):], 'duplicate_identical_item_status'
+        raise error
+    if not isinstance(cause, json.JSONDecodeError) or not 0 < cause.pos < len(text):
+        raise error
+    pos = cause.pos
+    if cause.msg.startswith('Invalid \\escape') and text.startswith("\\'", pos):
+        return text[:pos] + text[pos+1:], 'invalid_apostrophe_escape'
+    if cause.msg.startswith('Invalid control character') and text[pos] in '\r\n':
+        line = text[text.rfind('\n', 0, pos)+1:pos]
+        if re.match(r'\r?\n[ \t]*}\s*[,\]]', text[pos:]) and _SUGGESTION_LINE.fullmatch(line):
+            item = _last_translation(text[:pos] + '"}]}')
+            grading = item.get('grading')
+            comments = grading.get('comments') if isinstance(grading, dict) else None
+            if not isinstance(comments, list) or not comments or not isinstance(comments[-1], dict):
+                raise error
+            if set(comments[-1]) != {'quote', 'explanation', 'suggestion'}:
+                raise error
+            return text[:pos] + '"' + text[pos:], 'missing_suggestion_quote'
+        return text[:pos] + json.dumps(text[pos])[1:-1] + text[pos+1:], 'unescaped_string_newline'
+    if cause.msg == "Expecting ',' delimiter" and len(text)-pos <= 16 and text[pos-1:pos+1] == '}}' and re.fullmatch(r'[}\]\s]+', text[pos-1:]):
+        return text[:pos-1] + text[pos:], 'extra_closing_brace'
+
+    # A complete comments array and the next item or closing items bracket
+    # must already exist. Never append delimiters at EOF.
+    end = pos
+    if cause.msg.startswith('Expecting property name') and text[pos] == '{':
+        end = len(text[:pos].rstrip()) - 1
+        if text[end] != ',':
+            raise error
+    elif cause.msg != "Expecting ',' delimiter" or text[pos] != ']':
+        raise error
+    grading = _last_translation(text[:end]).get('grading')
+    if not isinstance(grading, dict) or not isinstance(grading.get('reasons'), dict):
+        raise error
+    reasons = grading['reasons']
+    if isinstance(grading.get('comments'), list) and set(reasons) <= set(translation_grading.DIMENSIONS):
+        return text[:end] + '}' + text[end:], 'missing_item_closing_brace'
+    tail = [k for k in reasons if k not in translation_grading.DIMENSIONS]
+    if (not isinstance(reasons.get('comments'), list) or
+            tail not in (['core_reversal','unreadable','feedback','priority_action','comments'],
+                         ['feedback','priority_action','comments'], ['priority_action','comments'])):
+        raise error
+    # Insert at the dimension boundary so strict parsing still sees any duplicate.
+    matches = list(re.finditer(r'"expression"\s*:\s*"(?:[^"\\]|\\.)*"(?=\s*,\s*"' + tail[0] + r'"\s*:)', text[:end]))
+    if not matches:
+        raise error
+    boundary = matches[-1].end()
+    before = _last_translation(text[:boundary] + '}}').get('grading')
+    if not isinstance(before, dict) or before.get('reasons') != {k:v for k,v in reasons.items() if k not in tail}:
+        raise error
+    return text[:boundary] + '}' + text[boundary:], 'missing_reasons_closing_brace'
+
 def parse_page_response(raw):
     """Normalize presentation only; scoring fields still use strict validation."""
     changes=[]
     text=raw.strip() if isinstance(raw,str) else raw
     fence=re.fullmatch(r'```(?:json)?\s*\n([\s\S]*?)\n```',text) if isinstance(text,str) else None
     if fence:text=fence.group(1).strip();changes.append('json_code_fence')
-    try:value=translation_grading.parse_json(text)
-    except ValueError as error:
-        cause=error.__cause__
-        # Only one redundant brace in terminal delimiters; never repair data.
-        if not isinstance(cause,json.JSONDecodeError) or cause.msg!="Expecting ',' delimiter" or not 0<cause.pos<len(text) or len(text)-cause.pos>16 or text[cause.pos-1]!='}' or not re.fullmatch(r'[}\]\s]+',text[cause.pos-1:]):raise
-        value=translation_grading.parse_json(text[:cause.pos-1]+text[cause.pos:])
-        changes.append('extra_closing_brace')
+    while True:
+        try:
+            value = translation_grading.parse_json(text)
+            break
+        except ValueError as error:
+            if len(changes) >= 64:
+                raise
+            text, change = _repair_page_syntax(text, error)
+            if change == 'extra_closing_brace' and change in changes:
+                raise
+            changes.append(change)
     if not isinstance(value.get('items'),list) or not 1<=len(value['items'])<=20:raise ImageResponseShapeError('图片回复缺少1至20项的items列表')
     return value,changes
 
@@ -140,6 +217,8 @@ def page_prompt(kind,points,requirements,reference_answers='',reference_image=Fa
         'student_answer（学生原文）、status（readable或unreadable）、grading（评分JSON）。'
         'grading包含score_unit固定percent、scores（各维0到100百分比，完全正确100，不报实际分和总分）、reasons（各维简短中文理由）、'
         'core_reversal布尔值、unreadable布尔值、feedback总评、priority_action首条改法、comments（可空，逐字短引文quote、explanation、suggestion）。'
+        'reasons只含评分维度，写完expression立即用}闭合。core_reversal到comments与reasons同级。'
+        '每个键只写一次。字符串用英文双引号闭合，内部换行写作\\n，英文单引号直接写。返回前检查每题和整页括号配对。'
         '仅当已提供教师答案但找不到对应题号时，该题不评分，reference_answer返回空字符串。未提供整份参考时正常评分，不得编造教师答案。看不清的题不用给分，不虚造答案。'
         '最多20题，若图片只包含答案而缺题目，请明确说明。'
         '\n教师补充要求（优先于通用建议，但不改变固定分值预算）：'+(requirements or '无。按上述课堂标准。'))
