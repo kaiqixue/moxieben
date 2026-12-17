@@ -13,22 +13,26 @@
   {% if account_form %}
   <div class="register-layout">
     <section class="register-intro" aria-label="批改台介绍">
-      <div class="login-brand"><span aria-hidden="true">P</span> 批改台</div>
-      <h2>让批改更高效，<br>让教学更从容。</h2>
-      <p class="register-subtitle">把重复的批改工作交给系统，把更多时间留给教学。</p>
-      <img class="register-hero" src="{{ url_for('static', filename='images/teacher-desk.png') }}" alt="">
-      <ul class="register-values">
-        <li><strong>智能识别</strong><span>减少手动录入，提高答卷处理效率。</span></li>
-        <li><strong>高效核对</strong><span>辅助发现识别异常，保留教师最终判断权。</span></li>
-        <li><strong>成绩管理</strong><span>集中查看作业进度与学生成绩。</span></li>
-      </ul>
+      <img class="desk" src="{{ url_for('static', filename='images/teacher-desk.png') }}" alt="">
+      <div class="wordmark">
+        <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 7Q11 6 18 11V32Q11 27 3 28ZM18 32Q25 27 33 28V14M13 16l5 5L32 5"/>
+        </svg>批改台
+      </div>
+      <h2>英语作业批改<span>工作台</span></h2>
+      <p class="intro-copy">AI 辅助识别与评分，老师核对后再记录成绩。</p>
+      <figure class="annotation">
+        <figcaption>英语写作批注示例</figcaption>
+        <blockquote lang="en">She <del>go</del> <ins>goes</ins> to school by bike every day.</blockquote>
+        <p>主谓一致　·　一般现在时中，主语 She 搭配 goes。</p>
+      </figure>
     </section>
   {% endif %}
   <main class="login-card" aria-labelledby="login-title">
     {% if not account_form %}<div class="login-brand"><span aria-hidden="true">P</span> 批改台</div>{% endif %}
     <h1 id="login-title">{{ title }}</h1>
     {% if is_register %}<p class="register-form-intro">创建账号，开始使用批改台。</p>{% endif %}
-    {% if account_form and not is_register %}<p class="register-form-intro">欢迎回来，继续使用批改台。</p>{% endif %}
+    {% if account_form and not is_register %}<p class="register-form-intro">老师，欢迎回来。请使用邮箱登录。</p>{% endif %}
     {% if error %}<p role="alert" class="login-error">{{ error }}</p>{% endif %}
     {% if user %}
       <p>{{ user.name }} · {{ '平台管理员' if user.role == 'platform_admin' else '教师' }}</p>

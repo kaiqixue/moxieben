@@ -55,35 +55,63 @@
 }
 .login-setup { background: var(--surface-accent); color: var(--content-secondary); }
 
-.teacher-login.register-page { display: block; position: relative; isolation: isolate; overflow-x: clip; padding: 0; background: linear-gradient(135deg, #faf9f5 35%, #f5f2f8 100%); color: #34343a; }
-.register-layout { position: relative; width: min(1320px, 100%); min-height: 100svh; margin: auto; display: grid; grid-template-columns: 52fr 48fr; align-items: center; gap: clamp(32px, 5vw, 80px); padding: 40px clamp(24px, 5vw, 72px); }
-.register-intro { min-width: 0; }
-.register-intro .login-brand { color: #34343a; font-size: 20px; }
-.register-intro .login-brand span { background: #7560a1; }
-.register-intro h2 { margin: 36px 0 14px; font-size: clamp(30px, 3vw, 42px); line-height: 1.35; letter-spacing: .01em; }
-.register-subtitle { margin: 0; color: #62616a; line-height: 1.7; }
-.register-hero { display: block; width: 100%; max-height: 380px; margin: 28px 0; object-fit: cover; aspect-ratio: 3 / 2; border-radius: 10px; }
-.register-values { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.register-values li { border-top: 2px solid #a8bdaa; padding-top: 12px; font-size: 13px; line-height: 1.6; }
-.register-values strong, .register-values span { display: block; }
-.register-values strong { color: #51436f; font-size: 14px; margin-bottom: 4px; }
-.register-values span { color: #62616a; }
-.register-page .login-card { width: 100%; max-width: 480px; justify-self: center; padding: clamp(28px, 4vw, 48px); border: 1px solid rgba(255,255,255,.9); border-radius: 12px; background: rgba(255,255,255,.76); backdrop-filter: blur(18px); box-shadow: 0 18px 48px rgba(77, 62, 99, .12), inset 0 1px 0 rgba(255,255,255,.9); animation: register-enter .55s ease-out both; }
-.register-page .login-card h1 { margin: 0 0 10px; font-size: 26px; }
+.teacher-login.register-page {
+  --ink: #102f3a;
+  --teal: #086961;
+  display: block;
+  padding: 0;
+  background: white;
+  color: var(--ink);
+}
+.register-layout { width:100%; display:grid; grid-template-columns: 54% 46%; min-height:100svh; align-items:center; }
+.register-intro {
+  position:relative;
+  isolation:isolate;
+  align-self:stretch;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  padding:clamp(36px, 5vw, 90px);
+  color:white;
+  background:#102f3a;
+}
+.desk, .register-intro::after { position:absolute; inset:0; width:100%; height:100%; z-index:-1; }
+.desk { object-fit:cover; object-position:48% center; }
+.register-intro::after { content:""; background:linear-gradient(165deg, #062f39fa 0%, #082f39e6 32%, #0b353e54 66%, #05252de6); }
+.wordmark { display:flex; align-items:center; gap:12px; font-size:23px; font-weight:700; }
+.wordmark svg, .register-intro h2 span { color:#95efcf; }
+.register-intro h2 { font-size:clamp(32px, 4vw, 76px); line-height:1.3; margin:clamp(54px, 12vh, 160px) 0 14px; color:white; }
+.intro-copy { margin:0 0 100px; color:#edf8f7; font-size:clamp(15px,1.24vw,22px); }
+.annotation { margin:auto 0 0; padding:22px 26px; background:#fffffff5; border-radius:14px; color:var(--ink); }
+.annotation figcaption { font-size:13px; font-weight:700; color:var(--teal); }
+.annotation blockquote { margin:12px 0; font:italic clamp(20px,1.8vw,32px)/1.45 Georgia,serif; }
+.annotation del { color:#a44938; }
+.annotation ins { color:var(--teal); text-underline-offset:5px; }
+.annotation p { margin:0; font-size:14px; color:#475e68; }
+.register-page .login-card { width:min(76%,400px); justify-self:center; padding:50px 0; border:none; box-shadow:none; background:none; }
+.register-page .login-card h1 { margin:0 0 10px; font-size:32px; color:var(--ink); }
+.register-page footer { position:absolute; right:0; bottom:0; width:46%; }
+.register-page footer a { color:#536979; }
+body.register-page { position:relative; justify-items:stretch; }
 .register-form-intro { margin: 0 0 26px; color: #686670; font-size: 14px; }
 .register-page .login-card form { gap: 8px; }
-.register-page .login-card input:not([type="hidden"]) { border-color: #d9d5de; border-radius: 8px; min-height: 48px; background: rgba(255,255,255,.72); transition: border-color .2s, box-shadow .2s; }
-.register-page .login-card input:not([type="hidden"]):focus { border-color: #7560a1; box-shadow: 0 0 0 3px rgba(117,96,161,.14); }
-.register-page input:focus-visible, .register-page button:focus-visible, .register-page a:focus-visible { outline: 3px solid #7560a1; outline-offset: 2px; }
-.register-page .login-card .btn.primary { background: #7560a1; border-color: #7560a1; color: white; min-height: 48px; }
-.register-page .login-card .btn.primary:hover { background: #604c89; transform: translateY(-2px); }
+.register-page .login-card input:not([type="hidden"]) { border-color: #cad7dc; border-radius: 8px; min-height: 48px; background: rgba(255,255,255,.72); transition: border-color .2s, box-shadow .2s; }
+.register-page .login-card input:not([type="hidden"]):focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8,105,97,.14); }
+.register-page input:focus-visible, .register-page button:focus-visible, .register-page a:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+.register-page .login-card .btn.primary { background: var(--teal); border-color: var(--teal); color: white; min-height: 48px; }
+.register-page .login-card .btn.primary:hover { background: #065650; }
 .register-page .login-card .btn:disabled { opacity: .7; cursor: wait; }
 .register-page .login-alternate { text-align: center; }
-.register-page .login-alternate a { color: #604c89; }
+.register-page .login-alternate a { color: #065650; }
 .password-field { position: relative; }
 .register-page .password-field input { padding-right: 70px; }
-.password-toggle { position: absolute; right: 4px; top: 2px; min-width: 56px; min-height: 44px; border: 0; background: transparent; color: #604c89; cursor: pointer; }
-@keyframes register-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) { .register-page .login-card { animation: none; } .register-page .login-card .btn.primary:hover { transform: none; } .register-page .login-card input:not([type="hidden"]), .register-page .login-card .btn { transition: none; } }
-@media (max-width: 900px) { .register-layout { gap: 30px; padding: 32px 24px; } .register-values { grid-template-columns: 1fr; gap: 8px; } .register-values li { padding-top: 6px; } .register-hero { max-height: 300px; } }
-@media (max-width: 680px) { .register-layout { display: flex; flex-direction: column; align-items: stretch; overflow: hidden; padding: 24px 16px 40px; gap: 24px; } .register-intro h2 { margin: 24px 0 10px; font-size: 28px; } .register-hero { margin: 20px 0; max-height: none; } .register-page .login-card { max-width: none; padding: 26px 22px; } }
+.password-toggle { position: absolute; right: 4px; top: 2px; min-width: 56px; min-height: 44px; border: 0; background: transparent; color: #065650; cursor: pointer; }
+
+.register-page .login-card .btn.primary { margin-top:18px; border-radius:9px; min-height:52px; font-size:16px; }
+@media (max-width: 800px) {
+  .register-layout { display:block; min-height:0; }
+  .register-intro { padding:30px 8%; }
+  .register-intro h2, .intro-copy, .annotation { display:none; }
+  .register-page .login-card { width:min(84%,400px); margin:auto; padding:48px 0 30px; }
+  .register-page footer { position:static; width:100%; }
+}
