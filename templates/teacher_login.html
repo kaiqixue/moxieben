@@ -72,5 +72,6 @@
     {% endif %}
   </main>
   {% if account_form %}</div><script src="{{ url_for('static', filename='register.js') }}" defer></script>{% endif %}
+  {% if config.get('PRODUCTION_MODE') %}<footer style="text-align:center;padding:1rem;font-size:12px"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">渝ICP备2026033513号-1</a></footer>{% endif %}
 </body>
 </html>

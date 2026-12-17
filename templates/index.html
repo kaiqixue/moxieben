@@ -65,7 +65,7 @@
       </div>
     </header>
     <main id="main" tabindex="-1"><div class="loading" role="status" aria-live="polite"><p>正在打开工作台…</p><div class="skeleton" aria-hidden="true"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span></div></div></main>
-    <footer class="page-footer">批改台 · 每一份认真，都值得被看见</footer>
+    <footer class="page-footer">批改台 · 每一份认真，都值得被看见{% if config.get('PRODUCTION_MODE') %} · <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">渝ICP备2026033513号-1</a>{% endif %}</footer>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="review-undo" class="review-undo" role="status" aria-live="polite" hidden></div>
