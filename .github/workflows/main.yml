@@ -163,10 +163,31 @@ jobs:
           tag="$repository:sha-$GITHUB_SHA"
           printf '%s' "$ACR_PASSWORD" | timeout -k 10s 45s docker login "$ACR_REGISTRY" --username "$ACR_USERNAME" --password-stdin
           docker tag moxieben-ci:runtime "$tag"
-          # Bound wall time even if individual layers occasionally finish.
+          # A slow link can still finish layers. Retry messages do not count as progress.
+          push_image() {
+            local log="$RUNNER_TEMP/acr-push.log" pid last=$SECONDS layers=0 count status=0
+            timeout -k 10s 360s docker push "$tag" > "$log" 2>&1 &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              sleep 3
+              count=$(grep -Ec ': (Pushed|Layer already exists)$' "$log" || true)
+              if (( count > layers )); then
+                layers=$count
+                last=$SECONDS
+                echo "ACR layers ready: $layers"
+              elif (( SECONDS - last >= 180 )) && kill -0 "$pid" 2>/dev/null; then
+                kill -TERM "$pid" 2>/dev/null || true
+                break
+              fi
+            done
+            wait "$pid" || status=$?
+            cat "$log"
+            if (( status == 143 )); then return 124; fi
+            return "$status"
+          }
           for attempt in 1 2 3; do
-            echo "ACR push $attempt/3 (180s limit)"
-            if timeout -k 10s 180s docker push "$tag"; then
+            echo "ACR push $attempt/3 (180s without a completed layer, 360s maximum)"
+            if push_image; then
               break
             else
               status=$?
