@@ -13,6 +13,7 @@ TRANSLATION_ERRORS_VERSION='practice-translation-errors-v4'
 NATURAL_SCORE_VERSION='practice-natural-score-v1'
 TEACHER_TRANSLATION_LEGACY='teacher-translation-percent-v1'
 TEACHER_TRANSLATION_VERSION='teacher-translation-percent-v2'
+DEDUCTION_EVIDENCE_VERSION='translation-deduction-evidence-v1'
 ESSAY_TEXT_VERSION='practice-essay-text-v1'
 ESSAY_BANDS_VERSION='practice-essay-bands-v2'
 SUMMARY_BANDS_VERSION='practice-summary-shanghai-v1'
@@ -32,6 +33,15 @@ def _config(q):
     return json.loads(value) if isinstance(value,str) else value
 
 def matches(d):return d.get('source_metadata',{}).get('source_version') in (VERSION,NATURAL_SCORE_VERSION,ESSAY_TEXT_VERSION,ESSAY_BANDS_VERSION,SUMMARY_BANDS_VERSION,TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY,TRANSLATION_ERRORS_VERSION,*ESSAY_VERSIONS,*TRANSLATION_VERSIONS)
+
+def with_deduction_evidence(definition):
+    """Version new request snapshots without changing the published standard or old receipts."""
+    from copy import deepcopy
+    if definition.get('source_metadata',{}).get('source_version')!=TEACHER_TRANSLATION_VERSION:
+        return definition
+    result=deepcopy(definition)
+    result['source_metadata']['deduction_evidence_version']=DEDUCTION_EVIDENCE_VERSION
+    return result
 
 def _uses_word(word,text):
     tokens=set(re.findall(r"[a-z]+(?:-[a-z]+)*",text.lower()))
@@ -155,6 +165,22 @@ def _prompt(q,d,text,**references):
         if d['source_metadata']['source_version']==TEACHER_TRANSLATION_VERSION:
             instruction=instruction.replace('{"scores":{"维度ID":分数}', '{"score_unit":"percent","scores":{"维度ID":百分比}')
             instruction=instruction.replace('分数单位为分，保留两位小数', '每个分数统一用0到100的百分比，满分写100；不要返回实际分值，由程序换算')
+        if d['source_metadata'].get('deduction_evidence_version')==DEDUCTION_EVIDENCE_VERSION:
+            instruction=('本次扣分证据协议 '+DEDUCTION_EVIDENCE_VERSION+'。在原JSON中额外返回deduction_evidence数组。'
+                '每个非满分维度必须有客观错误证据，格式：'
+                '[{"root_cause_id":"r1","dimension":"grammar","basis_kind":"objective_error",'
+                '"student_quote":"学生原文准确引文","source_quote":"对应中文原文（语义或指定词扣分必填）",'
+                '"explanation":"说明实际违反的语法规则或具体题意，不只说更自然",'
+                '"correction":"只修正这一个根因的英文改法"}]。'
+                '每个根因只出现一次且只归属一个主维度，同一比较对象问题不得再在语义、语法、表达分别扣分。'
+                '只更换根因编号不代表独立错误。只有证明是独立错误才可另扣。'
+                'basis_kind必须明确区分objective_error、equivalent、style_preference、uncertain；'
+                '后三者不能支持任何扣分，润色放入comments即可，不放入扣分数组。'
+                'their price在语境合适时可以是单数，their不强制名词用复数；'
+                'the internal information是否合适取决于上下文，不能仅因inside information更地道就扣分。'
+                '不确定时返回status="uncertain"及reason，不编造错误，不猜分。'
+                '无扣分时数组为空。缺词证据必须提供空student_quote及真实零宽插入坐标start=end，'
+                '同时提供被遗漏的source_quote。普通引文必须准确且唯一，重复引文需提供start/end。\n'+instruction)
         return instruction
     if d['source_metadata']['source_version']==NATURAL_SCORE_VERSION:
         data=dict(**references,task_type=kind,question=q.get('source_text') if kind=='translation' else q.get('context'),reference=q.get('answer',''),teacher_requirements=d['policy']['requirements'],question_requirements=q.get('translation_requirements',''),budgets=budgets,student_answer=text,protocol_version=NATURAL_SCORE_VERSION)
@@ -501,6 +527,56 @@ def _check_translation_deductions(cells,components,maximum,reasons):
             if not isinstance(root,str) or root in roots:raise ValueError('duplicate_deduction_root')
             roots.add(root)
 
+def _translation_deduction_evidence(value,definition,text,components,maximum):
+    from scoring_quotes import resolve_quote
+    from translation_grading import protected_reason
+    pending={};validated=[];roots={};edits={}
+    active={k for k,n in maximum.items() if n}
+    deducted={k for k in active if components[k]<maximum[k]}
+    rows=value.get('deduction_evidence')
+    if rows is None and not deducted:
+        return {},[]
+    if not isinstance(rows,list) or len(rows)>50:
+        return {k:'扣分缺少可核验的根因和原文证据，请教师核对' for k in deducted or active},[]
+    supported=set()
+    for row in rows:
+        dimension=row.get('dimension') if isinstance(row,dict) else None
+        if dimension not in active:
+            pending.update({k:'扣分证据含未知维度，请核对' for k in deducted or active});continue
+        try:
+            root=row.get('root_cause_id')
+            if not isinstance(root,str) or not root.strip() or len(root)>160:raise ValueError('缺少独立根因编号')
+            if row.get('basis_kind')!='objective_error':raise ValueError('等价表达、润色或不确定意见不能支持扣分')
+            if dimension not in deducted:raise ValueError('扣分证据与该维满分判断冲突')
+            explanation=row.get('explanation');correction=row.get('correction');quote=row.get('student_quote')
+            if any(not isinstance(v,str) or not v.strip() or len(v)>2000 for v in (explanation,correction)):raise ValueError('缺少明确错误说明或更正')
+            reason=(value.get('reasons') or {}).get(dimension,'') if isinstance(value.get('reasons'),dict) else ''
+            reason=re.sub(r'^\s*\[root=[^\]]+\]\s*','',reason) if isinstance(reason,str) else ''
+            if protected_reason(explanation) or protected_reason(reason):raise ValueError('润色或等价意见与扣分矛盾')
+            if not isinstance(quote,str):raise ValueError('缺少学生原文引文')
+            a,b=row.get('start'),row.get('end')
+            if a is not None or b is not None or not quote:
+                if type(a) is not int or type(b) is not int or not 0<=a<=b<=len(text) or text[a:b]!=quote:raise ValueError('学生原文位置无效')
+            else:a,b,quote=resolve_quote(quote,text,whitespace=True)
+            source=row.get('source_quote','')
+            if not quote and (dimension not in ('semantic','completeness') or not source):raise ValueError('遗漏须对应题目内容和零宽插入点')
+            if dimension in ('semantic','completeness') or source:
+                resolve_quote(source,definition['policy']['source_text'],whitespace=True)
+            normalized=lambda s:' '.join(s.casefold().split())
+            if normalized(quote)==normalized(correction):raise ValueError('更正没有改变所述错误')
+            edit=(a,b,normalized(correction))
+            conflicts={roots[root]} if root in roots else set()
+            if edit in edits:conflicts.add(edits[edit])
+            if conflicts:
+                for key in conflicts|{dimension}:pending[key]='同一根因或同一更正疑似重复扣分，请教师核对'
+            roots[root]=dimension;edits[edit]=dimension;supported.add(dimension)
+            validated.append(dict(row,start=a,end=b,student_quote=quote))
+        except (ValueError,TypeError,AttributeError):
+            pending[dimension]='扣分依据缺失、定位无效或属于润色偏好，请教师核对'
+    for dimension in deducted-supported:
+        pending[dimension]='该维扣分缺少独立客观错误证据，请教师核对'
+    return pending,validated
+
 
 def score(raw,d,text,*,all_comments=False,question=None):
     from scoring_quotes import resolve_quote
@@ -520,6 +596,8 @@ def score(raw,d,text,*,all_comments=False,question=None):
     version=d['source_metadata'].get('source_version');teacher_translation=version in (TEACHER_TRANSLATION_VERSION,TEACHER_TRANSLATION_LEGACY)
     if teacher_translation and (type(v.get('core_reversal')) is not bool or type(v.get('unreadable')) is not bool):raise ValueError('translation_special_case_required')
     score_cap_applied=False;uncapped_components=None;score_cap_reason=''
+    evidence_policy=d['source_metadata'].get('deduction_evidence_version')
+    deduction_pending={};deduction_evidence=[]
     uncertain=v.get('status')=='uncertain'
     if uncertain:
         if not isinstance(v.get('reason'),str) or not v['reason'].strip():raise ValueError('无法判断须说明原因')
@@ -540,7 +618,9 @@ def score(raw,d,text,*,all_comments=False,question=None):
         for field in ('total_score','suggested_score','score','total'):
             if field in v and _cents(v[field],d['total_score_cents'])!=cents:raise ValueError('direct_total_mismatch')
         if kind=='translation':
-            _check_translation_deductions(cells,components,maximum,v.get('reasons'))
+            if evidence_policy==DEDUCTION_EVIDENCE_VERSION:
+                deduction_pending,deduction_evidence=_translation_deduction_evidence(v,d,text,components,maximum)
+            else:_check_translation_deductions(cells,components,maximum,v.get('reasons'))
         copied=teacher_translation and ''.join(text.split())==''.join(d['policy']['source_text'].split())
         cap_percent=0 if copied else 10 if teacher_translation and v['unreadable'] else 40 if teacher_translation and v['core_reversal'] else 100
         if teacher_translation and cents>d['total_score_cents']*cap_percent//100:
@@ -584,5 +664,15 @@ def score(raw,d,text,*,all_comments=False,question=None):
                           review_reason=reason,pending_dimensions=dict(completeness=reason),
                           risk_flags=['specified_word_conflict'])
     if content_meta:common['prompt_version']=d['source_metadata']['source_version']
+    if evidence_policy==DEDUCTION_EVIDENCE_VERSION:
+        common.update(evidence_validation_version=evidence_policy,deduction_evidence=deduction_evidence)
+        if deduction_pending:
+            cents=None
+            for dimension,reason in deduction_pending.items():
+                components[dimension]=None
+                reviews[dimension]=dict(score_cents=None,reason=reason)
+            common.update(can_adopt=False,needs_teacher_review=True,partial_result=True,
+                          pending_dimensions=deduction_pending,review_reason='；'.join(dict.fromkeys(deduction_pending.values())),
+                          risk_flags=list(common['risk_flags'])+['deduction_evidence_unverified'],component_reviews=reviews)
     if kind!='translation':return dict(common,score=None if cents is None else cents/100,components={k:None if n is None else n/100 for k,n in components.items()})
     return dict(common,suggested_score=None if cents is None else cents/100,suggested_score_cents=cents,max_score=d['total_score_cents']/100,confidence_level='low' if cents is None else 'high',criteria_results=[],**{k+'_score':None if n is None else n/100 for k,n in components.items()})

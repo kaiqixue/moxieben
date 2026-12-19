@@ -28,6 +28,9 @@ def build(question,review,standard,model,*,prompt_version,ocr_revision=None):
         question['variants']=json.loads(question['variants'])
     kind='translation' if question.get('scoring_mode')=='translation' else question.get('kind')
     definition=standard['definition']
+    if kind=='translation':
+        from practice_direct import with_deduction_evidence
+        definition=with_deduction_evidence(definition)
     from settings import text_scoring_options
     result=dict(snapshot_version=VERSION,
         question={name:question.get(name) for name in (
@@ -61,6 +64,8 @@ def build(question,review,standard,model,*,prompt_version,ocr_revision=None):
             prompt=engine.prompt_v2(dict(question,writing_config=config),definition,
                                    result['student_answer'],result['slot_answers'])
         result['prompt_hash']=hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+        if kind=='translation' and definition.get('source_metadata',{}).get('deduction_evidence_version'):
+            result['rendered_prompt']=prompt
         if kind=='essay' and definition.get('policy',{}).get('essay_prompt_template'):
             result['rendered_prompt']=prompt
             template=definition['policy'].get('essay_prompt_template')

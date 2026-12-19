@@ -449,7 +449,7 @@ def register(app,db,row,stamp,uploads=None):
         try:
             if context['question_type']=='translation':
                 model=app.extensions['translation_model']
-                prompt=translation_grading.prompt_v2(context['question'],context['scoring_standard'],context['student_answer'])
+                prompt=context.get('rendered_prompt') or translation_grading.prompt_v2(context['question'],context['scoring_standard'],context['student_answer'])
                 raw=model(prompt,response_metadata=usage,config=config) if model is app.extensions['translation_default_model'] else model(prompt)
             else:
                 question=dict(context['question'],writing_config=context['writing_config'])
