@@ -58,6 +58,12 @@ def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None,
             box = [0, 0, max(1, int(image.width * .41)), max(1, int(image.height * .145))]
             image = image.crop(box)
             crop = {'kind': 'signature_corner', 'box': box}
+            if image.width < 960:
+                scale = min(2.0, 960.0 / max(1, image.width))
+                image = image.resize(
+                    (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
         elif signature:
             # One header detail complements the full page; it never establishes identity alone.
             box=[0,0,max(1,round(image.width*.75)),max(1,round(image.height*.18))]
@@ -78,11 +84,18 @@ def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None,
 
 def signature_reading(blocks, original, students):
     """A crop can corroborate a noisy full-page reading, never supply a missing identity alone."""
-    lines = [b['text'].strip().rstrip('，,。.;；') for b in blocks if b.get('text', '').strip()]
+    raw_lines = [b['text'].strip().rstrip('，,。.;；') for b in blocks if b.get('text', '').strip()]
+    lines = []
+    for item in raw_lines:
+        if re.fullmatch(r'(?:姓名|名字|班级|学号|编号)\s*[:：]?', item):
+            continue
+        lines.append(re.sub(r'^(?:姓名|名字)\s*[:：]\s*', '', item))
+    if len(lines) != 1:
+        return dict(name='', student_code='', class_name='', confidence='low')
     names = [line for line in lines if re.fullmatch(r'[一-鿿]{2,5}', line)]
     name = names[0] if len(names) == 1 else ''
     result = dict(name=name, student_code='', class_name='', confidence='low')
-    if (len(lines) != 1 or len(name) < 3 or original['blocked'] or original['code']
+    if (len(name) < 3 or original['blocked'] or original['code']
             or sum(comparable_name(s['name']) == name for s in students) != 1):
         return result
     # A split character may appear as digits or a dash. Keep these as unknowns.
@@ -187,14 +200,14 @@ def corroborate_signature(reading, original, students, votes):
     return reading | {'name':name, 'confidence':'high', 'corroborated':True}
 
 
-def reread_corner(config, png, original, students):
+def reread_corner(config, png, original, students, *, db=None):
     import tempfile
     from pathlib import Path
     from paddle_cloud import recognize
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'signature.png'
         path.write_bytes(png)
-        response = recognize(path, dict(config, paddle_layout_detection=False))
+        response = recognize(path, dict(config, paddle_layout_detection=False), db=db)
     return signature_reading(response['blocks'], original, students)
 
 
@@ -448,20 +461,23 @@ def reconcile(original, review, students, *, used=None):
               or (target and any((v.get('result',{}).get('student_code') and v['result']['student_code']!=target['student_code'])
                   or any(s['id']!=target['id'] and s['name']==v.get('result',{}).get('name') for s in students)
                   for v in review.get('views',[]))))
+    is_corner = review.get('crop', {}).get('kind') == 'signature_corner'
+    actor = '签名复读' if is_corner else 'AI 复读'
     if conflict:
-        result['reason']=('AI 复读班级与当前班级不一致，请人工核对。' if review.get('class_conflict') else
-                          'AI 复读与原始学号、姓名或学号栏存在冲突，请人工核对。')
+        result['reason']=(f'{actor}班级与当前班级不一致，请人工核对。' if review.get('class_conflict') else
+                          f'{actor}与原始学号、姓名或学号栏存在冲突，请人工核对。')
         if ai['blocked']:
             result['reason']+=' '+ai['reason']
         if original['blocked']:
             result['reason']+=' '+original['reason']
     elif review.get('confidence')=='high' and code and target:
         result.update(exact_id=target['id'],blocked=False,method='ai_identity',
-                      reason='AI 复读完整学号在本班应交名单中唯一，且与原始身份信息无冲突。')
+                      reason=f'{actor}完整学号在本班应交名单中唯一，且与原始身份信息无冲突。')
     elif (review.get('confidence')=='high' and name and target and name==target['name']
             and sum(comparable_name(s['name'])==comparable_name(name) for s in students)==1):
         result.update(exact_id=target['id'],blocked=False,method='ai_identity',
-                      reason='AI 清晰复读的完整姓名与本班唯一学生一致，无学号、姓名或班级冲突。')
+                      reason=('签名局部复读的完整姓名与本班唯一学生一致，无学号、姓名或班级冲突。' if is_corner
+                              else 'AI 清晰复读的完整姓名与本班唯一学生一致，无学号、姓名或班级冲突。'))
         if any(view.get('result', {}).get('corroborated') for view in review.get('views', [])):
             result['reason'] = '签名多视图交叉核验通过，姓名在班内唯一。请对照原图抽查。'
     elif verified_target:
@@ -476,7 +492,7 @@ def reconcile(original, review, students, *, used=None):
         result.update(exact_id=comp_student['id'], blocked=False, method='ai_identity',
                       reason=f'原始 OCR（{comp_ocr}）与 AI 复读（{comp_ai}）逐字互补完全覆盖本班唯一学生「{comp_student["name"]}」，无冲突；仍检查重复照片，可更正。')
     elif not name and not code:
-        result['reason']='AI 未读清姓名和学号，请对照原图手动确认。'
+        result['reason']=f'{actor}未读清姓名和学号，请对照原图手动确认。'
     elif len(best)>1:
         result['reason']='身份信息对应多个同等最佳候选学生，请对照原图确认。'
     elif len(best)==1 and _candidate_conflict(best[0],original,review,students,used=used_ids):
@@ -484,5 +500,5 @@ def reconcile(original, review, students, *, used=None):
     elif len(best)==1:
         result['reason']=f"唯一最佳候选：{best[0]['name']}；尚缺可靠身份依据，请核对签名。"
     elif not candidates:
-        result['reason']='AI 读到的姓名或学号不在本次应交名单中，请核对班级和名单。'
+        result['reason']=f'{actor}读到的姓名或学号不在本次应交名单中，请核对班级和名单。'
     return result

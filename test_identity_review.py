@@ -52,6 +52,35 @@ class IdentityReviewTests(unittest.TestCase):
             self.assertEqual(self.client.get(path+'/image').status_code, 200)
             self.post(path, {'mode':'signature_ocr'})
             provider.assert_called_once()
+            self.assertIsNotNone(provider.call_args.kwargs.get('db'))
+
+    def test_corner_upscales_small_crop_strips_label_and_uses_signature_error_wording(self):
+        from PIL import Image
+        import io
+        from identity_review import identity_image, signature_reading
+        from identity_matching import identity_evidence
+        raw_buf = io.BytesIO()
+        Image.new('RGB', (1200, 1000), 'white').save(raw_buf, 'PNG')
+        png, crop = identity_image(raw_buf.getvalue(), [], corner=True)
+        self.assertEqual(crop['kind'], 'signature_corner')
+        self.assertEqual(crop['box'], [0, 0, 491, 145])
+        with Image.open(io.BytesIO(png)) as upscaled:
+            self.assertGreaterEqual(upscaled.width, 960)
+        evidence = identity_evidence([{'text': '张-学'}], self.students)
+        self.assertEqual(signature_reading([{'text': '姓名：'}, {'text': '张同学'}], evidence, self.students)['confidence'], 'high')
+        self.assertEqual(signature_reading([{'text': '姓名：张同学'}], evidence, self.students)['confidence'], 'high')
+        self.assertEqual(signature_reading([{'text': '姓名：张同学'}, {'text': '学号：002'}], evidence, self.students),
+                         dict(name='', student_code='', class_name='', confidence='low'))
+        two_char_students = [{'id': 1, 'student_id': 1, 'student_code': '01', 'name': '李明'}]
+        two_char_ev = identity_evidence([{'text': '李-'}], two_char_students)
+        self.assertEqual(signature_reading([{'text': '姓名：李明'}], two_char_ev, two_char_students)['confidence'], 'low')
+        self.assertEqual(signature_reading([{'text': '姓名：张同学'}, {'text': '李同学'}], evidence, self.students)['confidence'], 'low')
+        pid = self.photo('张-学')
+        with patch('settings.read_settings', return_value=dict(provider='paddle_cloud', paddle_token='mock', paddle_model='fake')), \
+             patch('paddle_cloud.recognize', side_effect=RuntimeError('boom')):
+            res = self.post(f'/api/batch-photos/{pid}/identity-review', {'mode': 'signature_ocr'})
+            self.assertEqual(res.status_code, 503)
+            self.assertTrue(res.json['identity_review']['reason'].startswith('签名复读失败：'))
 
     def test_signature_votes_must_be_independent_and_unambiguous(self):
         from identity_review import corroborate_signature

@@ -14,14 +14,14 @@ JOB_URL = 'https://paddleocr.aistudio-app.com/api/v2/ocr/jobs'
 MODEL = 'PaddleOCR-VL-1.6'
 MAX_WAIT = 180
 RESULT_LIMIT = 8 * 1024 * 1024
-UPLOAD_MAX_EDGE = 2200
-UPLOAD_COMPRESS_THRESHOLD = 512 * 1024
+UPLOAD_MAX_EDGE = 3200
+UPLOAD_COMPRESS_THRESHOLD = 1536 * 1024
 OPTIONS = {'useDocOrientationClassify': True, 'useDocUnwarping': False, 'useChartRecognition': False,
            'useOcrForImageBlock': True, 'markdownIgnoreLabels': []}
 
 
 def _prepare_upload(path):
-    """Compress large phone PNGs to crisp JPEG in memory while preserving aspect ratio for coordinate mapping."""
+    """Compress oversized phone PNGs to sharp 4:4:4 JPEG in memory while preserving aspect ratio."""
     p = Path(path)
     raw = p.read_bytes()
     with Image.open(io.BytesIO(raw)) as img:
@@ -37,7 +37,7 @@ def _prepare_upload(path):
             resample = getattr(getattr(Image, 'Resampling', Image), 'LANCZOS', Image.LANCZOS)
             work = work.resize((send_w, send_h), resample)
         buf = io.BytesIO()
-        work.save(buf, format='JPEG', quality=86, optimize=True)
+        work.save(buf, format='JPEG', quality=92, subsampling=0, optimize=True)
         return buf.getvalue(), 'photo.jpg', 'image/jpeg', width, height, send_w, send_h
 
 
@@ -179,9 +179,12 @@ def recognize(path, config, *, db=None):
     headers = {'Authorization': 'bearer ' + token}
     options = dict(OPTIONS, useLayoutDetection=config.get('paddle_layout_detection', True))
     input_sha256 = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    # Only unfinished requests are resumed. A completed explicit rerun is a fresh request.
-    request_key = hashlib.sha256(json.dumps([endpoint, model, options, input_sha256,
-        hashlib.sha256(token.encode()).hexdigest()], sort_keys=True).encode()).hexdigest()
+    # Legacy jobs resized images with max(width, height) > 2200 using a 5-part key;
+    # keep the 5-part key only when max(width, height) <= 2200 so unscaled legacy jobs resume without box mismatch.
+    key_parts = [endpoint, model, options, input_sha256, hashlib.sha256(token.encode()).hexdigest()]
+    if (send_w, send_h) != (width, height) or max(width, height) > 2200:
+        key_parts.append([send_w, send_h])
+    request_key = hashlib.sha256(json.dumps(key_parts, sort_keys=True).encode()).hexdigest()
     def forget():
         if db:
             with db() as conn:

@@ -428,7 +428,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             if photo['excluded'] or photo['submission_id'] or photo['status']!='identified':
                 fail('仅可复读已完成识别、尚未关联且未排除的照片。',409)
             if prior and prior.get('status')=='requesting':
-                fail('AI 正在复核身份，请等待完成；不会重复请求。',409)
+                prior_corner = prior.get('crop', {}).get('kind') == 'signature_corner'
+                fail('正在复读签名，请等待完成；不会重复请求。' if prior_corner else 'AI 正在复核身份，请等待完成；不会重复请求。',409)
             if retry and (not prior or prior.get('status') not in ('error','unknown','inconclusive','completed')):
                 fail('没有可重试的身份复读记录。',409)
             config=settings.read_settings(db) if corner else settings.read_ai_review(db)
@@ -446,7 +447,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             original_evidence=photo_evidence(json.loads(photo['blocks']),students,assignment)
             used=occupied_students(conn,photo['assignment_id'])
             png,crop=identity_review.identity_image(raw,json.loads(photo['blocks']),rotation=rotation,corner=corner)
-            review=dict(status='requesting',reason='身份复读请求已发出；若处理中断，不会自动重复计费，请人工核对。',
+            review=dict(status='requesting',reason=('签名局部复读请求已发出；若处理中断，不会自动重复计费，请人工核对。'
+                        if corner else '身份复读请求已发出；若处理中断，不会自动重复计费，请人工核对。'),
                         read_name='',read_code='',read_class='',confidence='unreadable',model=config['paddle_model'] if corner else config['model'],crop=crop,
                         input_hash=input_hash,created_at=stamp(),elapsed_ms=None)
             review['request_id']=uuid4().hex
@@ -457,7 +459,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         started=time.monotonic()
         status=200
         try:
-            result=(identity_review.reread_corner(config,png,original_evidence,students)
+            result=(identity_review.reread_corner(config,png,original_evidence,students,db=db)
                     if corner else identity_review.transcribe(config,png))
             if (corner and not app.config.get('PRODUCTION_MODE') and result['confidence'] != 'high'
                     and result['name'] and not original_evidence['blocked'] and not original_evidence['code']):
@@ -523,7 +525,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                         review['reason']='自由复读已保留，剩余名单核验失败，交由教师确认。'
         except Exception as exc:
             code=settings.visual_error_code(exc)
-            review.update(status='error',reason='AI 身份复读失败：'+settings.visual_error_message(code)+'。原图、OCR 与教师记录已保留。',error_code=code)
+            review.update(status='error',reason=('签名复读失败：' if corner else 'AI 身份复读失败：')+settings.visual_error_message(code)+'。原图、OCR 与教师记录已保留。',error_code=code)
             status=503
         review.update(elapsed_ms=round((time.monotonic()-started)*1000),completed_at=stamp())
         linked=[]

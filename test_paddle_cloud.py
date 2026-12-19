@@ -255,23 +255,31 @@ class PaddleCloudTests(unittest.TestCase):
 
     def test_large_png_compressed_to_jpeg_scales_boxes_and_get_retries(self):
         import paddle_cloud, requests
+        from PIL import JpegImagePlugin
+        stay_path = Path(self.tmp.name) / 'stay_3024.png'
+        Image.new('RGB', (3024, 3024), 'white').save(stay_path, format='PNG')
+        sb, sn, sm, ow, oh, sw, sh = paddle_cloud._prepare_upload(stay_path)
+        self.assertEqual(((ow, oh), (sw, sh), sn, sm), ((3024, 3024), (3024, 3024), 'photo.png', 'image/png'))
+
         big_path = Path(self.tmp.name) / 'big.png'
-        Image.new('RGB', (3024, 3024), 'white').save(big_path, format='PNG')
+        Image.new('RGB', (4032, 3024), 'white').save(big_path, format='PNG')
         upload_bytes, upload_name, upload_mime, orig_w, orig_h, send_w, send_h = paddle_cloud._prepare_upload(big_path)
-        self.assertEqual((orig_w, orig_h), (3024, 3024))
-        self.assertEqual((send_w, send_h), (2200, 2200))
+        self.assertEqual((orig_w, orig_h), (4032, 3024))
+        self.assertEqual((send_w, send_h), (3200, 2400))
         self.assertEqual(upload_name, 'photo.jpg')
         self.assertEqual(upload_mime, 'image/jpeg')
         self.assertLess(len(upload_bytes), 512 * 1024)
+        with Image.open(io.BytesIO(upload_bytes)) as encoded:
+            self.assertEqual(JpegImagePlugin.get_sampling(encoded), 0)
 
         raw = json.dumps({'result': {'layoutParsingResults': [{
             'prunedResult': {'doc_preprocessor_res': {'angle': 0}, 'parsing_res_list': [
-                {'block_order': 0, 'block_content': '1. hello', 'block_bbox': [110, 220, 1100, 440]}
+                {'block_order': 0, 'block_content': '1. hello', 'block_bbox': [160, 240, 1600, 480]}
             ]},
             'markdown': {'text': '1. hello'}
         }]}}).encode('utf-8')
         parsed = paddle_cloud._parse_result(raw, orig_w, orig_h, send_width=send_w, send_height=send_h)
-        self.assertEqual(parsed['blocks'][0]['box'], [151, 302, 1512, 605])
+        self.assertEqual(parsed['blocks'][0]['box'], [202, 302, 2016, 605])
 
         done = self.response({'data': {'jobId': 'j-retry', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
         get_seq = [requests.ConnectionError('transient drop'), done, self.response(text=raw.decode('utf-8'))]
@@ -281,4 +289,52 @@ class PaddleCloudTests(unittest.TestCase):
             res = paddle_cloud.recognize(big_path, self.config)
         self.assertEqual(post_mock.call_count, 1)
         self.assertEqual(get_mock.call_count, 3)
-        self.assertEqual(res['blocks'][0]['box'], [151, 302, 1512, 605])
+        self.assertEqual(res['blocks'][0]['box'], [202, 302, 2016, 605])
+
+        # Resuming a legacy 5-part key for a 2201-3200px photo must not collide with the new unscaled 3024px send size,
+        # while <=2200px unscaled photos still match the 5-part key and resume cleanly.
+        import contextlib, hashlib, sqlite3, settings
+        db_path = Path(self.tmp.name) / 'jobs.sqlite3'
+        settings.migrate(db_path)
+        @contextlib.contextmanager
+        def db():
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
+        stay_sha = hashlib.sha256(stay_path.read_bytes()).hexdigest()
+        small_sha = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        opts = dict(paddle_cloud.OPTIONS, useLayoutDetection=True)
+        tok_sha = hashlib.sha256(self.config['paddle_token'].encode()).hexdigest()
+        legacy_stay_key = hashlib.sha256(json.dumps([self.config['paddle_url'], self.config['paddle_model'], opts, stay_sha, tok_sha], sort_keys=True).encode()).hexdigest()
+        legacy_small_key = hashlib.sha256(json.dumps([self.config['paddle_url'], self.config['paddle_model'], opts, small_sha, tok_sha], sort_keys=True).encode()).hexdigest()
+        with db() as conn:
+            conn.execute('INSERT INTO cloud_ocr_jobs(request_key, job_id) VALUES(?, ?)', (legacy_stay_key, 'legacy-2200-job'))
+            conn.execute('INSERT INTO cloud_ocr_jobs(request_key, job_id) VALUES(?, ?)', (legacy_small_key, 'legacy-small-job'))
+        done_v2 = self.response({'data': {'jobId': 'job-v2', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
+        done_stay = self.response({'data': {'jobId': 'job-stay', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
+        done_small = self.response({'data': {'jobId': 'legacy-small-job', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
+        with patch('paddle_cloud.requests.post', side_effect=[
+                self.response({'data': {'jobId': 'job-v1'}}),
+                self.response({'data': {'jobId': 'job-v2'}}),
+                self.response({'data': {'jobId': 'job-stay'}}),
+            ]) as post_calls, \
+             patch('paddle_cloud.requests.get', side_effect=[
+                 requests.Timeout('wait'), requests.Timeout('wait'), done_v2, self.response(text=raw.decode('utf-8')),
+                 done_stay, self.response(text=raw.decode('utf-8')),
+                 done_small, self.response(text=raw.decode('utf-8')),
+             ]), \
+             patch('paddle_cloud.time.sleep'):
+            with patch.object(paddle_cloud, 'UPLOAD_MAX_EDGE', 2200):
+                with self.assertRaises(ValueError):
+                    paddle_cloud.recognize(big_path, self.config, db=db)
+            res2 = paddle_cloud.recognize(big_path, self.config, db=db)
+            res_stay = paddle_cloud.recognize(stay_path, self.config, db=db)
+            res_small = paddle_cloud.recognize(self.path, self.config, db=db)
+        self.assertEqual(post_calls.call_count, 3)
+        self.assertEqual(res2['job_id'], 'job-v2')
+        self.assertEqual(res_stay['job_id'], 'job-stay')
+        self.assertEqual(res_small['job_id'], 'legacy-small-job')

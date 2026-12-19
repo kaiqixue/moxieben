@@ -307,7 +307,7 @@ class GradingJobs:
             failed_questions = sum(n for reason,n in options.get('ai_skipped',{}).items()
                                    if reason.startswith('整页接口失败：'))
         return {'outcome_counts':counts,'ai_incomplete':incomplete,
-                'ai_failed_questions':failed_questions} | {key: json.loads(value[key]) if key == 'errors' else value[key]
+                'ai_failed_questions':failed_questions,'signature_mode':bool(options.get('signature_ids'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
                  for key in ('id', 'assignment_id', 'submission_id', 'state', 'stage', 'message', 'completed',
                             'total', 'errors', 'created_at', 'updated_at')}
 
@@ -487,8 +487,9 @@ class GradingJobs:
                 pending = [pid for pid in pending if pid in options['signature_ids']]
             if pending:
                 options.update(identity_review_ids=pending, identity_review_cursor=0)
+                label = '复读签名' if options.get('signature_ids') else 'AI 复核'
                 self.save(job, stage='identity_review', options=json.dumps(options), completed=0,
-                          total=len(pending), message=f'正在 AI 复核 {len(pending)} 张未确定归属的照片。')
+                          total=len(pending), message=f'正在{label} {len(pending)} 张未确定归属的照片。')
                 return
         ids = set(json.loads(job['photo_ids']))
         grade_ids = []
@@ -503,17 +504,19 @@ class GradingJobs:
         options = json.loads(job['options'])
         ids = options.get('identity_review_ids', [])
         cursor = options.get('identity_review_cursor', 0)
+        is_signature_batch = bool(options.get('signature_ids'))
+        label = '批量签名复读' if is_signature_batch else 'AI 身份复核'
         if cursor >= len(ids) or not (options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
             options['identity_review_done'] = True
             self.save(job, stage='matching', options=json.dumps(options), completed=0, total=1,
-                      message='AI 身份复核已结束，正在按名单统一核对归属。')
+                      message=f'{label}已结束，正在按名单统一核对归属。')
             return
         pid = ids[cursor]
         with self.db() as conn:
             prior=json.loads(self.row(conn,'batch_photos',pid)['ocr_result'] or '{}').get('identity_review') or {}
         retry=(str(pid) in options.get('identity_retry_requests',{}) and
                options['identity_retry_requests'][str(pid)]==prior.get('request_id',prior.get('created_at')))
-        body = {'mode':'signature_ocr'} if options.get('signature_ids') else {}
+        body = {'mode':'signature_ocr'} if is_signature_batch else {}
         response = self.post(f"/api/batch-photos/{pid}/identity-review{'/retry' if retry else ''}", body,
                              environ={'moxieben.identity_review_job': job['id']})
         review_status = ((response.json or {}).get('identity_review') or {}).get('status')
@@ -522,17 +525,17 @@ class GradingJobs:
         verification_failed=verification.get('status')=='error'
         error_code=review.get('error_code') or verification.get('error_code')
         if (response.status_code != 200 or review_status == 'error' or verification_failed) and error_code not in ('output_truncated','response_format','empty_response','image_too_large'):
-            self.error(job, 'AI 身份复核未完成，请查看照片上的失败原因；原识别已保留。', photo_id=pid)
+            self.error(job, f'{label}未完成，请查看照片上的失败原因；原识别已保留。', photo_id=pid)
             # One provider/configuration failure pauses the batch; never fan out retries.
             options['identity_review_done'] = True
             self.save(job,stage='matching',options=json.dumps(options),completed=cursor+1,total=len(ids),errors=job['errors'],
-                      message=f'AI 身份复核在第 {cursor+1}/{len(ids)} 张停止；剩余照片未请求模型，请检查接口后明确重试。')
+                      message=f'{label}在第 {cursor+1}/{len(ids)} 张停止；剩余照片未请求，请检查接口后明确重试。')
             return
         if review_status == 'error' or verification_failed:
-            self.error(job,'本张 AI 身份复核失败，已保留原识别并继续其余照片。',photo_id=pid)
+            self.error(job,f'本张{label}失败，已保留原识别并继续其余照片。',photo_id=pid)
         options['identity_review_cursor'] = cursor + 1
         self.save(job, options=json.dumps(options), completed=cursor+1, total=len(ids), errors=job['errors'],
-                  message=f'已处理 {cursor+1}/{len(ids)} 张 AI 身份复核；仍有歧义的照片交给教师。')
+                  message=f'已处理 {cursor+1}/{len(ids)} 张{label}；仍有歧义的照片交给教师。')
 
     def start_translation(self, job):
         if not self.app.extensions.get('translation_enabled'):
