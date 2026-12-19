@@ -64,11 +64,7 @@ def standard_from_rubric(question,rubric):
 def mock_body(prompt):
     if '题目数据：' in prompt:
         from copy import deepcopy
-        rubric=deepcopy(previous.MOCK_RUBRIC)
-        for c,text in zip(rubric['criteria'],('尽管天气很冷','他还是决定步行去学校','决定')):
-            start=previous.SOURCE.index(text)
-            c['source_span']=dict(start=start,end=start+len(text),text=text)
-        return rubric
+        return deepcopy(previous.MOCK_RUBRIC)
     data=json.loads(prompt.split('数据：',1)[1])
     if 'source_text' in data:
         answer=data['student_answer']
@@ -124,13 +120,13 @@ def run_rehearsal(*,live=False,use_test_account=False,continue_remaining=False,d
     probe=previous.RequestProbe(report,path,settings._chat)
     previous_versions=dict(previous.VERSIONS);previous.VERSIONS.update(VERSIONS)
     try:
-        app=create_isolated_app(base);client=previous.demo_client(app)
+        app=create_isolated_app(base if live else base/uuid4().hex);client=previous.demo_client(app)
         config=borrow_test_config() if live and use_test_account else None
         if live and config is None:
             # Existing settings are allowed only in the marked isolated teacher database.
             with app.test_request_context():
                 from flask import g
-                with closing(sqlite3.connect(base/'tenant/dictation.sqlite3')) as conn:
+                with closing(sqlite3.connect(Path(app.config['DATA_DIR'])/'dictation.sqlite3')) as conn:
                     g.teacher_id=conn.execute('SELECT id FROM users WHERE email=?',(previous.DEMO_EMAIL,)).fetchone()[0]
                 config=settings.read_ai_review(app.extensions['grading_jobs'].db)
         if live and not all((config or {}).get(k) for k in ('base_url','model','api_key')):

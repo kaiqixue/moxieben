@@ -52,3 +52,31 @@ secrets/
 
 !/scripts/eval_grading_baseline.py
 !/tests/fixtures/eval_baseline_demo.json
+
+# Offline teacher UI and end-to-end checks
+!/scripts/check_attention_continuation_ui.cjs
+!/scripts/check_auto_grade_ui.cjs
+!/scripts/check_background_interaction_ui.cjs
+!/scripts/check_batch_upload_ui.cjs
+!/scripts/check_dashboard_progress_ui.cjs
+!/scripts/check_full_e2e_flow.cjs
+!/scripts/check_full_e2e_flow.py
+!/scripts/check_identity_continuation_ui.cjs
+!/scripts/check_photo_viewport_ui.cjs
+!/scripts/check_progress_polling_ui.cjs
+!/scripts/check_quick_photo_summary_ui.cjs
+!/scripts/check_review_navigation_ui.cjs
+!/scripts/check_review_processing_lock_ui.cjs
+!/scripts/check_review_storage_ui.cjs
+!/scripts/check_roster_shortcuts_ui.cjs
+!/scripts/check_save_review_drafts_ui.cjs
+!/scripts/check_student_search_ui.cjs
+!/scripts/check_submission_upload_ui.cjs
+!/scripts/check_teacher_layout_ui.cjs
+!/scripts/check_teacher_navigation_ui.cjs
+!/scripts/check_teacher_workbench_ui.cjs
+!/scripts/check_two_round_ui.cjs
+!/scripts/check_ui_redesign.cjs
+!/scripts/check_visual_motion_ui.cjs
+!/scripts/check_workbench_todos_ui.cjs
+!/scripts/render_index.cjs

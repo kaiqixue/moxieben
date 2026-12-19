@@ -1,5 +1,5 @@
 /* Redesigned task creation: compact mode pills, clean per-type forms, optional Word/text import. */
-.tc-shell{display:grid;gap:16px;max-width:1040px}
+.tc-shell{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:1040px}
 .tc-type-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:6px;border-radius:12px;background:#E8EEF5}
 .tc-type-pill{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:10px 8px;border:0;border-radius:8px;background:transparent;color:var(--content-secondary);font-weight:600;font-size:14px;cursor:pointer;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
 .tc-type-pill small{font-size:11px;font-weight:400;color:var(--content-muted)}

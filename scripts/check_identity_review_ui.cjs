@@ -1,10 +1,9 @@
 // Synthetic fixture only: no database writes, student images, or cloud requests.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const {execFileSync}=require('node:child_process');
 (async()=>{
  const root=path.resolve(__dirname,'..'),browser=await chromium.launch({channel:'msedge',headless:true});
- const html=execFileSync(path.join(root,'.venv','Scripts','python.exe'),['-c',"from flask import Flask,render_template; a=Flask(__name__,template_folder='templates'); c=a.test_request_context(); c.push(); print(render_template('index.html',csrf_token='fixture',tenant_mode=False,settings_available=True,teacher_login_enabled=False))"],{cwd:root,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ const html=require('./render_index.cjs')(root);
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],writes=[];
  let fail=false,unknown=false,release,hold=false;
  const students=[{id:1,student_id:1,name:'张同学',student_code:'001'}];
@@ -25,7 +24,7 @@ const {execFileSync}=require('node:child_process');
    if(unknown){unknown=false;return route.abort();}
    if(fail)return route.fulfill({status:503,json:{error:'模拟模型不可用，请重试'}});
    const photo=photos.find(x=>x.id===Number(p.split('/')[3]));
-   photo.identity_review={status:'completed',read_name:'张同学',read_code:'001',read_class:'虚构验收班',confidence:'high',model:'fixture-vision',crop:{kind:'full_page'},elapsed_ms:1200,reason:'重读完成，仍请教师核对'};data={photo};
+   photo.identity_review={status:'completed',read_name:'张同学',read_code:'001',read_class:'虚构验收班',confidence:'high',model:'fixture-vision',crop:{kind:'full_page'},elapsed_ms:1200,reason:'重读完成，仍请教师核对'};if(req.postDataJSON().mode==='signature_ocr')photo.identity_review.crop.kind='signature_corner';data={photo};
   }else if(/^\/api\/batch-photos\/\d+\/confirm$/.test(p)){
    const photo=photos.find(x=>x.id===Number(p.split('/')[3]));photo.submission_id=21;data={photo,submission_id:21};
   }else if(/^\/api\/batch-photos\/\d+$/.test(p))data=photos.find(x=>x.id===Number(p.split('/').pop()));
@@ -42,14 +41,25 @@ const {execFileSync}=require('node:child_process');
   await page.goto('http://identity.test/assignments/1?tab=attention');await card(1).waitFor();
   assert.match(await card(1).innerText(),/原始 OCR.*姓名：张同字/s);assert.match(await card(1).innerText(),/学号：001/);
   assert.equal(await card(1).locator('img').count(),1);assert.equal(writes.length,0,'GET never invokes paid AI');
-  hold=true;await card(1).locator('[data-identity-review]').click();await page.waitForFunction(()=>state.busy);
-  assert.equal(await card(1).locator('[data-identity-review]').isDisabled(),true);hold=false;release();await settled();
+  hold=true;await card(1).locator('[data-identity-review]:not([data-corner-ocr])').click();await page.waitForFunction(()=>state.busy);
+  assert.equal(await card(1).locator('[data-identity-review]:not([data-corner-ocr])').isDisabled(),true);hold=false;release();await settled();
   assert.match(await card(1).innerText(),/AI 重读.*张同学/s);assert.match(await card(1).innerText(),/整页复核/);
-  fail=true;await card(2).locator('[data-identity-review]').click();await settled();assert.match(await card(2).innerText(),/模拟模型不可用/);
-  assert.match(await card(2).locator('[data-identity-review]').innerText(),/重新/);
-  fail=false;unknown=true;await card(2).locator('[data-identity-review]').click();await settled();
+  fail=true;await card(2).locator('[data-identity-review]:not([data-corner-ocr])').click();await settled();assert.match(await card(2).innerText(),/模拟模型不可用/);
+  assert.match(await card(2).locator('[data-identity-review]:not([data-corner-ocr])').innerText(),/重新/);
+  fail=false;unknown=true;await card(2).locator('[data-identity-review]:not([data-corner-ocr])').click();await settled();
   assert.match(await card(2).innerText(),/响应未确认/);assert(writes.some(w=>w.path.endsWith('/identity-review/retry')),'retry is explicit');const before=writes.length;
-  await card(2).locator('[data-identity-review]').click();await settled();assert.equal(writes.length,before,'unknown response reconciles by GET');
+  await card(2).locator('[data-identity-review]:not([data-corner-ocr])').click();await settled();assert.equal(writes.length,before,'unknown response reconciles by GET');
+  const corner=card(2).locator('[data-corner-ocr]');
+  page.on('dialog',dialog=>dialog.accept());
+  fail=true;await corner.click();await settled();
+  assert.equal(writes.at(-1).body.mode,'signature_ocr');
+  assert.match(await card(2).locator('[role=alert]').innerText(),/模拟模型不可用/);
+  assert.match(await corner.innerText(),/重新复读签名/);
+  fail=false;await corner.click();await settled();
+  assert.match(writes.at(-1).path,/identity-review\/retry$/);
+  assert.match(await card(2).innerText(),/签名 OCR.*张同学/s);
+  assert.match(await card(2).locator('[role=status]').innerText(),/签名复读已完成/);
+  assert.equal(await card(2).locator('[role=alert]').count(),0);
   await page.locator('#attention-search').fill('2');await page.evaluate(()=>renderAttention(classUI.attention));
   assert.equal(await page.locator('#attention-search').inputValue(),'2');assert.equal(await page.locator('#attention-search').evaluate(el=>el===document.activeElement),true);
   await page.locator('#attention-search').fill('');await card(1).locator('[data-identity-confirm]').click();await settled();

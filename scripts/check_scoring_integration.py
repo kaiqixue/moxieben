@@ -53,6 +53,10 @@ MOCK_RUBRIC=dict(criteria=[
          equivalent_expressions=['decided to walk to school','chose to go to school on foot']),
     dict(id='sentence',dimension='grammar',description='句法与时态',
          max_points_cents=100,allowed_levels=dict(full=100,partial=50,none=0))])
+for criterion, phrase in zip(MOCK_RUBRIC['criteria'], ('尽管天气很冷','他还是决定步行去学校','决定')):
+    start = SOURCE.index(phrase)
+    criterion['source_span'] = dict(start=start, end=start+len(phrase), text=phrase)
+
 MOCK_TRANSLATION=dict(criteria_results=[
     dict(criterion_id='concession',level='full'),dict(criterion_id='decision',level='full'),
     dict(criterion_id='sentence',level='full')],errors=[],
@@ -181,7 +185,7 @@ def run_demo(*,live=False,directory=None):
                 requests=[],results={},report_path=str(path))
     probe=RequestProbe(report,path,settings._chat)
     try:
-        app=create_isolated_app(base)
+        app=create_isolated_app(base if live else base/uuid4().hex)
         client=demo_client(app)
         database=Path(app.config['DATA_DIR'])/'dictation.sqlite3'
         public=client.get('/api/settings/ai-review').get_json()

@@ -186,7 +186,8 @@ def register_class_routes(app, db, body, row, submission_detail, task_detail, su
             items.append(item)
         result.update(students=items, counts=counts,
                       final_average=round(sum(final_scores) / len(final_scores), 2) if final_scores else None)
-        counts['attention_items'] = attention_snapshot(conn, [aid], summaries.values())['summary']['attention_count']
+        summary = attention_snapshot(conn, [aid], summaries.values())['summary']
+        counts.update(attention_items=summary['attention_count'], identity_photos=summary['identity_photos'])
         result['answer_card'] = answer_card_state(conn, result)
         result.pop('answer_card_identity', None)
         return result
