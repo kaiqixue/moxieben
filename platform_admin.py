@@ -9,6 +9,8 @@ from flask import Response, abort, g, jsonify, render_template, request
 from werkzeug.security import generate_password_hash
 
 import teacher_auth
+import settings as services
+from urllib.parse import urlsplit
 
 FEEDBACK_STATUSES = ('open', 'in_progress', 'resolved')
 CATEGORY_LABELS = {
@@ -195,25 +197,22 @@ def _cutoff_iso(days=7):
 
 
 def _teacher_config_summary(conn, uid):
-    """Return ONLY non-secret configuration flags and model/provider names; never return keys or tokens."""
-    if not _has_table(conn, 'settings'):
-        return dict(ai_configured=False, ai_model='', ocr_configured=False, ocr_provider='')
-    prefix = f'teacher:{uid}:'
-    rows = {
-        r['key'][len(prefix):]: r['value']
-        for r in conn.execute('SELECT key,value FROM settings WHERE key LIKE ?', (prefix + '%',))
-    }
-    ai_raw = _safe_json(rows.get('ai_review'), {})
-    ai_ok = bool(ai_raw.get('base_url') and ai_raw.get('model') and ai_raw.get('api_key'))
-    ai_model = str(ai_raw.get('model') or '') if ai_ok else ''
-    provider = str(rows.get('provider') or '')
-    if provider == 'paddle_cloud':
-        ocr_ok = bool(rows.get('paddle_token'))
-    elif provider == 'openai_compatible':
-        ocr_ok = bool(rows.get('base_url') and rows.get('model') and rows.get('api_key'))
-    else:
-        ocr_ok = False
-    return dict(ai_configured=ai_ok, ai_model=ai_model, ocr_configured=ocr_ok, ocr_provider=provider if ocr_ok else '')
+    from contextlib import nullcontext
+    def db():
+        return nullcontext(conn)
+
+    ai = services.read_ai_review(db, owner=uid)
+    ocr = services.read_settings(db, owner=uid)
+    ai_ok = all(ai.get(k) for k in ('base_url', 'model', 'api_key'))
+    paddle = all(ocr.get(k) for k in ('paddle_url', 'paddle_model', 'paddle_token'))
+    vision = all(ocr.get(k) for k in ('base_url', 'model', 'api_key'))
+    provider = ocr['provider']
+    ocr_ok = {'paddle_cloud': paddle, 'openai_compatible': vision, 'vlm_direct': ai_ok,
+              'auto': paddle or vision or ai_ok, 'local': ocr.get('local_available', False)}.get(provider, False)
+    return dict(ai_configured=ai_ok, ai_model=ai['model'] if ai_ok else '', ai_source=ai['configuration_source'],
+                ai_check=services.last_check(conn, 'ai', ai, uid),
+                ocr_configured=ocr_ok, ocr_provider=provider, ocr_source=ocr['configuration_source'],
+                ocr_check=services.last_check(conn, 'ocr', ocr, uid, ai))
 
 
 def register(app, db, stamp):
@@ -846,10 +845,56 @@ def register(app, db, stamp):
             feedback_items=fb_items,
         )
 
+    @app.get('/api/admin/ocr-settings')
+    def admin_get_ocr_settings():
+        cfg = services.platform_ocr(db)
+        with db() as conn:
+            check = services.last_check(conn, 'ocr', cfg)
+        return jsonify(services.public_settings(cfg) | {'check': check})
+
+    @app.post('/api/admin/ocr-settings')
+    def admin_save_ocr_settings():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or set(data) - {'paddle_model','paddle_token','restore'}:
+            abort(400, description='OCR 配置参数无效')
+        if data == {'restore': True}:
+            with db() as conn:
+                conn.execute("DELETE FROM settings WHERE key='platform:ocr'")
+            return admin_get_ocr_settings()
+        model, token = data.get('paddle_model'), data.get('paddle_token', '')
+        if not isinstance(model, str) or not 1 <= len(model.strip()) <= 120 or not isinstance(token, str) or len(token)>4096:
+            abort(400, description='请检查模型名称和 Token。')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = conn.execute("SELECT value FROM settings WHERE key='platform:ocr'").fetchone()
+            cfg = json.loads(row['value']) if row else {}
+            cfg.update(provider='paddle_cloud', paddle_url=services.JOB_URL, paddle_model=model.strip())
+            if token.strip():
+                cfg['paddle_token'] = token.strip()
+            if not (cfg.get('paddle_token') or (app.config.get('OCR_CONFIG') or {}).get('paddle_token')):
+                abort(400, description='请先配置 PaddleOCR Token。')
+            conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('platform:ocr',?)", (json.dumps(cfg),))
+        return admin_get_ocr_settings()
+
+    @app.post('/api/admin/ocr-settings/test')
+    def admin_test_ocr_settings():
+        from paddle_cloud import test_connection
+        cfg = services.platform_ocr(db)
+        try:
+            result = test_connection(cfg)
+        except Exception:
+            services.record_check(db, 'ocr', cfg, False, 'image', platform=True)
+            abort(502, description='识别测试失败，请检查 Token、模型、额度与结果下载配置。')
+        services.record_check(db, 'ocr', cfg, True, 'image', platform=True)
+        return jsonify(result)
+
     @app.get('/api/admin/ai-settings')
     def admin_get_ai_settings():
         import settings as settings_mod
-        return jsonify(settings_mod.public_ai_review(settings_mod.read_platform_ai_review(db)))
+        cfg = services.read_platform_ai_review(db)
+        with db() as conn:
+            check = services.last_check(conn, 'ai', cfg)
+        return jsonify(services.public_ai_review(cfg) | {'check': check})
 
     @app.post('/api/admin/ai-settings')
     def admin_save_ai_settings():
@@ -866,6 +911,17 @@ def register(app, db, stamp):
             url = str(payload['base_url'] or '').strip()
             if len(url) > 500 or (url and not url.startswith(('http://', 'https://'))):
                 abort(400, description='接口地址须以 http:// 或 https:// 开头')
+            if app.config.get('PRODUCTION_MODE') and url:
+                from production import hostname, validate_outbound_url
+                try:
+                    parsed = urlsplit(url)
+                    if not hostname(parsed.hostname or '') or parsed.query:
+                        raise ValueError()
+                    validate_outbound_url(url, [parsed.hostname], resolve=False)
+                except ValueError:
+                    abort(400, description='请输入有效的公网 HTTPS 接口地址。')
+            if url != config['base_url'] and config['api_key'] and not (payload.get('clear_key') or str(payload.get('api_key') or '').strip()):
+                abort(400, description='更换接口地址时须重新填写密钥。')
             config['base_url'] = url
         if 'model' in payload:
             model = str(payload['model'] or '').strip()
@@ -892,9 +948,13 @@ def register(app, db, stamp):
             abort(400, description='请先填写并保存接口地址、模型名称和 API Key')
         usage = {}
         try:
-            reply = settings_mod._chat(cfg, None, 'Reply with OK.', 16, timeout=25, response_metadata=usage)
+            if app.config.get('PRODUCTION_MODE'):
+                cfg['outbound_hosts'] = [urlsplit(cfg['base_url']).hostname]
+            settings_mod._chat(cfg, None, 'Reply with OK.', 64, timeout=25, response_metadata=usage, scoring=True)
         except Exception:
+            services.record_check(db, 'ai', cfg, False, 'text', platform=True)
             abort(502, description='模型接口测试失败，请核对接口地址、模型名称与 API Key')
-        return jsonify(ok=True, model=usage.get('model', cfg['model']), preview=(reply or '').strip()[:40])
+        services.record_check(db, 'ai', cfg, True, 'text', platform=True)
+        return jsonify(ok=True, model=cfg['model'])
 
     app.extensions['admin_endpoints'] = set(app.view_functions) - before

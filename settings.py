@@ -1,5 +1,7 @@
 """Local provider configuration and OpenAI-compatible image transcription."""
 import base64
+import hmac
+from datetime import datetime, timezone
 import io
 import json
 import math
@@ -32,11 +34,12 @@ def migrate(database):
             request_key TEXT PRIMARY KEY, job_id TEXT NOT NULL)''')
 
 
-def settings_keys(defaults=None):
+def settings_keys(defaults=None, *, owner=None):
     """Reuse the settings table without sharing credentials between local teachers."""
     prefix = ''
     if has_app_context() and current_app.config.get('TEACHER_TENANT_MODE'):
-        owner = getattr(g, 'teacher_id', None)
+        if owner is None:
+            owner = getattr(g, 'teacher_id', None)
         if type(owner) is not int or owner < 1:
             abort(403, description='识别设置缺少教师身份。')
         prefix = f'teacher:{owner}:'
@@ -57,17 +60,17 @@ def read_platform_ai_review(db):
     return config | {'limit': None, 'configuration_source': 'platform'}
 
 
-def read_ai_review(db):
+def read_ai_review(db, *, owner=None):
     production = current_app.config.get('PRODUCTION_MODE')
     platform = dict(AI_DEFAULTS, **(current_app.config.get('VISUAL_REVIEW_CONFIG') or {}),
                     enabled=current_app.config.get('AI_REVIEW_AUTO', False))
     with db() as conn:
         pf_row = conn.execute("SELECT value FROM settings WHERE key='platform:ai_review'").fetchone()
         pf_stored = json.loads(pf_row['value']) if pf_row else None
-        if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
+        if production and current_app.config.get('TEACHER_TENANT_MODE') and owner is None and not getattr(g,'teacher_id',None):
             merged = dict(AI_DEFAULTS, **(pf_stored if pf_stored is not None else platform))
             return merged | {'limit':None,'configuration_source':'platform'}
-        keys = settings_keys({'ai_review': ''})
+        keys = settings_keys({'ai_review': ''}, owner=owner)
         found = conn.execute('SELECT value FROM settings WHERE key=?', (next(iter(keys)),)).fetchone()
     stored = json.loads(found['value']) if found else None
     fallback = pf_stored if pf_stored is not None else (platform if production else {})
@@ -91,19 +94,29 @@ def public_ai_review(config):
         'api_key_configured': bool(config['api_key']), 'configuration_source':config.get('configuration_source','account')}
 
 
-def read_settings(db):
-    production=has_app_context() and current_app.config.get('PRODUCTION_MODE')
-    platform=dict(DEFAULTS,**(current_app.config.get('OCR_CONFIG') or {})) if production else dict(DEFAULTS)
-    if production and current_app.config.get('TEACHER_TENANT_MODE') and not getattr(g,'teacher_id',None):
+def platform_ocr(db):
+    config = {**DEFAULTS, **(current_app.config.get('OCR_CONFIG') or {})}
+    if db is not None:
+        with db() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key='platform:ocr'").fetchone()
+        if row:
+            config.update(json.loads(row['value']))
+    return config | {'configuration_source': 'platform', 'local_available': False}
+
+
+def read_settings(db, *, owner=None):
+    production = has_app_context() and current_app.config.get('PRODUCTION_MODE')
+    platform = platform_ocr(db) if production else dict(DEFAULTS)
+    if production and current_app.config.get('TEACHER_TENANT_MODE') and owner is None and not getattr(g,'teacher_id',None):
         return platform
-    keys = settings_keys()
+    keys = settings_keys(owner=owner)
     with db() as conn:
         rows = conn.execute(f"SELECT key,value FROM settings WHERE key IN ({','.join('?' for _ in keys)})",
                             tuple(keys)).fetchall()
         refs={}
         if production and rows:
             found=conn.execute('SELECT value FROM settings WHERE key=?',
-                (next(iter(settings_keys({'ocr_platform_refs':''}))),)).fetchone()
+                (next(iter(settings_keys({'ocr_platform_refs':''}, owner=owner))),)).fetchone()
             refs=json.loads(found['value']) if found else {}
     config={**(platform if production and not rows else DEFAULTS),**{keys[r['key']]:r['value'] for r in rows}}
     borrowed={}
@@ -121,6 +134,8 @@ def read_settings(db):
             if not hostname(host or ''):raise ValueError('OCR 接口须为有效的公网 HTTPS 域名。')
             validate_outbound_url(endpoint,[host],resolve=False)
             config['outbound_hosts']=[host]
+        if config['provider'] == 'auto' and config['base_url']:
+            config['outbound_hosts'] = [urlsplit(config['base_url']).hostname, urlsplit(config['paddle_url']).hostname]
     return config | {'configuration_source':'platform' if production and not rows else 'account','local_available':not production}
 
 
@@ -534,10 +549,60 @@ def recognize_vlm_direct(path, config):
     }
 
 
+def service_fingerprint(service, config, ai=None):
+    # Only the effective connection parameters determine whether a check is current.
+    if service == 'ai':
+        fields = ('base_url', 'model', 'api_key')
+    else:
+        fields = tuple(DEFAULTS) + ('result_hosts',)
+    values = [config.get(k) for k in fields]
+    if service == 'ocr' and config.get('provider') in ('auto', 'vlm_direct'):
+        values.append(service_fingerprint('ai', ai))
+    key = current_app.secret_key
+    return hmac.digest(key if isinstance(key, bytes) else key.encode(), json.dumps(values).encode(), 'sha256').hex()
+
+
+def record_check(db, service, cfg, ok, mode, *, platform=False, ai=None):
+    if not current_app.config.get('TEACHER_TENANT_MODE'):
+        return
+    scope = 'platform' if platform else f'teacher:{g.teacher_id}'
+    entry = dict(ok=ok, mode=mode, at=datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                 fingerprint=service_fingerprint(service, cfg, ai))
+    with db() as conn:
+        conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                     (f'{scope}:check:{service}', json.dumps(entry)))
+
+
+def last_check(conn, service, cfg, uid=None, ai=None):
+    scopes = ['platform'] if uid is None else [f'teacher:{uid}']
+    if uid is not None and cfg.get('configuration_source') == 'platform':
+        scopes.append('platform')
+    matches = []
+    for scope in scopes:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (f'{scope}:check:{service}',)).fetchone()
+        if row:
+            item = json.loads(row['value'])
+            if item.pop('fingerprint', '') == service_fingerprint(service, cfg, ai):
+                matches.append(item | {'platform': scope == 'platform'})
+    return max(matches, key=lambda entry: entry['at'], default=None)
+
+
 def register_settings_routes(app, db):
     from app import fail
 
     app.extensions['read_ai_review'] = lambda: read_ai_review(db)
+
+    @app.post('/api/settings/restore-platform')
+    def restore_platform_settings():
+        payload = request.get_json(silent=True)
+        if not current_app.config.get('TEACHER_TENANT_MODE') or not isinstance(payload, dict) or payload.get('service') not in ('ai', 'ocr'):
+            fail('请选择需要恢复的服务。')
+        service = payload['service']
+        names = ['ai_review'] if service == 'ai' else [*DEFAULTS, 'ocr_platform_refs']
+        keys = settings_keys(names + ['check:' + service])
+        with db() as conn:
+            conn.executemany('DELETE FROM settings WHERE key=?', [(key,) for key in keys])
+        return jsonify(ok=True)
 
     @app.get('/api/settings/ai-review')
     def get_ai_review_settings():
@@ -602,6 +667,7 @@ def register_settings_routes(app, db):
         if not isinstance(payload,dict) or set(payload)-{'mode'} or payload.get('mode','image') not in ('text','image'):
             fail('请选择文本或图片接口测试。')
         config = read_ai_review(db)
+        mode = payload.get('mode', 'image')
         image = io.BytesIO()
         Image.new('RGB', (64, 64), 'white').save(image, 'PNG')
         try:
@@ -610,9 +676,12 @@ def register_settings_routes(app, db):
             else:reread_page(config, image.getvalue(), [1])
         except (ValueError, OSError) as exc:
             code = visual_error_code(exc)
+            record_check(db, 'ai', config, False, mode)
             return jsonify(ok=False, error=visual_error_message(code), error_code=code), 400
         except Exception:
+            record_check(db, 'ai', config, False, mode)
             return jsonify(ok=False, error=visual_error_message('provider'), error_code='provider'), 400
+        record_check(db, 'ai', config, True, mode)
         return jsonify(ok=True, message='文本接口连接成功；实际评分质量仍需单独验收。' if payload.get('mode')=='text' else '图片和结构化响应测试通过；真实手写准确率仍需验收。')
 
     @app.get('/api/settings')
@@ -645,6 +714,8 @@ def register_settings_routes(app, db):
             has_openai = bool(all(current.get(k) for k in ('base_url', 'model', 'api_key')))
             if production and not (has_paddle or has_vlm or has_openai):
                 fail('智能自动选择模式至少需要配置 PaddleOCR 云端或 AI 视觉服务之一。')
+        if production and current['paddle_url'].rstrip('/') != JOB_URL:
+            fail('服务器仅支持官方 PaddleOCR Jobs 地址。')
         if production and current['provider']=='local':fail('服务器版请使用云端 OCR，本机 OCR 仅适用于本地运行环境。')
         try:
             address = urlsplit(current['base_url'])
@@ -695,10 +766,15 @@ def register_settings_routes(app, db):
     @app.post('/api/settings/test')
     def test_settings():
         current = read_settings(db)
+        ai = read_ai_review(db) if current['provider'] in ('auto', 'vlm_direct') else None
+        result = app.make_response(check_ocr(current, ai))
+        record_check(db, 'ocr', current, result.status_code == 200 and result.get_json().get('ok') is True, 'image', ai=ai)
+        return result
+
+    def check_ocr(current, ai_cfg):
         if current['provider'] == 'local':
             return jsonify(ok=True, message='当前使用本机 OCR，不会调用云端接口。')
         if current['provider'] == 'auto':
-            ai_cfg = read_ai_review(db)
             has_paddle = bool(current.get('paddle_url') and current.get('paddle_model') and current.get('paddle_token'))
             has_vlm = bool(all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')))
             parts = []
@@ -713,11 +789,18 @@ def register_settings_routes(app, db):
                     parts.append('写作/翻译：AI 视觉直读连接正常')
             except Exception:
                 return jsonify(error='智能路由连接测试失败。请检查 PaddleOCR Token 或 AI 服务设置中的图片模型。', ok=False), 400
+            if not parts and all(current.get(k) for k in ('base_url','model','api_key')):
+                try:
+                    return jsonify(test_openai_compatible(current['base_url'], current['model'], current['api_key'],
+                                                          outbound_hosts=current.get('outbound_hosts')))
+                except Exception:
+                    return jsonify(ok=False, error='图片接口测试失败。'), 400
+            if not parts and app.config.get('PRODUCTION_MODE'):
+                return jsonify(ok=False, error='缺少云端识别配置。'), 400
             if not parts:
                 return jsonify(ok=True, message='智能路由已启用，当前未配置云端凭据，将回退至本机 OCR。')
             return jsonify(ok=True, message='智能路由就绪：' + '；'.join(parts) + '。')
         if current['provider'] == 'vlm_direct':
-            ai_cfg = read_ai_review(db)
             if not all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')):
                 fail('AI 视觉直读复用「AI 服务设置」；请先在 AI 服务设置中补充模型和密钥。')
             try:

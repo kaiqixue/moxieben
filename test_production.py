@@ -105,22 +105,69 @@ class ProductionTests(unittest.TestCase):
         restarted.set_cookie(cookie.key, cookie.value, domain='school.example.test')
         self.assertEqual(restarted.get('/', base_url='https://school.example.test').status_code, 200)
         self.assertFalse(app.debug)
-        self.assertEqual(client.get('/api/settings', base_url='https://school.example.test').status_code, 403)
-        self.assertEqual(client.get('/settings', base_url='https://school.example.test').status_code, 403)
-        self.assertNotIn('href="/settings"', client.get('/',
-                         base_url='https://school.example.test').get_data(as_text=True))
-        token = self.token(client, '/')
-        for method, path in [('patch', '/api/settings'), ('post', '/api/settings/test')]:
-            response = getattr(client, method)(path, base_url='https://school.example.test',
-                json={'provider': 'local'}, headers={'X-CSRF-Token': token,
-                                                    'Origin': 'https://school.example.test'})
-            self.assertEqual(response.status_code, 403)
+        origin = 'https://school.example.test'
+        service = client.get('/api/settings', base_url=origin)
+        self.assertEqual(service.json['configuration_source'], 'platform')
+        self.assertTrue(service.json['paddle_token_configured'])
+        self.assertNotIn('fake-token-not-a-real-key', service.get_data(as_text=True))
+        self.assertEqual(client.get('/settings', base_url=origin).status_code, 200)
+        self.assertIn('href="/settings"', client.get('/', base_url=origin).get_data(as_text=True))
+        headers = {'X-CSRF-Token': self.token(client, '/'), 'Origin': origin}
+        self.assertEqual(client.patch('/api/settings', base_url=origin, json={'provider':'local'}, headers=headers).status_code, 400)
+        self.assertEqual(client.patch('/api/settings', base_url=origin, json={'provider':'paddle_cloud'}, headers=headers).status_code, 200)
+        self.assertEqual(client.patch('/api/settings', base_url=origin, json={'paddle_url':'https://other.example.test/api/v2/ocr/jobs'}, headers=headers).status_code, 400)
         with closing(sqlite3.connect(self.root / 'data/dictation.sqlite3')) as conn:
             self.assertNotIn('fake-token-not-a-real-key', repr(conn.execute('SELECT * FROM settings').fetchall()))
         with app.app_context():
             from settings import read_settings
             self.assertEqual(read_settings(None)['provider'], 'paddle_cloud')
             self.assertEqual(read_settings(None)['paddle_token'], 'fake-token-not-a-real-key')
+
+    def test_service_inheritance_and_connection_status(self):
+        app = self.app()
+        origin = 'https://school.example.test'
+        teacher, other, admin = [app.test_client() for _ in range(3)]
+        for client, name in [(teacher, 'first'), (other, 'second')]:
+            self.assertEqual(self.signup(client, name+'@example.test').status_code, 303)
+        login = admin.post('/teacher/login', base_url=origin, headers={'Origin':origin}, data={
+            'csrf_token':self.token(admin, '/teacher/login'), 'email':'invitation-issuer@example.test',
+            'password':'SyntheticIssuer123!'})
+        self.assertEqual(login.status_code, 303)
+        def send(client, path, payload, method='POST'):
+            token = self.token(client, '/admin' if client is admin else '/')
+            return client.open('/api/'+path, method=method, base_url=origin, json=payload,
+                               headers={'Origin':origin, 'X-CSRF-Token':token})
+        def statuses():
+            response = admin.get('/api/admin/teachers', base_url=origin)
+            self.assertNotIn('synthetic-secret', response.get_data(as_text=True))
+            return {t['email'].split('@')[0]:t for t in response.json['teachers']}
+        self.assertEqual(send(teacher, 'admin/ocr-settings', {}).status_code, 403)
+        saved = send(admin, 'admin/ocr-settings', {'paddle_model':'model-1','paddle_token':'synthetic-secret'})
+        self.assertEqual(saved.status_code, 200)
+        self.assertNotIn('synthetic-secret',saved.get_data(as_text=True))
+        self.assertEqual(send(admin, 'admin/ai-settings', {'enabled':True,'base_url':'https://api.deepseek.com',
+            'model':'test','api_key':'synthetic-secret'}).status_code, 200)
+        with patch('paddle_cloud.test_connection',return_value={'ok':True}), patch('settings._chat',return_value='OK'):
+            self.assertEqual(send(admin, 'admin/ocr-settings/test', {}).status_code, 200)
+            self.assertEqual(send(admin, 'admin/ai-settings/test', {}).status_code, 200)
+        self.assertTrue(statuses()['second']['ocr_check']['ok'])
+        self.assertTrue(statuses()['second']['ai_check']['ok'])
+        self.assertEqual(send(teacher, 'settings', {'paddle_token':'personal'}, 'PATCH').status_code, 200)
+        self.assertIsNone(statuses()['first']['ocr_check'])
+        with patch('paddle_cloud.test_connection',side_effect=ValueError('synthetic-secret')):
+            self.assertEqual(send(teacher, 'settings/test', {}).status_code, 400)
+        self.assertFalse(statuses()['first']['ocr_check']['ok'])
+        self.assertTrue(statuses()['second']['ocr_check']['ok'])
+        self.assertEqual(send(teacher, 'settings/ai-review', {'api_key':'personal'}, 'PATCH').status_code, 200)
+        with patch('settings._chat',return_value='OK'):
+            self.assertEqual(send(teacher, 'settings/ai-review/test', {'mode':'text'}).status_code, 200)
+        self.assertTrue(statuses()['first']['ai_check']['ok'])
+        for service in ('ocr','ai'):
+            self.assertEqual(statuses()['first'][service+'_source'], 'account')
+            self.assertEqual(send(teacher, 'settings/restore-platform', {'service':service}).status_code, 200)
+            self.assertEqual(statuses()['first'][service+'_source'], 'platform')
+        self.assertEqual(send(admin, 'admin/ocr-settings', {'restore':True}).status_code, 200)
+        self.assertIsNone(statuses()['first']['ocr_check'])
 
     def test_forwarded_address_uses_one_trusted_proxy_hop_and_registration_can_close(self):
         app = self.app()

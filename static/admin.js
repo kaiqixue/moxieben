@@ -117,12 +117,8 @@
     tbody.innerHTML = list.length ? list.map(t => {
       const k = t.by_kind || {};
       const delta = t.avg_delta_cents == null ? '—' : `${t.avg_delta_cents > 0 ? '+' : ''}${money(t.avg_delta_cents)} 分 (${t.comparisons_count})`;
-      const aiTag = t.ai_configured
-        ? `<span class="pill is-ok">AI: ${esc(t.ai_model)}</span>`
-        : '<span class="pill">AI 未配置</span>';
-      const ocrTag = t.ocr_configured
-        ? `<span class="pill is-accent">OCR: ${esc(t.ocr_provider)}</span>`
-        : '<span class="pill">OCR 未配置</span>';
+      const aiTag = serviceTag('AI', t.ai_source, t.ai_configured, t.ai_model, t.ai_check);
+      const ocrTag = serviceTag('OCR', t.ocr_source, t.ocr_configured, t.ocr_provider, t.ocr_check);
       return `
         <tr>
           <td>
@@ -354,11 +350,61 @@
     }
   }
 
+  function checkText(check) {
+    if (!check) return '尚未测试';
+    const mode = check.mode === 'text' ? '文本' : '图片';
+    return `${check.platform ? '平台' : '个人'}${mode}测试${check.ok ? '通过' : '失败'} · ${new Date(check.at).toLocaleString('zh-CN')}`;
+  }
+
+  function serviceTag(label, source, configured, model, check) {
+    const style = !configured || !check ? 'is-warn' : check.ok ? 'is-ok' : 'is-err';
+    return `<span class="pill ${style}">${label} · ${source === 'platform' ? '平台' : '个人'} · ${configured ? esc(model) : '配置不完整'}</span>
+      <div class="muted small-text">${configured ? esc(checkText(check)) : ''}</div>`;
+  }
+
+  const ocrForm = $('#admin-ocr-form');
+  async function loadAdminOcrSettings() {
+    const cfg = await api('/api/admin/ocr-settings');
+    ocrForm.elements.paddle_url.value = cfg.paddle_url;
+    ocrForm.elements.paddle_model.value = cfg.paddle_model;
+    ocrForm.elements.paddle_token.value = '';
+    $('#ocr-key-status').textContent = cfg.paddle_token_configured ? '已配置' : '待填写';
+    $('#ocr-status').textContent = checkText(cfg.check);
+  }
+
+  async function updateOcr(action) {
+    const status = $('#ocr-status');
+    const testing = action === 'test';
+    if (testing && !confirm('将用已保存的配置识别系统样例图，可能产生费用。继续吗？')) return;
+    if (action === 'restore' && !confirm('删除平台 OCR 覆盖配置，沿用服务器默认凭据和模型？')) return;
+    const buttons = ocrForm.querySelectorAll('button');
+    buttons.forEach(b => b.disabled = true);
+    status.textContent = testing ? '正在识别样例图…' : '正在保存…';
+    try {
+      const body = action === 'restore' ? {restore:true} : {
+        paddle_model:ocrForm.elements.paddle_model.value.trim(),
+        paddle_token:ocrForm.elements.paddle_token.value.trim()
+      };
+      await api('/api/admin/ocr-settings' + (testing ? '/test' : ''), {method:'POST', body:testing ? {} : body});
+      await refreshAll();
+      if (!testing) status.textContent = '已保存。' + status.textContent;
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      buttons.forEach(b => b.disabled = false);
+    }
+  }
+
+  ocrForm.addEventListener('submit', e => { e.preventDefault(); updateOcr('save'); });
+  $('#test-platform-ocr').addEventListener('click', () => updateOcr('test'));
+  $('#restore-platform-ocr').addEventListener('click', () => updateOcr('restore'));
+
   async function loadAdminAiSettings() {
     const form = $('#admin-ai-settings-form');
     if (!form) return;
     try {
       const cfg = await api('/api/admin/ai-settings');
+      $('#admin-ai-status').textContent = checkText(cfg.check);
       form.elements.enabled.checked = Boolean(cfg.enabled);
       form.elements.base_url.value = cfg.base_url || '';
       form.elements.model.value = cfg.model || '';
@@ -378,7 +424,7 @@
       teachersCache = ts.teachers || [];
       renderOverview(ov);
       renderTeachers();
-      await Promise.all([loadFeedback(), loadAdminAiSettings()]);
+      await Promise.all([loadFeedback(), loadAdminAiSettings(), loadAdminOcrSettings()]);
     } catch (e) {
       toast(e.message, true);
     }
@@ -629,7 +675,7 @@
       f.elements.clear_key.checked = false;
       const keyBadge = $('#admin-ai-key-status');
       if (keyBadge) keyBadge.textContent = saved.api_key_configured ? '（已配置密钥，不展示明文）' : '（尚未配置密钥）';
-      st.textContent = '平台共享 AI 配置已保存。';
+      await refreshAll();
       toast('平台共享 AI 配置已保存。');
     } catch (err) {
       st.textContent = err.message;
@@ -643,6 +689,7 @@
     btn.disabled = true; st.textContent = '正在测试模型连通性…';
     try {
       const res = await api('/api/admin/ai-settings/test', { method: 'POST', body: {} });
+      await refreshAll();
       st.textContent = `连通成功（模型：${res.model || '—'}）`;
       toast('平台 AI 服务连通测试成功。');
     } catch (err) {

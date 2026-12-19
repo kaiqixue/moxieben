@@ -47,6 +47,7 @@
       <button type="button" role="tab" class="admin-tab" data-tab="ai-settings" aria-selected="false">
         AI 服务配置
       </button>
+      <button type="button" role="tab" class="admin-tab" data-tab="ocr-settings" aria-selected="false">OCR 服务配置</button>
     </nav>
 
     <p id="admin-toast" class="admin-toast" role="status" aria-live="polite" hidden></p>
@@ -140,6 +141,23 @@
       </div>
     </section>
 
+    <section id="panel-ocr-settings" class="admin-panel" role="tabpanel" hidden>
+      <form id="admin-ocr-form" class="form-stack" style="max-width:640px">
+        <h2>平台共享 PaddleOCR</h2>
+        <p class="muted">教师默认使用平台识别服务，可在「图片识别设置」里换用自己的凭据。</p>
+        <label class="field">官方服务地址<input name="paddle_url" readonly></label>
+        <label class="field">模型名称<input name="paddle_model" required maxlength="120"></label>
+        <label class="field">PaddleOCR Token <span id="ocr-key-status" class="muted"></span>
+          <input name="paddle_token" type="password" maxlength="4096" autocomplete="new-password" placeholder="留空保留现有凭据">
+        </label>
+        <div class="dialog-actions">
+          <button class="adm-btn primary" type="submit">保存共享配置</button>
+          <button class="adm-btn" type="button" id="test-platform-ocr">测试已保存配置（可能计费）</button>
+          <button class="adm-btn" type="button" id="restore-platform-ocr">恢复服务器默认</button>
+        </div>
+        <p id="ocr-status" role="status"></p>
+      </form>
+    </section>
     <section id="panel-ai-settings" class="admin-panel" role="tabpanel" hidden>
       <form id="admin-ai-settings-form" class="form-stack" style="max-width:640px">
         <p class="muted">在此配置平台共享 AI 服务后，未单独配置的教师账号将自动沿用此配置；教师仍可在自己账号下按需覆盖。</p>

@@ -409,12 +409,8 @@ def create_app(config=None):
                        'deletion_preview', 'delete_task',
                        'class_analysis_json', 'class_analysis_page', 'assignment_grades_print', 'memories', 'candidates',
                        'import_memory', 'update_memory'}
-            if app.config.get('PRODUCTION_MODE'):
-                if request.path in ('/settings', '/ai-settings'):
-                    fail('识别和批改服务由平台统一管理。', 403)
-            else:
-                enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
-                enabled.update(('get_settings', 'update_settings', 'test_settings'))
+            enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings',
+                            'get_settings', 'update_settings', 'test_settings', 'restore_platform_settings'))
             enabled.update(app.extensions.get('translation_endpoints', ()))
             enabled.update(app.extensions.get('scoring_endpoints', ()))
             enabled.update(app.extensions.get('practice_endpoints', ()))
@@ -742,7 +738,7 @@ def create_app(config=None):
     def index(record_id=None):
         return render_template('index.html', csrf_token=teacher_auth.csrf_token(app),
                                teacher_login_enabled=teacher_auth.auth_required(app),
-                               settings_available=not app.config.get('PRODUCTION_MODE'),
+                               settings_available=True,
                                tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),
                                scoring_v2_enabled=app.config.get('SCORE_V2_ENABLED',False),
                                practice_enabled=app.config.get('PRACTICE_ENABLED',False),

@@ -307,8 +307,25 @@ async function renderSettings() {
   if (version !== state.routeVersion || location.pathname !== '/settings') return;
   $('#main').innerHTML = heading('图片识别设置', '配置当前账号的照片文字识别服务；AI 评分服务在独立页面管理。', '<a class="btn" href="/" data-nav>返回工作台</a>') +
     `<form id="settings-form" class="card"><div class="card-header"><div><h2>识别方式</h2><p>设置同时作用于照片中的学生身份与英文作答识别。云端速度取决于服务与网络。</p><p id="settings-source">${data.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div></div><div class="card-content form-grid"><label class="field">识别方式<select name="provider"><option value="auto" ${data.provider === 'auto' ? 'selected' : ''}>智能按题型自动选择（推荐 · 默写/语法用 文字识别与 AI 复核，写作/翻译用 AI 视觉直读）</option>${data.local_available?`<option value="local" ${data.provider==='local'?'selected':''}>仅本机 PaddleOCR</option>`:''}<option value="paddle_cloud" ${data.provider === 'paddle_cloud' ? 'selected' : ''}>固定使用 PaddleOCR 云端</option><option value="vlm_direct" ${data.provider === 'vlm_direct' ? 'selected' : ''}>固定使用 AI 视觉直读（复用 AI 服务）</option><option value="openai_compatible" ${data.provider === 'openai_compatible' ? 'selected' : ''}>固定使用 OpenAI 兼容图片接口</option></select></label><div id="settings-auto-note" class="notice"><strong>按题型选择识别方式（推荐）</strong>：单词默写与语法填空自动使用 <b>文字识别，遇到有争议的作答再由 AI 复核</b>；作文、概要写作与中译英自动使用 <b>AI 视觉直读（自动切边增强，减少长文断行乱码）</b>。请确保下方 PaddleOCR 与「<a href="/ai-settings" data-nav>AI 服务设置</a>」均已配好。</div><p id="settings-local-note" class="notice">本机处理照片，不向外部服务上传；首次加载模型和 CPU 识别可能较慢。</p><div id="settings-vlm-note" class="notice">直接复用「<a href="/ai-settings" data-nav>AI 服务设置</a>」中已保存的视觉模型，识图前自动裁掉桌布背景并增强手写墨迹对比度，单次看图同时读取姓名与逐题手写英文（识别时不提供标准答案）。</div><div id="settings-openai-fields" class="form-grid"><label class="field">API 地址<input name="base_url" value="${escapeHTML(data.base_url || '')}" placeholder="https://api.example.com/v1"></label><label class="field">模型名<input name="model" value="${escapeHTML(data.model || '')}" placeholder="支持图片的模型名"></label><label class="field">OpenAI 兼容接口 API Key <span id="settings-key-status" class="muted tiny">${data.api_key_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置密钥"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 图片识别密钥</label></div><div id="settings-paddle-fields" class="form-grid"><label class="field">PaddleOCR 服务地址<input name="paddle_url" value="${escapeHTML(data.paddle_url || '')}" placeholder="https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"></label><label class="field">PaddleOCR 模型<input name="paddle_model" value="${escapeHTML(data.paddle_model || 'PaddleOCR-VL-1.6')}"></label><label class="field">PaddleOCR Token <span id="settings-paddle-status" class="muted tiny">${data.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="paddle_token" type="password" autocomplete="new-password" placeholder="填入 AI Studio 提供的 Token"></label><label class="inline-check"><input name="clear_paddle_token" type="checkbox">清除当前账号使用的 PaddleOCR Token</label><div class="notice">PaddleOCR 将提交图片任务、等待云端识别并下载文字结果，最长等待约 3 分钟，请保持页面打开。版面区域需要老师核对。</div></div><p class="tiny muted">凭据按账号分别保存，页面不会回显。留空保留当前凭据；更换地址须重新填写对应 Key 或 Token。仅保存不调用 OCR；连接测试会发送系统样例图，可能计费。</p><div class="button-row"><button class="btn primary" type="submit">保存设置</button><button class="btn" type="button" data-settings-action="test">保存并测试图片连接（可能计费）</button></div><div id="settings-message" role="status" aria-live="polite"></div><div class="notice warn" id="settings-cloud-note">照片将发送至你配置的 OCR 服务。识别结果仍需核对；翻译、作文的 AI 建议分和教师最终成绩保持分离。</div></div></form>`;
+  addPlatformReset('ocr', data, $('#settings-source'));
   updateSettingsProvider();
   $('#main').insertAdjacentHTML('beforeend','<section class="card"><div class="card-content"><h2>AI 批改与复核</h2><p>翻译、作文、AI 辅助分题与图片复核的服务在独立页面配置。</p><a class="btn" href="/ai-settings" data-nav>打开 AI 服务设置</a></div></section>');
+}
+function addPlatformReset(service, config, host) {
+  if (config.configuration_source !== 'account' || !document.querySelector('a[href="/settings"]')) return;
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'btn small';
+  reset.textContent = '恢复平台默认';
+  reset.onclick = async () => {
+    if (!confirm('删除本账号这项服务的个人配置，重新使用平台配置？')) return;
+    await busyAction(reset, async () => {
+      await api('/api/settings/restore-platform', {method:'POST', body:{service}});
+      state.newTaskDirty = false;
+      location.reload();
+    });
+  };
+  host.append(' ', reset);
 }
 async function renderAISettings() {
   $('#breadcrumb').textContent='工作台 / AI 服务设置';
@@ -316,6 +333,7 @@ async function renderAISettings() {
   if(version!==state.routeVersion||location.pathname!=='/ai-settings')return;
   $('#main').innerHTML=heading('AI 服务设置','配置当前账号的翻译、作文批改和 AI 辅助服务。','<a class="btn" href="/" data-nav>返回工作台</a>')+
     `<form id="ai-review-settings" class="card"><div class="card-header"><div><h2>API 连接配置</h2><p data-ai-source>${review.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div><span class="badge" data-ai-key-status>${review.api_key_configured?'密钥已配置':'密钥尚未配置'}</span></div><div class="card-content form-grid"><p>翻译和作文批改、Word 的 AI 辅助分题共用此服务。主 OCR 设置独立管理；仅保存配置不会调用模型。</p><label class="field">API 地址<input name="base_url" type="url" maxlength="2000" value="${escapeHTML(review.base_url)}" placeholder="https://api.example.com/v1"><span class="muted tiny">使用 HTTPS 接口地址。更换地址时请重新填写 API Key。</span></label><label class="field">模型名称<input name="model" maxlength="2000" value="${escapeHTML(review.model)}" placeholder="服务商提供的模型标识"></label><label class="field">API Key<input name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="留空保留当前密钥"><span class="muted tiny">页面不会回显已保存的密钥。</span></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 Key</label><details><summary>可选：照片上传后的自动 AI 复核</summary><p>此功能需要模型支持图片，会将照片发送至配置的服务，可能包含姓名、学号。开启后，上传作业可能产生额外费用；未开启仍可手动请求翻译或作文评分。</p><label class="inline-check"><input name="enabled" type="checkbox" ${review.enabled?'checked':''}>启用后台自动图片复核</label></details><p class="notice">只有点击连接测试才会发送系统合成文本或样例图片，服务商可能计费。图片测试需模型支持图片；连接成功不等于评分质量已通过验收。</p><div class="button-row"><button class="btn primary" type="submit">保存配置</button><button class="btn" type="submit" name="test" value="text">保存并测试文本接口（可能计费）</button><button class="btn" type="submit" name="test" value="image">保存并测试图片接口（可能计费）</button></div><p data-ai-message role="status" aria-live="polite">尚未进行本页连接测试。</p></div></form>`;
+  addPlatformReset('ai', review, $('[data-ai-source]'));
 }
 
 document.addEventListener('submit', async event => {
@@ -336,6 +354,7 @@ document.addEventListener('submit', async event => {
       if(!form.isConnected)return;
       $('[data-ai-key-status]',form).textContent=saved.api_key_configured?'密钥已配置':'密钥尚未配置';
       $('[data-ai-source]',form).textContent='当前使用本账号保存的配置。';
+      addPlatformReset('ai', saved, $('[data-ai-source]',form));
       $('[data-ai-message]',form).textContent='AI 配置已保存，未调用模型。';
       if(button?.name==='test'){
         $('[data-ai-message]',form).textContent='配置已保存，正在测试连接…';
@@ -377,6 +396,7 @@ async function saveSettings(form) {
   $('#settings-key-status').textContent = saved.api_key_configured ? '已配置；留空保持不变' : '尚未配置';
   $('#settings-paddle-status').textContent = saved.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置';
   $('#settings-source').textContent='当前使用本账号保存的配置。';
+  addPlatformReset('ocr', saved, $('#settings-source'));
   state.newTaskDirty = false;
   return saved;
 }
