@@ -26,10 +26,14 @@ class ProductionTests(unittest.TestCase):
                     'REGISTRATION_OPEN': '1'}
 
     def app(self):
-        from production import create_production_app
-        app = create_production_app(self.env)
+        from production import create_production_app, load_config
+        # Practice registers its worker during construction, before the first request.
+        config = load_config(self.env)
+        config['GRADING_JOBS_AUTOSTART'] = False
+        with patch('production.load_config', return_value=config):
+            app = create_production_app(self.env)
         app.config['TESTING'] = True
-        app.config['GRADING_JOBS_AUTOSTART'] = False
+        self.assertIsNone(app.extensions['grading_jobs'].thread)
         return app
 
     def token(self, client, path='/teacher/register'):
