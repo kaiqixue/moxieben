@@ -5,6 +5,13 @@ import practice_direct as direct
 
 CASES=json.loads((Path(__file__).parent/'tests/fixtures/essay_public_v3_selected.json').read_text(encoding='utf-8'))
 
+def essay_basis_definition(q,instructions=''):
+    d=direct.draft_for_question(q);d['standard_type']='teacher_custom'
+    d['source_metadata']=dict(source_version=direct.ESSAY_VERSION,scope='普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核')
+    d['policy'].update(requirements=instructions,task_prompt=q.get('context',''),subcriteria=direct.content_requirements(q,instructions),special_cases=['意义优先，接受合理改写；同一根因不重复扣分。','内容遗漏只影响内容或语义，不作为独立语言/组织错误。','区分真正错误和可选润色，英美拼写差异不扣分。'])
+    d['score_bands']={k:[dict(id='classroom_range',min_score_cents=0,max_score_cents=v,description='课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。')] for k,v in d['dimensions'].items()}
+    return direct.validate_for_publish(d)
+
 def question():
     return dict(CASES[0]['question'],writing_config={})
 
@@ -19,13 +26,13 @@ class EssayAtomicTests(unittest.TestCase):
     def test_reference_is_optional_and_does_not_change_program_scoring(self):
         text=CASES[0]['student_answer'];scores=[]
         for reference in ('', 'A different sample with different examples and wording.'):
-            q=question();q['answer']=reference;d=direct.definition(q)
+            q=question();q['answer']=reference;d=essay_basis_definition(q)
             self.assertIn('不因为措辞、例子或结构与范文不同扣分',direct.prompt(q,d,text))
             scores.append((direct.score(response(d),d,text)['score'],direct.score(response(d,missing=True),d,text)['score'],direct.score(response(d,grammar=True),d,text)['components']['language']))
         self.assertEqual(scores,[(25,23,8),(25,23,8)])
 
     def test_explicit_tasks_are_atomic_and_context_is_not_restatement_requirement(self):
-        d=direct.definition(question());points=d['policy']['subcriteria']
+        d=essay_basis_definition(question());points=d['policy']['subcriteria']
         self.assertEqual([p['text'].rstrip('.') for p in points[1:]],[
             "Share Sandy's excitement",'say whether you would rather go to the first-evening rock concert or relax at home','decline mountain climbing and say why','ask Sandy a question'])
         self.assertEqual(points[0]['scoring_dimension'],'context')
@@ -40,7 +47,7 @@ class EssayAtomicTests(unittest.TestCase):
         self.assertEqual(direct.score(response(d,grammar=True),d,CASES[0]['student_answer'])['components']['content'],10)
         raw['content_assessment'][0].update(verdict='partial',kind='inaccuracy',deduction=1,evidence='I will stay for two weeks.',reason='构造：明确歪曲停留时长，而非没复述。')
         self.assertEqual(direct.score(raw,d,CASES[0]['student_answer']+' I will stay for two weeks.')['score'],24)
-        q=question();q['context']+=' Include a polite greeting and closing.';d=direct.definition(q);raw=response(d)
+        q=question();q['context']+=' Include a polite greeting and closing.';d=essay_basis_definition(q);raw=response(d)
         raw['content_assessment'][0].update(verdict='missing',kind='omission',deduction=1)
         raw['content_assessment'][-1].update(verdict='missing',kind='omission',deduction=1)
         raw['scores']['organization']=4
@@ -48,7 +55,7 @@ class EssayAtomicTests(unittest.TestCase):
 
     def test_indirect_question_and_paraphrase_do_not_require_formula_words(self):
         text="Hi friend,\nI'm happy about the visit too.\nThe concert sounds fun, so count me in.\nClimbing isn't for me because heights frighten me.\nPlease tell me how your family is doing.\nSee you,\nA"
-        d=direct.definition(question());raw=response(d)
+        d=essay_basis_definition(question());raw=response(d)
         quotes=["I'm happy about the visit too.",'The concert sounds fun, so count me in.',"Climbing isn't for me because heights frighten me.",'Please tell me how your family is doing.']
         for p,quote in zip(raw['content_assessment'][1:],quotes):p['evidence']=[quote]
         result=direct.score(raw,d,text);self.assertEqual(result['score'],25)
@@ -57,13 +64,13 @@ class EssayAtomicTests(unittest.TestCase):
 
     def test_explicit_teacher_points_and_optional_scope_are_preserved(self):
         q=question();q['writing_config']=dict(key_points=[dict(requirement_id='teacher_duration',text='State how long you will stay.')])
-        d=direct.definition(q);self.assertEqual(d['policy']['subcriteria'][0]['requirement_id'],'teacher_duration')
+        d=essay_basis_definition(q);self.assertEqual(d['policy']['subcriteria'][0]['requirement_id'],'teacher_duration')
         self.assertEqual(d['policy']['subcriteria'][0]['scoring_dimension'],'content')
         q=question();q['context']='Write an email about a visit. You may explain why; include a date.'
-        with self.assertRaises(ValueError):direct.definition(q)
+        with self.assertRaises(ValueError):essay_basis_definition(q)
 
     def test_multi_literal_evidence_and_only_contiguous_whitespace_are_accepted(self):
-        d=direct.definition(question());raw=response(d);point=raw['content_assessment'][2]
+        d=essay_basis_definition(question());raw=response(d);point=raw['content_assessment'][2]
         point.update(verdict='partial',kind='underdeveloped',deduction=1,evidence=['Of course I can go.',"I don't mind about rock."],reason='构造：两条可定位的片段支持局部判断。')
         r=direct.score(raw,d,CASES[0]['student_answer']);self.assertEqual(r['score'],24)
         self.assertEqual(len(r['content_evidence'][point['requirement_id']]),2)
@@ -80,11 +87,11 @@ class EssayAtomicTests(unittest.TestCase):
     def test_old_semantically_wrong_receipt_is_not_refitted_with_new_ids(self):
         c=CASES[0];r=direct.score(c['raw_response'],c['standard'],c['student_answer'])
         self.assertIsNone(r['score']);self.assertEqual(r['components']['language'],6)
-        with self.assertRaises(ValueError):direct.score(c['raw_response'],direct.definition(question()),c['student_answer'])
+        with self.assertRaises(ValueError):direct.score(c['raw_response'],essay_basis_definition(question()),c['student_answer'])
         c=CASES[1];self.assertEqual(direct.score(c['raw_response'],c['standard'],c['student_answer'])['score'],23)
 
     def test_prompt_covers_meaning_questions_and_unrequired_fixed_forms(self):
-        q=question();p=direct.prompt(q,direct.definition(q),CASES[0]['student_answer'])
+        q=question();p=direct.prompt(q,essay_basis_definition(q),CASES[0]['student_answer'])
         for marker in ('间接询问','不要求固定比较句式','情境','片段数组'):self.assertIn(marker,p)
         self.assertIn('未重复',p)
 

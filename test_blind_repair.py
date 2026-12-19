@@ -6,6 +6,15 @@ import practice_direct as direct
 
 CASES=json.loads((Path(__file__).parent/'tests/fixtures/blind_v1_selected.json').read_text(encoding='utf-8'))
 
+def legacy_definition(case):
+    d=deepcopy(case['standard'])
+    if d['question_type']=='essay':
+        d['source_metadata']['source_version']=direct.ESSAY_VERSION
+        d['policy']['subcriteria']=direct.content_requirements(case['question'],'')
+    else:
+        d['source_metadata']['source_version']=direct.TRANSLATION_VERSION
+    return d
+
 def translation_response(earned=(.5,.5,0,0),grammar=1):
     # Fixed illustrative allocations, not a universal/official deduction schedule.
     quotes=['即使','公交车晚点','没有取消','和导师的会面']
@@ -40,7 +49,7 @@ class BlindRepairTests(unittest.TestCase):
     def test_old_uncertainty_is_not_rewritten_and_format_is_prompted_separately(self):
         c=CASES[1];r=direct.score(c['raw_response'],c['standard'],c['student_answer'])
         self.assertIsNone(r['score']);self.assertIn('收信人',r['review_reason'])
-        d=direct.definition(c['question']);p=direct.prompt(c['question'],d,c['student_answer'])
+        d=legacy_definition(c);p=direct.prompt(c['question'],d,c['student_answer'])
         self.assertIn('缺称呼不等于收信对象不明',p)
         self.assertIn('示例地点',p)
         raw=dict(scores=dict(language=10,organization=4),reasons=dict(language='语言正确。',organization='明确要求称呼但未写，只扣格式。'),
@@ -50,7 +59,7 @@ class BlindRepairTests(unittest.TestCase):
     def test_translation_independent_points_credit_and_legacy_preservation(self):
         c=CASES[2];old=direct.score(c['raw_response'],c['standard'],c['student_answer'])
         self.assertEqual(old['suggested_score'],2)
-        d=direct.definition(c['question']);self.assertEqual(d['source_metadata']['source_version'],direct.TRANSLATION_VERSION)
+        d=legacy_definition(c);self.assertEqual(d['source_metadata']['source_version'],direct.TRANSLATION_VERSION)
         # Correct/paraphrase; single reversal; all meanings reversed; independent grammar; both.
         for awards,grammar,total in [((.5,.5,1,1),1,5),((.5,.5,0,1),1,4),((0,0,0,0),1,2),((.5,.5,1,1),.8,4.8),((.5,.5,0,1),.8,3.8)]:
             raw=translation_response(awards,grammar);r=direct.score(raw,d,c['student_answer'])
@@ -60,7 +69,7 @@ class BlindRepairTests(unittest.TestCase):
         with self.assertRaises(ValueError):direct.score(c['raw_response'],d,c['student_answer'])
 
     def test_translation_budget_source_and_total_are_strict(self):
-        c=CASES[2];d=direct.definition(c['question'])
+        c=CASES[2];d=legacy_definition(c)
         for change in ('negative','over_budget','duplicate','invented','mismatched_total'):
             raw=translation_response()
             if change=='negative':raw['semantic_points'][0]['score']=-1

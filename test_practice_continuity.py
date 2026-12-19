@@ -71,9 +71,10 @@ class ContinuityTests(unittest.TestCase):
     def test_prompt_requires_independent_language_and_structure_reasons_without_new_fields(self):
         import practice_direct
         from test_mox_accept_wt import question
-        q=question();prompt=practice_direct.prompt(q,practice_direct.definition(q,''),TEXT)
-        self.assertIn('语言预算满分',prompt);self.assertIn('段落短',prompt);self.assertIn('具体错误原句',prompt)
         case=json.loads((Path(__file__).parent/'tests/fixtures/live_a9d1b2d_essay.json').read_text(encoding='utf-8'))
+        q=question();d=dict(case['scoring_standard'])
+        prompt=practice_direct.prompt(q,d,TEXT)
+        self.assertIn('语言预算满分',prompt);self.assertIn('段落短',prompt);self.assertIn('具体错误原句',prompt)
         raw=case['raw_response'];self.assertEqual(raw['scores'],dict(content=6,language=8,organization=4))
         # Preserve original numeric receipt; no default/full-score auto rewrite.
         self.assertEqual(practice_direct.score(raw,case['scoring_standard'],case['student_answer'])['score'],18)

@@ -9,9 +9,16 @@ import test_practice_workspace as base
 
 CASES=json.loads((Path(__file__).parent/'tests/fixtures/essay_four_optional.json').read_text(encoding='utf-8'))
 
+def essay_basis_definition(q,instructions=''):
+    d=direct.draft_for_question(q);d['standard_type']='teacher_custom'
+    d['source_metadata']=dict(source_version=direct.ESSAY_VERSION,scope='普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核')
+    d['policy'].update(requirements=instructions,task_prompt=q.get('context',''),subcriteria=direct.content_requirements(q,instructions),special_cases=['意义优先，接受合理改写；同一根因不重复扣分。','内容遗漏只影响内容或语义，不作为独立语言/组织错误。','区分真正错误和可选润色，英美拼写差异不扣分。'])
+    d['score_bands']={k:[dict(id='classroom_range',min_score_cents=0,max_score_cents=v,description='课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。')] for k,v in d['dimensions'].items()}
+    return direct.validate_for_publish(d)
+
 def draft(optional=True):
     q=deepcopy(CASES[3 if optional else 1]['question'])
-    return q,direct.definition(q,'')
+    return q,essay_basis_definition(q,'')
 
 def response(optional=True):
     q,d=draft(optional)
@@ -77,7 +84,7 @@ class EssayContentBasisTests(unittest.TestCase):
     def test_unknown_and_teacher_explicit_role_keep_honest_boundaries(self):
         q,d=draft();raw=response();raw['content_assessment'][0].update(verdict='unknown',kind='none',deduction=0,reason='受控：无法判断是否介绍了实际活动。')
         self.assertIsNone(direct.score(raw,d,CASES[3]['student_answer'])['score'])
-        d=direct.definition(q,'[p2]: required')
+        d=essay_basis_definition(q,'[p2]: required')
         self.assertEqual(d['policy']['subcriteria'][1]['role'],'required')
 
 class EssayContentWorkflowTests(unittest.TestCase):
@@ -87,31 +94,32 @@ class EssayContentWorkflowTests(unittest.TestCase):
     def test_one_click_same_question_optional_comments_and_failed_response(self):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         c=CASES[3]
-        p=self.post('/api/practice',dict(request_key='optional',kind='essay',points=25,requirements=c['question']['context'])).json
-        first_standard=None
-        for n,content,expected in [(0,True,2500),(1,True,2500),(2,False,None)]:
-            if n:
-                p=self.post('/api/practice/'+str(p['id'])+'/reuse',dict(request_key='reuse-'+str(n),revision=p['revision'])).json
-                self.assertEqual(p['binding']['standard']['scoring_standard_id'],first_standard)
-            root='/api/practice/'+str(p['id'])
-            p=self.post(root+'/text',dict(transcript=c['student_answer'],verified=True,revision=p['revision'])).json
-            raw=response();raw['scores']['content']=8.5;raw['content_assessment'][1]['deduction']=1.5
-            if not content:raw.pop('content_assessment')
-            body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
-            config=dict(settings.AI_DEFAULTS,enabled=True,base_url='https://mock.invalid',api_key='mock-only',model='mock')
-            with patch('settings.read_ai_review',return_value=config),patch('settings._open',return_value=io.BytesIO(body)) as provider:
-                started=self.post(root+'/grade',dict(request_key='grade-'+str(n),standard_mode='direct'))
-                self.assertEqual(started.status_code,202,started.json)
-                self.app.extensions['grading_jobs'].drain();p=self.a.get(root).json
-                self.assertEqual(p['projection']['suggested_score_cents'],expected,p.get('validation_failure'))
-                self.assertEqual(provider.call_count,1)
-                self.assertIsNone(p['standard_request'])
-                self.assertIsNone(p['projection']['teacher_final_score_cents'])
-                self.assertEqual(self.a.get(root).json['projection'],p['projection'])
-                self.assertEqual(provider.call_count,1)
-                if content:self.assertEqual(p['native']['ai_result']['errors'],[])
-                else:self.assertEqual(p['projection']['execution_state'],'failed')
-                self.assertEqual(self.b.get(root).status_code,404)
-            if first_standard is None:first_standard=p['binding']['standard']['scoring_standard_id']
+        with patch('practice_direct.definition',side_effect=essay_basis_definition):
+            p=self.post('/api/practice',dict(request_key='optional',kind='essay',points=25,requirements=c['question']['context'])).json
+            first_standard=None
+            for n,content,expected in [(0,True,2500),(1,True,2500),(2,False,None)]:
+                if n:
+                    p=self.post('/api/practice/'+str(p['id'])+'/reuse',dict(request_key='reuse-'+str(n),revision=p['revision'])).json
+                    self.assertEqual(p['binding']['standard']['scoring_standard_id'],first_standard)
+                root='/api/practice/'+str(p['id'])
+                p=self.post(root+'/text',dict(transcript=c['student_answer'],verified=True,revision=p['revision'])).json
+                raw=response();raw['scores']['content']=8.5;raw['content_assessment'][1]['deduction']=1.5
+                if not content:raw.pop('content_assessment')
+                body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(raw)))])).encode()
+                config=dict(settings.AI_DEFAULTS,enabled=True,base_url='https://mock.invalid',api_key='mock-only',model='mock')
+                with patch('settings.read_ai_review',return_value=config),patch('settings._open',return_value=io.BytesIO(body)) as provider:
+                    started=self.post(root+'/grade',dict(request_key='grade-'+str(n),standard_mode='direct'))
+                    self.assertEqual(started.status_code,202,started.json)
+                    self.app.extensions['grading_jobs'].drain();p=self.a.get(root).json
+                    self.assertEqual(p['projection']['suggested_score_cents'],expected,p.get('validation_failure'))
+                    self.assertEqual(provider.call_count,1)
+                    self.assertIsNone(p['standard_request'])
+                    self.assertIsNone(p['projection']['teacher_final_score_cents'])
+                    self.assertEqual(self.a.get(root).json['projection'],p['projection'])
+                    self.assertEqual(provider.call_count,1)
+                    if content:self.assertEqual(p['native']['ai_result']['errors'],[])
+                    else:self.assertEqual(p['projection']['execution_state'],'failed')
+                    self.assertEqual(self.b.get(root).status_code,404)
+                if first_standard is None:first_standard=p['binding']['standard']['scoring_standard_id']
 
 if __name__=='__main__':unittest.main()

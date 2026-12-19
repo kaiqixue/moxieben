@@ -42,7 +42,10 @@ class NaturalWorkflowTests(unittest.TestCase):
                 p=self.post('/api/practice',dict(request_key=kind,kind=kind,points=total,source_text=question if kind=='translation' else '',requirements=question if kind=='essay' else '')).json
                 root='/api/practice/'+str(p['id']);p=self.post(root+'/text',dict(transcript=answer,verified=True,revision=p['revision'])).json
                 value=dict(scores=scores,feedback='合成建议',priority_action='检查',comments=[])
-                if kind=='translation':value.update(score_unit='percent',core_reversal=False,unreadable=False)
+                if kind=='translation':
+                    value.update(score_unit='percent',core_reversal=False,unreadable=False,deduction_evidence=[
+                        dict(root_cause_id='r1',dimension='semantic',basis_kind='objective_error',student_quote='went',source_quote='去了',explanation='构造语义扣分测试依据',correction='goes'),
+                        dict(root_cause_id='r2',dimension='grammar',basis_kind='objective_error',student_quote='to school',source_quote='',explanation='构造语法扣分测试依据',correction='to the school')])
                 else:
                     from test_essay_bands import reply
                     value=reply();expected=1500 # Under 50% of required length: content capped at 2, plus total -2.

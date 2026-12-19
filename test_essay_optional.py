@@ -39,7 +39,7 @@ class OptionalRequirementsTests(unittest.TestCase):
     def test_unclear_modality_is_not_guessed_from_keywords(self):
         for text in ('You may not omit the reason.','You might explain why you liked it.','Write about an activity and you may also explain why.','Explain why if appropriate.'):
             q=question();q['writing_config']['key_points'][1]['text']=text
-            with self.subTest(text=text),self.assertRaisesRegex(ValueError,'必答|选答'):essay.definition(q,'')
+            with self.subTest(text=text),self.assertRaisesRegex(ValueError,'不明确或混合要求'):essay.definition(q,'')
         q=question();q['writing_config']['key_points'][1]['text']='Describe an activity held in May.'
         d=essay.definition(q,'');self.assertEqual(essay.requirement_roles(q,d)['p2'],'required')
         q['writing_config']['key_points'][1]['text']='Explain why you might enjoy the club.'

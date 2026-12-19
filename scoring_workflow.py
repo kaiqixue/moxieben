@@ -165,7 +165,11 @@ def register(app,db,row,stamp,uploads=None):
             if origin.get('action')=='practice_image_transcription':
                 result.update(prompt_version=origin.get('prompt_version',result['prompt_version']),prompt_hash=origin.get('prompt_hash'),image_input=origin.get('image_input'))
                 result['verification']['source']='image_model'
-                if kind=='translation':result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
+                if kind=='translation':
+                    result.pop('rendered_prompt',None)
+                    if result.get('scoring_standard',{}).get('source_metadata',{}).get('deduction_evidence_version'):
+                        result['scoring_standard']['source_metadata'].pop('deduction_evidence_version',None)
+                    result['model_parameters'].update(max_tokens=8192,timeout_seconds=90)
             else:
                 result['verification']['source']='photo_ocr'
                 result['verification']['page_id']=origin.get('page_id')
