@@ -92,6 +92,8 @@ class TranslationDeductionEvidenceTests(unittest.TestCase):
                        dict(model='test'),prompt_version=translation_grading.V2_PROMPT_VERSION)
         self.assertIn('deduction_evidence',snapshot['rendered_prompt'])
         self.assertIn('basis_kind',snapshot['rendered_prompt'])
+        self.assertIn('必须给100',snapshot['rendered_prompt'])
+        self.assertIn('逐字截取',snapshot['rendered_prompt'])
         self.assertNotEqual(snapshot['scoring_standard'],self.definition)
         self.assertEqual(self.definition,CASE['definition'])
 
