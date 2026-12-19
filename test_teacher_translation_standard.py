@@ -59,7 +59,7 @@ class TeacherTranslationWorkflowTests(unittest.TestCase):
         self.app.config['PRACTICE_DIRECT_ENABLED']=True
         p=self.post('/api/practice',dict(request_key='teacher-rubric',kind='translation',points=5,source_text='尽管天气冷，他步行去了学校。（despite）')).json
         root='/api/practice/'+str(p['id']);p=self.post(root+'/text',dict(transcript='Despite the cold, he walked to school.',verified=True,revision=p['revision'])).json
-        value=dict(score_unit='percent',scores=dict(semantic=80,grammar=100,completeness=100,expression=100),reasons=dict(semantic='轻微差异',grammar='正确',completeness='正确',expression='自然'),core_reversal=False,unreadable=False,feedback='合成建议',comments=[])
+        value=dict(score_unit='percent',scores=dict(semantic=80,grammar=100,completeness=100,expression=100),reasons=dict(semantic='轻微差异',grammar='正确',completeness='正确',expression='自然'),core_reversal=False,unreadable=False,feedback='合成建议',comments=[],deduction_evidence=[dict(root_cause_id='r1',dimension='semantic',basis_kind='objective_error',student_quote='the cold',source_quote='天气冷',explanation='轻微差异测试依据',correction='cold weather')])
         body=json.dumps(dict(choices=[dict(message=dict(content=json.dumps(value)))])).encode()
         with patch('settings.read_ai_review',return_value=dict(settings.AI_DEFAULTS,enabled=True,api_key='mock',base_url='https://mock.invalid',model='mock')),patch('settings._open',return_value=io.BytesIO(body)) as model:
             self.assertEqual(self.post(root+'/grade',dict(request_key='teacher-grade',standard_mode='direct')).status_code,202)

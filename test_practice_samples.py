@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -467,6 +468,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(rows[0][:8], ['样本编号', '题型', '状态', 'AI总建议分', '总满分', '第1题', '第2题', '第3题'])
         self.assertEqual(rows[1][4], '10.0')
 
+    @unittest.skipUnless(shutil.which('node'), 'node runtime unavailable')
     def test_sample_score_refresh_and_student_reports(self):
         subprocess.run(['node', '-'], cwd=Path(__file__).parent, check=True, input=r'''
 const assert = require('node:assert/strict');

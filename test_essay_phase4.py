@@ -76,7 +76,7 @@ class Calibration(unittest.TestCase):
             self.assertIn(status, [p['rule'] for p in pending['image_check_points']])
 
     def test_phase4_report(self):
-        with tempfile.TemporaryDirectory(dir=evaluation.ROOT) as folder:
+        with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             subprocess.run([sys.executable, evaluation.__file__, '--phase4', '--out', folder], check=True)
             data = json.loads((out/'phase4-candidate.json').read_text(encoding='utf8'))
