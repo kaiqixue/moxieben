@@ -43,7 +43,7 @@ function identityEvidenceHTML(photo, reason = '', candidates = true) {
   const candidateHTML=`<strong>${best.length===1?'唯一最佳候选 · 证据不足时请确认':best.length?'同等最佳候选 · 核对原图后一键确认':'候选学生'}</strong>${best.length?best.map(candidateRow).join(''):'<p class="tiny muted">暂无可靠候选，可先 AI 复核，或手动选择学生。</p>'}${other.length?`<details class="identity-other-candidates"><summary>其他相近候选（${other.length}）· 证据较弱</summary>${other.map(candidateRow).join('')}</details>`:''}`;
   const verification=r.verification,checked=verification?.result;
   const verificationHTML=verification?`<p class="tiny"><strong>${verification.mode==='roster'?'剩余名单核验':'签名候选核验'}</strong>：${verification.candidate_name?`${escapeHTML(verification.candidate_name)} · `:''}${escapeHTML(verification.status==='error'?'核验失败，保留原复读':checked?.decision==='match'?(checked.confidence==='high'?'字形核验一致':'仍不确定'):checked?.decision==='none'?'与名单不符':'无法确认')}${checked?.evidence?`；${escapeHTML(checked.evidence)}`:''}</p>`:'';
-  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>AI 重读</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
+  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>${r.crop?.kind==='signature_corner'?'签名 OCR':'AI 重读'}</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${!local.unknown && photo.match_details?.method!=='duplicate' ? `<button type="button" class="btn small" data-identity-review="${photo.id}" data-corner-ocr ${busy||state.busy?'disabled':''}>复读左上角签名</button>` : ''}${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
 }
 function refreshIdentityEvidence(id) {
   const photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
@@ -109,6 +109,8 @@ document.addEventListener('click',async event=>{
   }
   const button=event.target.closest('[data-identity-review],[data-identity-confirm]');if(!button||state.busy)return;
   const id=Number(button.dataset.identityReview||button.dataset.identityConfirm),photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
+  const corner=button.hasAttribute('data-corner-ocr');
+  if(corner&&!confirm('将向 PaddleOCR 发送转正后的左上角签名小图，可能计费。匹配成功后会关联答卷，请确认姓名写在左上角。'))return;
   const version=state.routeVersion,local=identityRequests.get(id)||{};
   state.busy=true;identityRequests.set(id,{...local,busy:true,error:''});refreshIdentityEvidence(id);
   let saved=false;
@@ -121,7 +123,7 @@ document.addEventListener('click',async event=>{
       toast(observed?'归属已保存并记住本班姓名纠错，已交给后台批改。':'归属已保存并交给后台批改。');
       try {await classRefresh();}catch(error){identityRequests.set(id,{error:`归属已保存，名单读取失败：${error.message}。无需重复确认。`});}
     } else {
-      const result=local.unknown?await api(`/api/batch-photos/${id}`):await api(`/api/batch-photos/${id}/identity-review${photo.identity_review||local.retry?'/retry':''}`,{method:'POST',body:{}});
+      const result=local.unknown?await api(`/api/batch-photos/${id}`):await api(`/api/batch-photos/${id}/identity-review${photo.identity_review||local.retry?'/retry':''}`,{method:'POST',body:corner?{mode:'signature_ocr'}:{}});
       if(version!==state.routeVersion)return;
       Object.assign(photo,result.photo||result);identityRequests.delete(id);
       if(!$('#class-dialog'))await classRefresh();
@@ -804,8 +806,10 @@ document.addEventListener('click', async event => {
   const action = button.dataset.classAction;
   if (!classBeforeReplace()) return;
   await classAction(button, async () => {
-    if (action === 'batch-identity-review') {
-      const data=await api(`/api/assignments/${classUI.data.id}/identity-review-jobs`,{method:'POST',body:{}});
+    if (action === 'batch-identity-review' || action === 'batch-signature') {
+      const signature = action === 'batch-signature';
+      if (signature && !confirm('请确认姓名写在转正后的左上角。待归属且未经复读的签名会逐张发送至 PaddleOCR，可能计费。重复照片和不确定的归属留给老师核对。')) return;
+      const data=await api(`/api/assignments/${classUI.data.id}/identity-review-jobs`,{method:'POST',body:signature?{mode:'signature_ocr'}:{}});
       renderGradingJob(data.job);await classRefresh();
     } else if (action === 'batch-ai-review') {
       const data = await api(`/api/assignments/${classUI.data.id}/ai-review-jobs`, {method:'POST',body:{}});

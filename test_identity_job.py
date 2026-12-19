@@ -40,6 +40,24 @@ class IdentityJobTests(unittest.TestCase):
     def photos(self):
         return self.client.get(f'/api/assignments/{self.aid}/photos').json['photos']
 
+    def test_signature_batch_uses_only_pending_and_reuses_completed_reads(self):
+        self.photo()
+        self.photo()
+        self.start()
+        with patch('settings.recognize_selected', side_effect=[self.ocr('', '张-学'), self.ocr('', '模糊')]):
+            self.runner.drain()
+        path = f'/api/assignments/{self.aid}/identity-review-jobs'
+        config = dict(provider='paddle_cloud', paddle_token='mock', paddle_model='mock')
+        with patch('settings.read_settings', return_value=config), patch('settings._chat') as ai, \
+             patch('paddle_cloud.recognize', return_value={'blocks':[{'text':'模糊'}]}) as read:
+            self.assertEqual(self.post(path, {'mode':'signature_ocr'}).status_code, 202)
+            self.runner.drain()
+            self.assertEqual(self.job()['state'], 'done')
+            self.assertEqual(read.call_count, 2)
+            self.assertEqual(self.post(path, {'mode':'signature_ocr'}).status_code, 409)
+            self.assertFalse(any(p['submission_id'] for p in self.photos()))
+            ai.assert_not_called()
+
     def test_disabled_auto_review_keeps_pending_without_calling_model(self):
         self.photo(); self.start()
         with (patch('settings.recognize_selected', return_value=self.ocr('', '未知姓名')),

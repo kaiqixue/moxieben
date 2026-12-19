@@ -25,7 +25,7 @@ def snapshot_hash(photo, raw):
     return hashlib.sha256(raw + payload.encode()).hexdigest()
 
 
-def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None):
+def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None, corner=False):
     with Image.open(io.BytesIO(raw)) as image:
         image.load()
         rotation=rotation if type(rotation) is int and rotation in (0,90,180,270) else 0
@@ -54,7 +54,11 @@ def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None)
             else:
                 boxes=[[height-b[3],b[0],height-b[1],b[2]] for b in boxes]
         crop={'kind':'full_page'}
-        if signature:
+        if corner or (saved_crop or {}).get('kind') == 'signature_corner':
+            box = [0, 0, max(1, int(image.width * .41)), max(1, int(image.height * .145))]
+            image = image.crop(box)
+            crop = {'kind': 'signature_corner', 'box': box}
+        elif signature:
             # One header detail complements the full page; it never establishes identity alone.
             box=[0,0,max(1,round(image.width*.75)),max(1,round(image.height*.18))]
             image=image.crop(box)
@@ -70,6 +74,128 @@ def identity_image(raw, blocks, *, signature=False, rotation=0, saved_crop=None)
         output=io.BytesIO()
         image.convert('RGB').save(output,'PNG')
         return output.getvalue(),crop
+
+
+def signature_reading(blocks, original, students):
+    """A crop can corroborate a noisy full-page reading, never supply a missing identity alone."""
+    lines = [b['text'].strip().rstrip('，,。.;；') for b in blocks if b.get('text', '').strip()]
+    names = [line for line in lines if re.fullmatch(r'[一-鿿]{2,5}', line)]
+    name = names[0] if len(names) == 1 else ''
+    result = dict(name=name, student_code='', class_name='', confidence='low')
+    if (len(lines) != 1 or len(name) < 3 or original['blocked'] or original['code']
+            or sum(comparable_name(s['name']) == name for s in students) != 1):
+        return result
+    # A split character may appear as digits or a dash. Keep these as unknowns.
+    for line in original['text'].splitlines():
+        line = line.strip().rstrip('，,。.;；')
+        if not re.fullmatch(r'[一-鿿][一-鿿0-9０-９—-]{1,3}[一-鿿]', line):
+            continue
+        if not len(name) <= len(line) <= len(name) + 1:
+            continue
+        if sum(a == b for a,b in zip(line,name)) >= len(name)-1 or line.endswith(name[1:]) or (
+                len(name) == 3 and line[0] == name[0] and line[-1] == name[-1]):
+            result['confidence'] = 'high'
+            break
+    return result
+
+
+def signature_views(raw, blocks, rotation):
+    """Only use a single, isolated text box inside the upright signature area."""
+    from PIL import ImageOps
+    if rotation not in (0, 90, 180, 270):
+        return []
+    with Image.open(io.BytesIO(raw)) as source:
+        w, h = source.size
+        image = source.convert('RGB').rotate(rotation, expand=True)
+    boxes = []
+    for block in blocks:
+        box = block.get('box')
+        if not box or len(box) != 4 or not re.search(r'[一-鿿]', block.get('text', '')):
+            continue
+        x, y, r, b = box
+        if not (0 <= x < r <= w and 0 <= y < b <= h):
+            continue
+        if rotation == 270:
+            x, y, r, b = h-b, x, h-y, r
+        elif rotation == 90:
+            x, y, r, b = y, w-r, b, w-x
+        elif rotation == 180:
+            x, y, r, b = w-r, h-b, w-x, h-y
+        if r <= image.width*.41 and b <= image.height*.145:
+            boxes.append((x, y, r, b))
+    if len(boxes) != 1:
+        return []
+    x, y, r, b = boxes[0]
+    if min(r-x, b-y) < 12 or r-x < b-y:
+        return []
+    pad = max(3, round((b-y)*.1))
+    def crop(dx, dy):
+        return image.crop((max(0,x-dx), max(0,y-dy), min(image.width,r+dx), min(image.height,b+dy)))
+    gray = ImageOps.autocontrast(crop(pad,pad).convert('L'), cutoff=1)
+    enhanced = gray.resize((640, round(gray.height*640/gray.width)), Image.Resampling.LANCZOS)
+    return [crop(0,0), enhanced.convert('RGB')] + [
+        crop(2*f, f) for f in (pad, round(1.5*pad), 2*pad, round(2.5*pad), 3*pad)]
+
+
+def corroborate_signature(reading, original, students, votes):
+    """Never infer a name from roster elimination or count crops as distinct models."""
+    if original['blocked'] or original['code'] or original['exact_id']:
+        return reading
+    roster = [comparable_name(s['name']) for s in students]
+    cloud = reading['name']
+    seen = {cloud} if cloud in roster else set()
+    support = {}
+    for model, results in votes.items():
+        for name, score in results:
+            if name in roster:
+                seen.add(name)
+                if score >= .78:
+                    support.setdefault(name, {}).setdefault(model, []).append(score)
+    if len(seen) != 1:
+        return reading | {'confidence':'low'} if seen else reading
+    name = next(iter(seen))
+    if roster.count(name) != 1 or len(name) < 2:
+        return reading
+    stable = [max(scores) for scores in support.get(name, {}).values() if len(scores) >= 2]
+    if not stable:
+        return reading
+    # Short names need an exact second engine and a high-confidence repeat.
+    hints = [line.strip().rstrip('，,。.;；') for line in original['text'].splitlines()]
+    hints = [line for line in hints if re.fullmatch(r'[一-鿿][一-鿿0-9０-９—-]{0,3}[一-鿿]', line)]
+    if len(hints) != 1:
+        return reading
+    if len(name) == 2:
+        agreed = cloud == name and max(stable) >= .93 and hints[0].startswith(name[0])
+    else:
+        agreed = cloud == name or (len(stable) >= 2 and min(stable) >= .9 and cloud.endswith(name[1:]))
+        # A digit run inside a three-character signature can be a split glyph.
+        # Require unique outer characters, repeated whole-name reads and a second
+        # model that independently saw the complete given name.
+        if (not agreed and len(name) == 3 and re.fullmatch(r'[一-鿿][0-9０-９]{1,2}[一-鿿]', hints[0])
+                and hints[0][0] == name[0] and hints[0][-1] == name[-1]
+                and sum(len(n) == 3 and n[0] == name[0] and n[-1] == name[-1] for n in roster) == 1):
+            for model, scores in support[name].items():
+                if max(scores) < .9 or sum(score >= .85 for score in scores) < 3:
+                    continue
+                agreed = any(text.endswith(name[1:]) and score >= .55
+                             for other, results in votes.items() if other != model
+                             for text, score in results)
+                if agreed:
+                    break
+    if not agreed or not any(ch in hints[0] for ch in name):
+        return reading
+    return reading | {'name':name, 'confidence':'high', 'corroborated':True}
+
+
+def reread_corner(config, png, original, students):
+    import tempfile
+    from pathlib import Path
+    from paddle_cloud import recognize
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / 'signature.png'
+        path.write_bytes(png)
+        response = recognize(path, dict(config, paddle_layout_detection=False))
+    return signature_reading(response['blocks'], original, students)
 
 
 def _response_object(content):
@@ -336,12 +462,16 @@ def reconcile(original, review, students, *, used=None):
             and sum(comparable_name(s['name'])==comparable_name(name) for s in students)==1):
         result.update(exact_id=target['id'],blocked=False,method='ai_identity',
                       reason='AI 清晰复读的完整姓名与本班唯一学生一致，无学号、姓名或班级冲突。')
+        if any(view.get('result', {}).get('corroborated') for view in review.get('views', [])):
+            result['reason'] = '签名多视图交叉核验通过，姓名在班内唯一。请对照原图抽查。'
     elif verified_target:
         roster_reason='AI 对照本班剩余名单逐字核验签名一致，本班唯一且无冲突；仍检查重复照片，可更正。'
         single_reason='相近姓名经签名逐字核验一致，本班最佳候选唯一；仍检查重复照片，可更正。'
         result.update(exact_id=verified_target['id'],blocked=False,method='ai_identity',
                       reason=roster_reason if verification.get('mode')=='roster' else single_reason)
-    elif (comp := _complementary_match(original, review, students, used=used_ids)) and len(unlinked_best) == 1 and unlinked_best[0]['id'] == comp[0]['id']:
+    elif (review.get('crop', {}).get('kind') != 'signature_corner'
+          and (comp := _complementary_match(original, review, students, used=used_ids))
+          and len(unlinked_best) == 1 and unlinked_best[0]['id'] == comp[0]['id']):
         comp_student, comp_ocr, comp_ai = comp
         result.update(exact_id=comp_student['id'], blocked=False, method='ai_identity',
                       reason=f'原始 OCR（{comp_ocr}）与 AI 复读（{comp_ai}）逐字互补完全覆盖本班唯一学生「{comp_student["name"]}」，无冲突；仍检查重复照片，可更正。')

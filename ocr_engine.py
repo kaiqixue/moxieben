@@ -10,6 +10,27 @@ _model = None
 _identity_model = None
 _localization_model = None
 _lock = threading.Lock()
+_signature_models = {}
+
+
+def signature_votes(images):
+    """One independent vote per cached model, regardless of the number of crops."""
+    cache = Path.home()/'.paddlex'/'official_models'
+    votes = {}
+    with _lock:
+        for name in ('PP-OCRv5_mobile_rec', 'PP-OCRv5_server_rec'):
+            if not all((cache/name/f).is_file() for f in ('inference.json','inference.pdiparams')):
+                continue
+            import numpy as np
+            os.environ.setdefault('PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK', 'True')
+            from paddleocr import TextRecognition
+            if name not in _signature_models:
+                _signature_models[name] = TextRecognition(model_name=name, model_dir=str(cache/name),
+                    device='cpu', cpu_threads=3, enable_mkldnn=False)
+            inputs = [np.asarray(img)[:,:,::-1].copy() for img in images]
+            votes[name] = [(r['rec_text'].strip(), float(r['rec_score']))
+                           for r in _signature_models[name].predict(inputs, batch_size=2)]
+    return votes
 
 
 def status():

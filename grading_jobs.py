@@ -71,20 +71,32 @@ def register(app, db, row, stamp):
     @app.post('/api/assignments/<int:aid>/identity-review-jobs')
     def start_identity_review_job(aid):
         payload()
-        if request.get_json():
+        corner = request.get_json() == {'mode':'signature_ocr'}
+        if request.get_json() and not corner:
             abort(400, description='身份复核只接受空请求对象。')
-        config = app.extensions['read_ai_review']()
-        if not all(config.get(k) for k in ('base_url', 'model', 'api_key')):
+        if corner:
+            from settings import read_settings
+            config = read_settings(db)
+            if config['provider'] not in ('auto','paddle_cloud') or not config.get('paddle_token'):
+                abort(409, description='请先配置 PaddleOCR。')
+        else:
+            config = app.extensions['read_ai_review']()
+        if not corner and not all(config.get(k) for k in ('base_url', 'model', 'api_key')):
             abort(409, description='请先保存 AI 复核接口配置。')
         with db() as conn:
             row(conn, 'assignments', aid)
-            photos=conn.execute("SELECT id,ocr_result FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id", (aid,)).fetchall()
+            photos=conn.execute("SELECT id,ocr_result,match_details FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id", (aid,)).fetchall()
+            if corner:
+                photos = [p for p in photos if json.loads(p['match_details'] or '{}').get('method') != 'duplicate'
+                          and not json.loads(p['ocr_result'] or '{}').get('identity_review')]
+                if not photos:
+                    abort(409, description='没有需要首次复读的签名，请核对重复照片或已有候选。')
             ids = [p['id'] for p in photos]
             retries={str(p['id']):r.get('request_id',r.get('created_at')) for p in photos
                      if (r:=json.loads(p['ocr_result'] or '{}').get('identity_review')) and r.get('status')!='requesting'}
         if not ids:
             abort(409, description='没有已完成 OCR 的待归属照片。')
-        result = runner.enqueue(assignment_id=aid, photo_ids=ids, options={'identity_review_only': True,'identity_retry_requests':retries})
+        result = runner.enqueue(assignment_id=aid, photo_ids=ids, options={'identity_review_only': True,'identity_retry_requests':retries,'signature_ids':ids if corner else None})
         runner.kick()
         return jsonify(job=result), 202
 
@@ -471,6 +483,8 @@ class GradingJobs:
             with self.db() as conn:
                 pending = [p['id'] for p in conn.execute("SELECT id,match_details FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id", (job['assignment_id'],))
                            if json.loads(p['match_details'] or '{}').get('method') != 'duplicate']
+            if options.get('signature_ids'):
+                pending = [pid for pid in pending if pid in options['signature_ids']]
             if pending:
                 options.update(identity_review_ids=pending, identity_review_cursor=0)
                 self.save(job, stage='identity_review', options=json.dumps(options), completed=0,
@@ -499,7 +513,8 @@ class GradingJobs:
             prior=json.loads(self.row(conn,'batch_photos',pid)['ocr_result'] or '{}').get('identity_review') or {}
         retry=(str(pid) in options.get('identity_retry_requests',{}) and
                options['identity_retry_requests'][str(pid)]==prior.get('request_id',prior.get('created_at')))
-        response = self.post(f"/api/batch-photos/{pid}/identity-review{'/retry' if retry else ''}", {},
+        body = {'mode':'signature_ocr'} if options.get('signature_ids') else {}
+        response = self.post(f"/api/batch-photos/{pid}/identity-review{'/retry' if retry else ''}", body,
                              environ={'moxieben.identity_review_job': job['id']})
         review_status = ((response.json or {}).get('identity_review') or {}).get('status')
         review = (response.json or {}).get('identity_review') or {}
@@ -591,7 +606,10 @@ class GradingJobs:
             self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids), errors=job['errors'],
                       message=f'已识图转写 {cursor+1}/{len(ids)} 份手写答卷。')
             return
-        response = self.post(f'/api/submissions/{sid}/auto-grade', json.loads(job['options']))
+        options = json.loads(job['options'])
+        if options.get('signature_ids'):
+            options = {'reextract': True}
+        response = self.post(f'/api/submissions/{sid}/auto-grade', options)
         if response.status_code != 200:
             self.error(job, '答卷批改失败，已有记录已保留，请教师核对或重试。', submission_id=sid)
         self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids), errors=job['errors'],

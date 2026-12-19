@@ -30,6 +30,60 @@ class IdentityReviewTests(unittest.TestCase):
             response = self.post(f'/api/batch-photos/{pid}/identity-review', {})
         return response, provider
 
+    def test_corner_requires_original_support_and_unique_roster(self):
+        from identity_review import signature_reading
+        from identity_matching import identity_evidence
+        for raw, crop, expected in [('张-学','张同学','high'), ('张立问学','张同学','high'),
+                                    ('李明文','张同学','low'), ('张-学','李同学','low'),
+                                    ('学号：002\n张-学','张同学','low')]:
+            evidence = identity_evidence([{'text':raw}], self.students)
+            reading = signature_reading([{'text':crop}], evidence, self.students)
+            self.assertEqual(reading['confidence'], expected)
+        pid = self.photo('张-学')
+        with patch('settings.read_settings', return_value=dict(provider='paddle_cloud',paddle_token='mock',paddle_model='fake')), \
+             patch('paddle_cloud.recognize', return_value={'blocks':[{'text':'张同学'}]}) as provider, \
+             patch('settings._chat', side_effect=AssertionError('unexpected AI call')):
+            path = f'/api/batch-photos/{pid}/identity-review'
+            response = self.post(path, {'mode':'signature_ocr'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json['suggested_student_id'], self.students[0]['id'])
+            self.assertTrue(response.json['submission_id'])
+            self.assertEqual(response.json['blocks'][0]['text'], '张-学')
+            self.assertEqual(self.client.get(path+'/image').status_code, 200)
+            self.post(path, {'mode':'signature_ocr'})
+            provider.assert_called_once()
+
+    def test_signature_votes_must_be_independent_and_unambiguous(self):
+        from identity_review import corroborate_signature
+        roster = [{'name':'林安'}, {'name':'林宁'}, {'name':'程清禾'}]
+        original = dict(blocked=False, code=None, exact_id=None, text='林字安')
+        read = dict(name='林安', confidence='low')
+        votes = {'local':[('林安',.97), ('林安',.95)]}
+        self.assertEqual(corroborate_signature(read, original, roster, votes)['confidence'], 'high')
+        for changed, choices, evidence in [
+                (original, roster, {'local':[('林安',.99)]}),
+                (original, roster, votes | {'other':[('林宁',.98)]}),
+                (original, roster + [{'name':'林安1'}], votes),
+                (original | {'blocked':True}, roster, votes),
+                (original | {'code':'123'}, roster, votes),
+                (original | {'text':'林安\n林宁'}, roster, votes),
+                (original | {'text':'邱安'}, roster, votes)]:
+            self.assertEqual(corroborate_signature(read, changed, choices, evidence)['confidence'], 'low')
+        noisy = dict(name='右呈清禾', confidence='low')
+        original['text'] = '车青禾'
+        repeat = [('程清禾',.97)] * 4
+        self.assertEqual(corroborate_signature(noisy, original, roster, {'a':repeat})['confidence'], 'low')
+        self.assertEqual(corroborate_signature(noisy, original, roster, {'a':repeat,'b':repeat})['confidence'], 'high')
+        damaged = dict(name='月日', confidence='low')
+        original['text'] = '程34禾'
+        both = {'a':repeat, 'b':[('和清禾',.72)]}
+        self.assertEqual(corroborate_signature(damaged, original, roster, both)['name'], '程清禾')
+        for choices, evidence in [(roster, {'a':repeat}),
+                                  (roster + [{'name':'程青禾'}], both),
+                                  (roster, {'a':repeat[:2], 'b':both['b']}),
+                                  (roster, {'a':repeat, 'b':[('和宁禾',.99)]})]:
+            self.assertEqual(corroborate_signature(damaged, original, choices, evidence)['confidence'], 'low')
+
     def test_unique_code_preserves_original_and_is_idempotent(self):
         pid = self.photo()
         response, provider = self.review(pid)
