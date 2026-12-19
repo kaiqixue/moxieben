@@ -562,11 +562,27 @@ class AIProductionTests(unittest.TestCase):
         self.assertEqual(self.signup(client,'synthetic-ai@example.test').status_code,303)
         token=self.token(client,'/')
         app.config['VISUAL_REVIEW_CONFIG']=dict(api_key='platform-test-secret',model='test',base_url='https://vision.example.test')
-        for method,path in [('get','/api/settings/ai-review'),('patch','/api/settings/ai-review'),('post','/api/settings/ai-review/test')]:
-            res=getattr(client,method)(path,base_url='https://school.example.test',json={},
-                headers={'X-CSRF-Token':token,'Origin':'https://school.example.test'})
-            self.assertEqual(res.status_code,403)
-            self.assertNotIn('platform-test-secret',res.get_data(as_text=True))
+        url = 'https://school.example.test'
+        headers = {'X-CSRF-Token':token,'Origin':url}
+        path = '/api/settings/ai-review'
+        inherited = client.get(path,base_url=url)
+        self.assertEqual(inherited.json['configuration_source'], 'platform')
+        self.assertTrue(inherited.json['api_key_configured'])
+        saved = client.patch(path,base_url=url,json={'model':'personal-model'},headers=headers)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json['configuration_source'], 'account')
+        moved = client.patch(path,base_url=url,json={'base_url':'https://other.example.test'},headers=headers)
+        self.assertEqual(moved.status_code, 400)
+        forbidden = client.post('/api/admin/ai-settings',base_url=url,json={'clear_key':True},headers=headers)
+        self.assertEqual(forbidden.status_code, 403)
+        from unittest.mock import patch
+        with patch('settings._chat', side_effect=ValueError('platform-test-secret')):
+            failed = client.post(path+'/test',base_url=url,json={'mode':'text'},headers=headers)
+        self.assertEqual(failed.status_code, 400)
+        for response in (inherited,saved,moved,forbidden,failed):
+            self.assertNotIn('platform-test-secret',response.get_data(as_text=True))
+            self.assertNotIn('api_key',response.json)
+
 
 
 if __name__ == '__main__':

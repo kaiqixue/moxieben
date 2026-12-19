@@ -138,7 +138,7 @@
           </td>
           <td>${esc(delta)}</td>
           <td><strong>¥${Number(t.estimated_cost_rmb || 0).toFixed(4)}</strong><br><span class="muted small-text">${Number(t.tokens_total || 0).toLocaleString()} tokens</span></td>
-          <td>${aiTag}<br>${ocrTag}</td>
+          <td>${aiTag}<div class="muted small-text">自动 AI 复核${t.ai_enabled ? '已开启' : '已关闭'}</div><br>${ocrTag}</td>
           <td class="admin-actions-cell">
             <button type="button" class="adm-btn small primary" data-inspect-teacher="${t.id}" data-teacher-name="${esc(t.name)}">抽查记录</button>
             <button type="button" class="adm-btn small" data-reset-pwd="${t.id}" data-teacher-name="${esc(t.name)}">重置密码</button>

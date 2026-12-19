@@ -209,7 +209,7 @@ def _teacher_config_summary(conn, uid):
     provider = ocr['provider']
     ocr_ok = {'paddle_cloud': paddle, 'openai_compatible': vision, 'vlm_direct': ai_ok,
               'auto': paddle or vision or ai_ok, 'local': ocr.get('local_available', False)}.get(provider, False)
-    return dict(ai_configured=ai_ok, ai_model=ai['model'] if ai_ok else '', ai_source=ai['configuration_source'],
+    return dict(ai_configured=ai_ok, ai_enabled=bool(ai.get('enabled')), ai_model=ai['model'] if ai_ok else '', ai_source=ai['configuration_source'],
                 ai_check=services.last_check(conn, 'ai', ai, uid),
                 ocr_configured=ocr_ok, ocr_provider=provider, ocr_source=ocr['configuration_source'],
                 ocr_check=services.last_check(conn, 'ocr', ocr, uid, ai))
