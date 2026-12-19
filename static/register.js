@@ -35,7 +35,7 @@
 
   const CASES = [
     {
-      stat: '原卷手写识别 · OCR 98.6%',
+      stat: '01 · 原卷手写识别（OCR 98.6%）',
       ocr: 'Not only the activity enriched our campus life, but it also made a stronger sense of teamwork.',
       band: '第五档（13–15分）',
       score: '13.5 <small>/ 15</small>',
@@ -44,10 +44,10 @@
         { cls: 'is-fix', title: '语病定位 · 部分倒装', text: 'Not only 置于句首时，助动词 did 需提前且实义动词还原为 enrich。' },
         { cls: 'is-good', title: '表达建议 · 动宾搭配', text: '用 fostered 替代泛用动词 made，与 sense of teamwork 搭配更地道。' }
       ],
-      rubric: [['内容', '4.5/5', 90], ['语言', '4.5/5', 90], ['组织', '4.5/5', 90]]
+      rubric: [['内容', '4.5/5'], ['语言', '4.5/5'], ['组织', '4.5/5']]
     },
     {
-      stat: '原卷手写识别 · OCR 97.9%',
+      stat: '01 · 原卷手写识别（OCR 97.9%）',
       ocr: 'Hearing the news, she stood freezing at the doorway, her eyes full of unexpected relief.',
       band: '第五档（21–25分）',
       score: '22.0 <small>/ 25</small>',
@@ -56,10 +56,10 @@
         { cls: 'is-fix', title: '语病定位 · 分词辨析', text: '描述主语“愣住”的状态应用过去分词 frozen，freezing 意为“极冷的”。' },
         { cls: 'is-good', title: '表达建议 · 情感描写', text: '用 brimming with 替代平庸表达 full of，更贴合续写画面与情绪张力。' }
       ],
-      rubric: [['内容', '9.0/10', 90], ['语言', '8.5/10', 85], ['组织', '4.5/5', 90]]
+      rubric: [['内容', '9.0/10'], ['语言', '8.5/10'], ['组织', '4.5/5']]
     },
     {
-      stat: '原卷手写识别 · OCR 99.1%',
+      stat: '01 · 原卷手写识别（OCR 99.1%）',
       ocr: 'It is consistent practice what helps students turning complex grammar into natural expression.',
       band: '结构需核对',
       score: '4.0 <small>/ 5</small>',
@@ -68,7 +68,7 @@
         { cls: 'is-fix', title: '语病定位 · 强调句型', text: 'It is ... that ... 为固定强调结构，不可用 what 替代引导词 that。' },
         { cls: 'is-fix', title: '语病定位 · 动词搭配', text: 'help sb. (to) do sth. 后接不定式原形 turn，不可接动名词 turning。' }
       ],
-      rubric: [['句型', '1.5/2', 75], ['语义', '1.5/2', 75], ['拼写', '1.0/1', 100]]
+      rubric: [['句型', '1.5/2'], ['语义', '1.5/2'], ['拼写', '1.0/1']]
     }
   ];
 
@@ -97,7 +97,7 @@
       }
       if (rubricEl) {
         rubricEl.innerHTML = c.rubric.map((r) => (
-          `<div class="rubric-chip"><span>${r[0]}</span><strong>${r[1]}</strong><i style="width:${r[2]}%"></i></div>`
+          `<span>${r[0]} <strong>${r[1]}</strong></span>`
         )).join('');
       }
     });

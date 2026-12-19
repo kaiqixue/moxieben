@@ -12,61 +12,33 @@
 <body class="teacher-login{% if account_form %} register-page{% endif %}">
   {% if account_form %}
   <div class="stage-viewport">
-    <!-- 全屏水波流光玻璃底景 -->
-    <div class="ocean-backdrop" aria-hidden="true">
-      <div class="ambient-glow glow-1"></div>
-      <div class="ambient-glow glow-2"></div>
-      <div class="ambient-glow glow-3"></div>
-      <svg class="wave-canvas" viewBox="0 0 1440 900" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="wave-a" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#C9DDF4" stop-opacity="0.52"/>
-            <stop offset="55%" stop-color="#D6E5F7" stop-opacity="0.34"/>
-            <stop offset="100%" stop-color="#E3DFF5" stop-opacity="0.46"/>
-          </linearGradient>
-          <linearGradient id="wave-b" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#9BC0EB" stop-opacity="0.30"/>
-            <stop offset="50%" stop-color="#B9D1EF" stop-opacity="0.22"/>
-            <stop offset="100%" stop-color="#DCE8F9" stop-opacity="0.38"/>
-          </linearGradient>
-          <linearGradient id="wave-c" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.62"/>
-            <stop offset="100%" stop-color="#D8E6F7" stop-opacity="0.22"/>
-          </linearGradient>
-          <linearGradient id="crest-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-            <stop offset="22%" stop-color="#FFFFFF" stop-opacity="0.72"/>
-            <stop offset="78%" stop-color="#FFFFFF" stop-opacity="0.68"/>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-          </linearGradient>
-        </defs>
-        <path class="wave-layer wave-back" fill="url(#wave-a)" d="M0,480 C280,380 540,565 840,490 C1100,425 1260,350 1440,410 L1440,900 L0,900 Z"/>
-        <path class="wave-layer wave-mid" fill="url(#wave-b)" d="M0,615 C260,685 520,520 820,595 C1070,658 1255,565 1440,610 L1440,900 L0,900 Z"/>
-        <path class="wave-layer wave-front" fill="url(#wave-c)" d="M0,740 C340,680 620,795 960,725 C1180,680 1320,705 1440,748 L1440,900 L0,900 Z"/>
-        <path class="wave-crest" fill="none" stroke="url(#crest-fade)" stroke-width="1.5" d="M0,615 C260,685 520,520 820,595 C1070,658 1255,565 1440,610"/>
-        <path class="wave-crest" fill="none" stroke="url(#crest-fade)" stroke-width="1.2" d="M0,740 C340,680 620,795 960,725 C1180,680 1320,705 1440,748"/>
-      </svg>
-    </div>
-
-    <!-- 中央唯一视觉焦点：宽敞通透磨砂玻璃主框体 -->
-    <div class="auth-shell">
-      <section class="editorial-stage" aria-label="批改台核心能力">
-        <header class="brand-row">
-          <div class="brand">
-            <div class="brand-mark" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 5.5C5.5 4.8 9 5.5 12 7.5V20.5C9 18.6 5.5 18 2 18.6V5.5Z"/>
-                <path d="M12 20.5C15 18.6 18.5 18 22 18.6V10.5"/>
-                <path d="M10.5 11.5L13.5 14.5L21.5 5.5"/>
-              </svg>
-            </div>
-            <span class="brand-name">批改台</span>
+    <!-- 顶部正式机构导航栏（学院深蓝，参考牛津/成熟教育平台） -->
+    <header class="portal-topbar">
+      <div class="portal-topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 5.5C5.5 4.8 9 5.5 12 7.5V20.5C9 18.6 5.5 18 2 18.6V5.5Z"/>
+              <path d="M12 20.5C15 18.6 18.5 18 22 18.6V10.5"/>
+              <path d="M10.5 11.5L13.5 14.5L21.5 5.5"/>
+            </svg>
           </div>
-          <span class="brand-sub">高中英语智能阅卷系统</span>
-        </header>
+          <span class="brand-name">批改台</span>
+          <span class="brand-sep" aria-hidden="true"></span>
+          <span class="brand-sub">高中英语智能阅卷与学情平台</span>
+        </div>
+        <span class="topbar-meta">教师工作台入口</span>
+      </div>
+    </header>
 
-        <div class="stage-body">
-          <h2 class="hero-title">手写识别，精准批改，<em>教师核对定稿</em></h2>
+    <!-- 中央定宽双卡主体：秩序感、边界感、零空旷感 -->
+    <div class="portal-main">
+      <div class="auth-shell">
+        <section class="editorial-stage" aria-label="系统核心能力展示">
+          <div class="stage-heading">
+            <h2 class="hero-title">手写答卷识别、分档批改与教师复核</h2>
+            <p class="hero-lead">面向高中英语日常训练与作文讲评。系统自动完成原卷识读与分档初审，经教师核对后入库成绩。</p>
+          </div>
 
           <article class="specimen" id="grading-sheet" aria-live="polite">
             <div class="specimen-head">
@@ -82,11 +54,14 @@
             </div>
 
             <div class="ocr-line">
-              <span class="ocr-badge" id="ocr-stat">原卷手写识别 · OCR 98.6%</span>
+              <span class="ocr-badge" id="ocr-stat">01 · 原卷手写识别（OCR 98.6%）</span>
               <p class="ocr-raw" lang="en" id="ocr-text">Not only the activity enriched our campus life, but it also made a stronger sense of teamwork.</p>
             </div>
 
-            <blockquote class="diff-sentence" lang="en" id="diff-sentence">Not only <del>the activity enriched</del> <ins>did the activity enrich</ins> our campus life, but it also <del>made</del> <ins>fostered</ins> a stronger sense of teamwork.</blockquote>
+            <div class="review-block">
+              <span class="review-label">02 · 批改修订与评分参考</span>
+              <blockquote class="diff-sentence" lang="en" id="diff-sentence">Not only <del>the activity enriched</del> <ins>did the activity enrich</ins> our campus life, but it also <del>made</del> <ins>fostered</ins> a stronger sense of teamwork.</blockquote>
+            </div>
 
             <div class="notes-row" id="points-grid">
               <div class="note-col">
@@ -100,132 +75,138 @@
             </div>
 
             <div class="specimen-foot">
-              <div class="rubric-bars" id="rubric-inline">
-                <div class="rubric-chip"><span>内容</span><strong>4.5/5</strong><i style="width:90%"></i></div>
-                <div class="rubric-chip"><span>语言</span><strong>4.5/5</strong><i style="width:90%"></i></div>
-                <div class="rubric-chip"><span>组织</span><strong>4.5/5</strong><i style="width:90%"></i></div>
+              <div class="rubric-inline" id="rubric-inline">
+                <span>内容 <strong>4.5/5</strong></span>
+                <span>语言 <strong>4.5/5</strong></span>
+                <span>组织 <strong>4.5/5</strong></span>
               </div>
-              <span class="status-pill">待教师核对</span>
+              <span class="status-note">待教师核对入库</span>
             </div>
           </article>
-        </div>
 
-        <div class="stage-pillars" aria-label="核心特性">
-          <span>原卷留档可溯源</span>
-          <span>高考分档评分标准</span>
-          <span>班级学情讲评导出</span>
-        </div>
-      </section>
+          <div class="stage-pillars" aria-label="系统特性">
+            <span>手写原卷留档溯源</span>
+            <span>高考分档评分口径</span>
+            <span>班级学情讲评导出</span>
+          </div>
+        </section>
 
-      <!-- 右侧：透亮瓷白焦点登录 / 注册区 -->
-      <div class="auth-side">
+        <!-- 右侧：独立带边框的正式白卡登录 / 注册区 -->
+        <div class="auth-side">
   {% endif %}
-        <main class="login-card" aria-labelledby="login-title">
-          {% if not account_form %}
-            <div class="login-brand">
-              <span class="login-brand-mark" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M2 5.5C5.5 4.8 9 5.5 12 7.5V20.5C9 18.6 5.5 18 2 18.6V5.5Z"/>
-                  <path d="M12 20.5C15 18.6 18.5 18 22 18.6V10.5"/>
-                  <path d="M10.5 11.5L13.5 14.5L21.5 5.5"/>
-                </svg>
-              </span>
-              <span>批改台</span>
-            </div>
-          {% endif %}
-
-          <h1 id="login-title">{{ title }}</h1>
-          {% if is_register %}<p class="register-form-intro">填写基本资料，开通高中英语批改台教师账号。</p>{% endif %}
-          {% if account_form and not is_register %}<p class="register-form-intro">老师您好，请使用教师邮箱登录工作台。</p>{% endif %}
-          {% if error %}<p role="alert" class="login-error">{{ error }}</p>{% endif %}
-
-          {% if user %}
-            <p class="preview-user-meta">{{ user.name }} · {{ '平台管理员' if user.role == 'platform_admin' else '教师' }}</p>
-            <p class="login-setup">登录成功。此预览用于体验账号流程，班级和作业将在数据隔离完成后开放。</p>
-            <form method="post" action="{{ url_for('teacher_logout') }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn primary">退出登录</button>
-            </form>
-          {% elif is_register %}
-            <form method="post" action="{{ url_for('teacher_register') }}" id="register-form">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-              <div class="field">
-                <label for="teacher-name">教师姓名</label>
-                <input id="teacher-name" name="name" value="{{ name }}" placeholder="请输入姓名" maxlength="80" autocomplete="name" required>
+          <main class="login-card" aria-labelledby="login-title">
+            {% if not account_form %}
+              <div class="login-brand">
+                <span class="login-brand-mark" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 5.5C5.5 4.8 9 5.5 12 7.5V20.5C9 18.6 5.5 18 2 18.6V5.5Z"/>
+                    <path d="M12 20.5C15 18.6 18.5 18 22 18.6V10.5"/>
+                    <path d="M10.5 11.5L13.5 14.5L21.5 5.5"/>
+                  </svg>
+                </span>
+                <span>批改台</span>
               </div>
+            {% endif %}
 
-              <div class="field">
-                <label for="teacher-email">邮箱</label>
-                <input type="email" id="teacher-email" name="email" value="{{ email }}" placeholder="请输入邮箱地址" maxlength="254" autocomplete="username" required>
-              </div>
+            <h1 id="login-title">{{ title }}</h1>
+            {% if is_register %}<p class="register-form-intro">填写基本资料，开通高中英语批改台教师账号。</p>{% endif %}
+            {% if account_form and not is_register %}<p class="register-form-intro">请使用已注册的教师邮箱与密码登录。</p>{% endif %}
+            {% if error %}<p role="alert" class="login-error">{{ error }}</p>{% endif %}
 
-              {% if config.get('PRODUCTION_MODE') or config.get('TEACHER_INVITATION_REQUIRED') %}
-              <div class="field">
-                <label for="teacher-invitation">邀请码（由管理员提供，仅可使用一次）</label>
-                <input id="teacher-invitation" name="invitation_code" maxlength="64" autocomplete="off" spellcheck="false" placeholder="请粘贴管理员发给您的邀请码" required>
-              </div>
-              {% endif %}
-              <div class="field">
-                <label for="teacher-password">密码（至少 8 个字符）</label>
-                <div class="password-field">
-                  <input type="password" id="teacher-password" name="password" placeholder="请设置至少 8 位密码" minlength="8" maxlength="128" autocomplete="new-password" required>
-                  <button type="button" class="password-toggle" aria-controls="teacher-password" aria-label="显示密码" aria-pressed="false">显示</button>
+            {% if user %}
+              <p class="preview-user-meta">{{ user.name }} · {{ '平台管理员' if user.role == 'platform_admin' else '教师' }}</p>
+              <p class="login-setup">登录成功。此预览用于体验账号流程，班级和作业将在数据隔离完成后开放。</p>
+              <form method="post" action="{{ url_for('teacher_logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn primary">退出登录</button>
+              </form>
+            {% elif is_register %}
+              <form method="post" action="{{ url_for('teacher_register') }}" id="register-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                <div class="field">
+                  <label for="teacher-name">教师姓名</label>
+                  <input id="teacher-name" name="name" value="{{ name }}" placeholder="请输入教师姓名" maxlength="80" autocomplete="name" required>
                 </div>
-              </div>
 
-              <div class="field">
-                <label for="teacher-password-confirm">确认密码</label>
-                <div class="password-field">
-                  <input type="password" id="teacher-password-confirm" name="confirm_password" placeholder="请再次输入密码" minlength="8" maxlength="128" autocomplete="new-password" required>
-                  <button type="button" class="password-toggle" aria-controls="teacher-password-confirm" aria-label="显示确认密码" aria-pressed="false">显示</button>
-                </div>
-              </div>
-
-              <button type="submit" class="btn primary">注册并登录</button>
-            </form>
-            <p class="login-alternate">已有账号？<a href="{{ url_for('teacher_login') }}">已有账号，去登录</a></p>
-          {% elif ready %}
-            <form method="post" action="{{ url_for('teacher_login') }}"{% if account_form %} id="login-form"{% endif %}>
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="next" value="{{ target }}">
-
-              {% if preview %}
                 <div class="field">
                   <label for="teacher-email">邮箱</label>
-                  <input type="email" id="teacher-email" name="email" value="{{ email }}" placeholder="请输入邮箱地址" maxlength="254" autocomplete="username" required>
+                  <input type="email" id="teacher-email" name="email" value="{{ email }}" placeholder="请输入教师邮箱" maxlength="254" autocomplete="username" required>
                 </div>
-              {% else %}
+
+                {% if config.get('PRODUCTION_MODE') or config.get('TEACHER_INVITATION_REQUIRED') %}
                 <div class="field">
-                  <label for="teacher-username">账号</label>
-                  <input id="teacher-username" name="username" value="{{ username }}" placeholder="请输入账号" maxlength="64" autocomplete="username" required>
+                  <label for="teacher-invitation">邀请码（由管理员提供，仅可使用一次）</label>
+                  <input id="teacher-invitation" name="invitation_code" maxlength="64" autocomplete="off" spellcheck="false" placeholder="请粘贴管理员发给您的邀请码" required>
                 </div>
-              {% endif %}
+                {% endif %}
 
-              <div class="field">
-                <label for="teacher-password">密码</label>
-                <div class="password-field">
-                  <input type="password" id="teacher-password" name="password" placeholder="请输入密码" maxlength="128" autocomplete="current-password" required>
-                  {% if account_form %}
-                  <button type="button" class="password-toggle" aria-controls="teacher-password" aria-label="显示密码" aria-pressed="false">显示</button>
-                  {% endif %}
+                <div class="field">
+                  <label for="teacher-password">密码（至少 8 个字符）</label>
+                  <div class="password-field">
+                    <input type="password" id="teacher-password" name="password" placeholder="请设置至少 8 位密码" minlength="8" maxlength="128" autocomplete="new-password" required>
+                    <button type="button" class="password-toggle" aria-controls="teacher-password" aria-label="显示密码" aria-pressed="false">显示</button>
+                  </div>
                 </div>
-              </div>
 
-              <button type="submit" class="btn primary">登录教师工作台</button>
-            </form>
-            {% if preview and registration_open %}<p class="login-alternate">还没有账号？<a href="{{ url_for('teacher_register') }}">注册教师账号</a></p>{% endif %}
-          {% else %}
-            <p class="login-setup">请先在本机创建老师账号，再刷新页面登录。</p>
-          {% endif %}
-        </main>
+                <div class="field">
+                  <label for="teacher-password-confirm">确认密码</label>
+                  <div class="password-field">
+                    <input type="password" id="teacher-password-confirm" name="confirm_password" placeholder="请再次输入密码" minlength="8" maxlength="128" autocomplete="new-password" required>
+                    <button type="button" class="password-toggle" aria-controls="teacher-password-confirm" aria-label="显示确认密码" aria-pressed="false">显示</button>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn primary">注册并登录</button>
+              </form>
+              <p class="login-alternate">已有账号？<a href="{{ url_for('teacher_login') }}">已有账号，去登录</a></p>
+            {% elif ready %}
+              <form method="post" action="{{ url_for('teacher_login') }}"{% if account_form %} id="login-form"{% endif %}>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="next" value="{{ target }}">
+
+                {% if preview %}
+                  <div class="field">
+                    <label for="teacher-email">邮箱</label>
+                    <input type="email" id="teacher-email" name="email" value="{{ email }}" placeholder="请输入教师邮箱" maxlength="254" autocomplete="username" required>
+                  </div>
+                {% else %}
+                  <div class="field">
+                    <label for="teacher-username">账号</label>
+                    <input id="teacher-username" name="username" value="{{ username }}" placeholder="请输入账号" maxlength="64" autocomplete="username" required>
+                  </div>
+                {% endif %}
+
+                <div class="field">
+                  <label for="teacher-password">密码</label>
+                  <div class="password-field">
+                    <input type="password" id="teacher-password" name="password" placeholder="请输入密码" maxlength="128" autocomplete="current-password" required>
+                    {% if account_form %}
+                    <button type="button" class="password-toggle" aria-controls="teacher-password" aria-label="显示密码" aria-pressed="false">显示</button>
+                    {% endif %}
+                  </div>
+                </div>
+
+                <button type="submit" class="btn primary">登录教师工作台</button>
+              </form>
+              {% if preview and registration_open %}<p class="login-alternate">还没有账号？<a href="{{ url_for('teacher_register') }}">注册教师账号</a></p>{% endif %}
+            {% else %}
+              <p class="login-setup">请先在本机创建老师账号，再刷新页面登录。</p>
+            {% endif %}
+          </main>
   {% if account_form %}
+        </div>
       </div>
     </div>
 
-    {% if config.get('PRODUCTION_MODE') %}
-    <footer class="auth-foot"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">渝ICP备2026033513号-1</a></footer>
-    {% endif %}
+    <footer class="portal-footer">
+      <div class="portal-footer-inner">
+        <span>批改台 · 高中英语教学辅助系统</span>
+        {% if config.get('PRODUCTION_MODE') %}
+        <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">渝ICP备2026033513号-1</a>
+        {% endif %}
+      </div>
+    </footer>
   </div>
   <script src="{{ url_for('static', filename='register.js') }}" defer></script>
   {% else %}

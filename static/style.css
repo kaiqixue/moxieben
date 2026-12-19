@@ -70,7 +70,7 @@ h3{font-size:16px;margin-bottom:6px}
 table{border-collapse:collapse;width:100%;text-align:left}
 th{background:var(--surface-subtle);color:var(--muted);font-size:12px;font-weight:600;padding:12px 22px;white-space:nowrap}
 td{border-top:1px solid var(--border);padding:15px 22px;font-size:14px;transition:background-color var(--t-fast) var(--ease)}
-tbody tr:hover td{background:#FCFBFD}
+tbody tr:hover td{background:#F7F9FC}
 td strong{font-size:14px;font-weight:600}
 td a:hover{background:var(--surface-accent)}
 .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:550;background:var(--surface-subtle);color:var(--muted);white-space:nowrap}
@@ -94,7 +94,7 @@ td a:hover{background:var(--surface-accent)}
 .form-grid{display:grid;gap:17px}
 .field{display:grid;gap:6px;font-size:12px;font-weight:600;color:var(--content-secondary)}
 input,textarea,select{width:100%;border:1px solid var(--border-control);border-radius:9px;padding:8px 12px;color:var(--ink);background:var(--surface-panel);min-height:40px;transition:border-color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease),background-color var(--t-fast) var(--ease)}
-input:hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled){border-color:#BDB4C6}
+input:hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled){border-color:#9BA8BC}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--border-focus);box-shadow:var(--ring-focus)}
 input::placeholder,textarea::placeholder{color:var(--content-muted);opacity:1}
 textarea{resize:vertical;line-height:1.6}
@@ -170,9 +170,9 @@ dialog::backdrop{background:#172c4960}
 .review-hint{font-size:12px;color:var(--muted);margin:3px 0 0}
 .review-control-actions select{width:auto;min-width:130px}
 .review-card{border:1px solid var(--border);border-radius:12px;background:var(--surface-panel);overflow:hidden;scroll-margin-top:16px;transition:border-color var(--t-base) var(--ease),box-shadow var(--t-base) var(--ease)}
-.review-card.active{border-color:var(--accent-primary);box-shadow:0 0 0 3px rgba(110,82,155,.14)}
+.review-card.active{border-color:var(--accent-primary);box-shadow:0 0 0 3px var(--ring-focus)}
 .review-card:not(.active) .review-head{background:#fff}
-.review-card:not(.active) .review-head:hover{background:#FAF8FC}
+.review-card:not(.active) .review-head:hover{background:#F7F9FC}
 .evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .evidence-item{padding:9px 11px;border-radius:8px;background:#f5f8ff;color:var(--content-muted);font-size:12px}
 .evidence-item span,.evidence-item strong{display:block}
@@ -192,7 +192,7 @@ dialog::backdrop{background:#172c4960}
 .class-toolbar select{min-width:145px}
 .class-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(276px,1fr));gap:16px;padding:0 24px 24px}
 .class-tile{border:1px solid var(--border);border-radius:14px;padding:20px;background:#fff;transition:transform var(--t-fast) var(--ease),box-shadow var(--t-base) var(--ease),border-color var(--t-fast) var(--ease)}
-.class-tile:hover{transform:translateY(-1px);box-shadow:var(--shadow-2);border-color:#D8CFE6}
+.class-tile:hover{transform:translateY(-1px);box-shadow:var(--shadow-2);border-color:#C4D2E4}
 .class-tile-head{display:flex;align-items:center;gap:12px}
 .class-tile-title{min-width:0;flex:1}
 .class-tile h3{margin:0;font-size:16px}
@@ -767,10 +767,10 @@ main{padding:0}
 .visual-score{display:inline-block;margin-inline-start:8px;font-weight:600}
 .visual-retry{margin-top:10px}
 .visual-retry>summary{cursor:pointer;font-size:13px;color:var(--content-muted);min-height:44px;display:list-item;align-content:center;list-style-position:inside}
-.visual-retry>summary:focus-visible{outline:2px solid var(--brand,#685498);outline-offset:3px}
+.visual-retry>summary:focus-visible{outline:2px solid var(--accent-primary,#163E7A);outline-offset:3px}
 .visual-review p{overflow-wrap:anywhere}
 .visual-review p:empty{margin:0}
-.region-box.visual-frame{outline:2px dashed var(--brand,#685498);outline-offset:2px}
+.region-box.visual-frame{outline:2px dashed var(--accent-primary,#163E7A);outline-offset:2px}
 .workbench-home-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start;gap:16px}
 .workbench-recent ul{margin:0;padding:0;list-style:none}
 .workbench-recent-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--border)}

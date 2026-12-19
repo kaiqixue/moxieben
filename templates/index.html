@@ -8,7 +8,7 @@
   {% if practice_mock %}<meta name="practice-mock" content="enabled">{% endif %}
   {% if practice_mock and config.get('PRACTICE_LOCAL_OCR_PREVIEW') and not config.get('PRODUCTION_MODE') %}<meta name="practice-local-ocr" content="enabled">{% endif %}
   {% if scoring_v2_enabled %}<meta name="scoring-v2" content="enabled"><script src="{{ url_for('static', filename='scoring.js') }}" defer></script>{% endif %}
-  <meta name="theme-color" content="#FAF9F7">
+  <meta name="theme-color" content="#F3F5F8">
   <title>批改台 · 英语智能批改工作台</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">

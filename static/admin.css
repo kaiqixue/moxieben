@@ -1,17 +1,17 @@
 :root{
-  --adm-bg:#FAF9F7;
+  --adm-bg:#F3F5F8;
   --adm-card:#FFFFFF;
-  --adm-border:#E8E5E9;
-  --adm-text:#34343A;
-  --adm-muted:#706C77;
-  --adm-accent:#6E529B;
-  --adm-accent-soft:#F3EFF8;
-  --adm-ok-bg:#E2F0E8;
-  --adm-ok-fg:#285A43;
-  --adm-warn-bg:#F5EDCF;
-  --adm-warn-fg:#6B531B;
-  --adm-err-bg:#FBE9EC;
-  --adm-err-fg:#942E49;
+  --adm-border:#DDE3EC;
+  --adm-text:#172130;
+  --adm-muted:#647287;
+  --adm-accent:#163E7A;
+  --adm-accent-soft:#EDF2F8;
+  --adm-ok-bg:#EAF5EE;
+  --adm-ok-fg:#166534;
+  --adm-warn-bg:#FEF7E6;
+  --adm-warn-fg:#92400E;
+  --adm-err-bg:#FDF0F1;
+  --adm-err-fg:#A62626;
 }
 *{box-sizing:border-box}
 body.admin-body{
@@ -80,7 +80,7 @@ body.admin-body{
 .admin-toast{
   margin:0 0 14px;padding:10px 14px;border-radius:10px;
   background:var(--adm-accent-soft);color:var(--adm-accent);
-  border:1px solid #DDD6FE;font-size:13px;
+  border:1px solid #C6D5E8;font-size:13px;
 }
 .admin-toast.is-error{background:var(--adm-err-bg);color:var(--adm-err-fg);border-color:#FECDD3}
 
@@ -102,7 +102,7 @@ body.admin-body{
 }
 .adm-btn:hover{background:#F8FAFC}
 .adm-btn.primary{background:var(--adm-accent);border-color:var(--adm-accent);color:#fff}
-.adm-btn.primary:hover{background:#4735B8}
+.adm-btn.primary:hover{background:#0F2C59}
 .adm-btn.small{padding:5px 10px;font-size:12px;border-radius:7px}
 .adm-btn.danger{color:var(--adm-err-fg);border-color:#FECDD3}
 .adm-btn.danger:hover{background:var(--adm-err-bg)}

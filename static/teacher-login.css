@@ -1,49 +1,39 @@
-/* 教师登录 / 注册页 —— 宽裕通透磨砂玻璃主框体 × 水波流光底景 */
+/* 教师登录 / 注册页 —— 正式教务机构风（学院深蓝眉栏 × 素净纸白双卡 × 零 AI 光效） */
 .teacher-login {
-  --sky-base: #E8EFF8;
-  --sky-deep: #DAE6F5;
-  --glass-shell: rgba(255, 255, 255, 0.58);
-  --glass-left: linear-gradient(155deg, rgba(255, 255, 255, 0.50) 0%, rgba(242, 246, 253, 0.30) 100%);
-  --glass-right: rgba(255, 255, 255, 0.88);
-  --glass-card: rgba(255, 255, 255, 0.90);
-  --glass-rim: rgba(255, 255, 255, 0.86);
-  --glass-line: rgba(27, 54, 93, 0.085);
+  --navy-bar: #0F2C59;
+  --navy-primary: #163E7A;
+  --navy-hover: #102F5E;
+  --navy-ring: rgba(22, 62, 122, 0.14);
 
-  --ink-strong: #131B29;
-  --ink-body: #475569;
-  --ink-soft: #6C788C;
+  --bg-page: #F2F4F8;
+  --surface: #FFFFFF;
+  --surface-subtle: #F7F9FC;
+  --border-card: #D6DEE9;
+  --border-soft: #E6ECF3;
+  --border-input: #C4CEDB;
 
-  --login-accent: #1B3B6F;
-  --login-accent-top: #234987;
-  --login-accent-hover: #142D57;
-  --login-ring: rgba(27, 59, 111, 0.16);
+  --ink-strong: #172130;
+  --ink-body: #4A5568;
+  --ink-muted: #6E7B8F;
 
-  --ocr-blue: #2563EB;
-  --fix-red: #B42318;
-  --fix-red-bg: rgba(180, 35, 24, 0.085);
-  --ok-green: #067647;
-  --ok-green-bg: rgba(6, 118, 71, 0.095);
-  --warn-amber: #A15C07;
-  --warn-amber-bg: rgba(245, 158, 11, 0.12);
+  --ocr-blue: #1D4ED8;
+  --fix-red: #A62626;
+  --fix-red-bg: #FDF2F2;
+  --ok-green: #166534;
+  --ok-green-bg: #F0FDF4;
+  --warn-amber: #9A4A07;
 
-  --shadow-glass:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.42),
-    0 24px 64px -18px rgba(23, 45, 86, 0.17),
-    0 6px 20px -6px rgba(23, 45, 86, 0.07);
-
-  --shadow-paper:
-    0 1px 2px rgba(23, 45, 86, 0.04),
-    0 10px 26px -10px rgba(23, 45, 86, 0.09);
+  --shadow-card: 0 2px 8px rgba(15, 44, 89, 0.045);
 
   --font-serif-en: Georgia, "Cambria", "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   min-height: 100svh;
+  margin: 0;
   padding: 24px 16px;
   display: grid;
   place-items: center;
-  background: linear-gradient(150deg, #F2F6FC 0%, var(--sky-base) 52%, var(--sky-deep) 100%);
+  background: var(--bg-page);
   color: var(--ink-strong);
   -webkit-font-smoothing: antialiased;
 }
@@ -51,13 +41,12 @@
 /* ==================== 独立卡片模式（单教师 / 已登录预览） ==================== */
 .login-card {
   width: min(100%, 400px);
-  padding: clamp(28px, 5vw, 36px);
-  border: 1px solid var(--glass-rim);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  box-shadow: var(--shadow-glass);
+  padding: 32px 32px 28px;
+  border: 1px solid var(--border-card);
+  border-top: 3px solid var(--navy-bar);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .login-brand {
@@ -72,20 +61,19 @@
 .login-brand-mark {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
   color: #FFFFFF;
-  background: linear-gradient(180deg, var(--login-accent-top), var(--login-accent));
-  box-shadow: 0 2px 6px rgba(27, 59, 111, 0.24);
+  background: var(--navy-bar);
 }
 
 .login-card h1 {
-  font-size: 25px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
   line-height: 1.3;
-  margin: 20px 0 8px;
+  margin: 18px 0 6px;
   color: var(--ink-strong);
 }
 
@@ -98,7 +86,7 @@
 
 .login-card form {
   display: grid;
-  gap: 15px;
+  gap: 16px;
 }
 
 .field {
@@ -108,37 +96,34 @@
 
 .login-card label {
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink-strong);
 }
 
 .login-card input:not([type="hidden"]) {
   width: 100%;
-  height: 45px;
-  padding: 0 13px;
-  border: 1px solid rgba(19, 27, 41, 0.14);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.96);
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-input);
+  border-radius: 4px;
+  background: #FFFFFF;
   color: var(--ink-strong);
   font-size: 14px;
-  box-shadow: inset 0 1px 2px rgba(19, 27, 41, 0.03);
-  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .login-card input:not([type="hidden"])::placeholder {
-  color: #97A3B4;
+  color: #9CA6B5;
 }
 
 .login-card input:not([type="hidden"]):hover:not(:focus) {
-  border-color: rgba(19, 27, 41, 0.26);
-  background: #FFFFFF;
+  border-color: #8D99AB;
 }
 
 .login-card input:not([type="hidden"]):focus {
   outline: none;
-  background: #FFFFFF;
-  border-color: var(--login-accent);
-  box-shadow: 0 0 0 3.5px var(--login-ring);
+  border-color: var(--navy-primary);
+  box-shadow: 0 0 0 3px var(--navy-ring);
 }
 
 .password-field {
@@ -151,52 +136,45 @@
 
 .password-toggle {
   position: absolute;
-  right: 3px;
-  top: 2px;
-  height: 41px;
+  right: 2px;
+  top: 1px;
+  height: 40px;
   min-width: 48px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--ink-muted);
   font-size: 12.5px;
   cursor: pointer;
-  transition: color 120ms ease, background-color 120ms ease;
 }
 
 .password-toggle:hover {
   color: var(--ink-strong);
-  background: rgba(27, 59, 111, 0.05);
 }
 
 .login-card .btn.primary {
   width: 100%;
-  height: 46px;
-  margin-top: 8px;
-  border-radius: 10px;
+  height: 44px;
+  margin-top: 6px;
+  border-radius: 4px;
   font-size: 14.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: linear-gradient(180deg, var(--login-accent-top) 0%, var(--login-accent) 100%);
-  border-color: var(--login-accent);
+  font-weight: 500;
+  background: var(--navy-primary);
+  border-color: var(--navy-primary);
   color: #FFFFFF;
-  box-shadow: 0 2px 6px rgba(27, 59, 111, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  transition: transform 120ms ease, box-shadow 140ms ease;
+  box-shadow: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .login-card .btn.primary:not(:disabled):hover {
-  background: linear-gradient(180deg, #1F437C 0%, var(--login-accent-hover) 100%);
-  border-color: var(--login-accent-hover);
-  box-shadow: 0 6px 16px -4px rgba(27, 59, 111, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-
-.login-card .btn.primary:not(:disabled):active {
-  transform: scale(0.985);
+  background: var(--navy-hover);
+  border-color: var(--navy-hover);
 }
 
 .login-alternate {
   margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
   text-align: center;
   font-size: 13px;
   color: var(--ink-body);
@@ -205,9 +183,9 @@
 .login-alternate a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 40px;
   margin-left: 4px;
-  color: var(--login-accent);
+  color: var(--navy-primary);
   font-weight: 600;
 }
 
@@ -215,161 +193,58 @@
 .login-setup {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 4px;
   font-size: 13px;
   line-height: 1.5;
 }
 
 .login-error {
-  background: #FEF3F2;
-  border: 1px solid #FECDCA;
+  background: var(--fix-red-bg);
+  border: 1px solid #F5C2C2;
   color: var(--fix-red);
 }
 
 .login-setup {
-  background: rgba(241, 245, 251, 0.9);
-  border: 1px solid var(--glass-line);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-card);
   color: var(--ink-body);
 }
 
-.auth-foot {
-  position: relative;
-  z-index: 2;
-  margin-top: 22px;
+.standalone-footer {
+  margin-top: 16px;
   text-align: center;
   font-size: 12px;
-  color: #55657D;
+  color: var(--ink-muted);
 }
 
-.auth-foot a {
-  display: inline-block;
-  padding: 4px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.48);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px);
-  color: #4A5A72;
+.standalone-footer a {
+  color: var(--ink-muted);
 }
 
-.auth-foot a:hover {
-  color: var(--ink-strong);
-  background: rgba(255, 255, 255, 0.76);
-  text-decoration: none;
-}
-
-/* ==================== 水波流光全屏背景 + 宽敞磨砂玻璃主框体 ==================== */
+/* ==================== 正式机构门户模式（顶栏 + 双卡主体 + 底栏闭环） ==================== */
 .teacher-login.register-page {
   display: block;
   padding: 0;
-  background: #EAF0F9;
+  background: var(--bg-page);
 }
 
 .stage-viewport {
-  position: relative;
-  isolation: isolate;
   min-height: 100svh;
-  padding: clamp(28px, 4vw, 48px) 28px 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.ocean-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(980px 640px at 10% 8%, rgba(255, 255, 255, 0.94), transparent 64%),
-    radial-gradient(820px 600px at 88% 12%, rgba(186, 212, 245, 0.56), transparent 62%),
-    radial-gradient(880px 560px at 50% 96%, rgba(158, 194, 238, 0.45), transparent 65%),
-    linear-gradient(155deg, #F4F7FC 0%, #E6EEF9 52%, #DCE8F7 100%);
-}
-
-.ambient-glow {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(78px);
-  opacity: 0.7;
-}
-
-.glow-1 {
-  width: 540px;
-  height: 540px;
-  left: -120px;
-  bottom: -140px;
-  background: radial-gradient(circle, rgba(132, 174, 232, 0.52), transparent 70%);
-}
-
-.glow-2 {
-  width: 580px;
-  height: 460px;
-  right: -110px;
-  top: -120px;
-  background: radial-gradient(circle, rgba(164, 174, 230, 0.38), transparent 70%);
-}
-
-.glow-3 {
-  width: 720px;
-  height: 360px;
-  left: 26%;
-  bottom: -110px;
-  background: radial-gradient(circle, rgba(124, 184, 226, 0.40), transparent 72%);
-}
-
-.wave-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.wave-back {
-  transform-origin: 50% 100%;
-  animation: wave-sway 22s ease-in-out infinite alternate;
-}
-
-.wave-mid {
-  transform-origin: 50% 100%;
-  animation: wave-sway 16s ease-in-out infinite alternate-reverse;
-}
-
-@keyframes wave-sway {
-  from { transform: translateY(0px) scaleY(1); }
-  to { transform: translateY(-8px) scaleY(1.02); }
-}
-
-/* 居中宽裕定宽主框体（1180px，彻底消除左右拥挤） */
-.auth-shell {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  max-width: 1180px;
   display: grid;
-  grid-template-columns: minmax(0, 1.36fr) minmax(380px, 0.84fr);
-  background: var(--glass-shell);
-  backdrop-filter: blur(32px) saturate(175%);
-  -webkit-backdrop-filter: blur(32px) saturate(175%);
-  border: 1px solid var(--glass-rim);
-  border-radius: 22px;
-  box-shadow: var(--shadow-glass);
-  overflow: hidden;
+  grid-template-rows: 56px 1fr 46px;
 }
 
-/* 左侧：宽敞呼吸的雾面透光展示区 */
-.editorial-stage {
-  background: var(--glass-left);
-  border-right: 1px solid rgba(255, 255, 255, 0.68);
-  padding: clamp(32px, 4vw, 44px) clamp(32px, 4.2vw, 52px);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 28px;
+/* 顶部学院深蓝通栏（参考牛津大学出版社导航条） */
+.portal-topbar {
+  background: var(--navy-bar);
+  color: #FFFFFF;
 }
 
-.brand-row {
+.portal-topbar-inner {
+  max-width: 1180px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -383,57 +258,94 @@
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, var(--login-accent-top), var(--login-accent));
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   color: #FFFFFF;
   display: grid;
   place-items: center;
-  box-shadow: 0 3px 10px rgba(27, 59, 111, 0.22);
   flex-shrink: 0;
 }
 
 .brand-name {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
-  color: var(--ink-strong);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #FFFFFF;
+}
+
+.brand-sep {
+  width: 1px;
+  height: 13px;
+  background: rgba(255, 255, 255, 0.28);
+  margin: 0 2px;
 }
 
 .brand-sub {
-  font-size: 12.5px;
-  color: var(--ink-soft);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
 }
 
-.stage-body {
+.topbar-meta {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* 中央主体：定宽 1180px，双区严整对齐 */
+.portal-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 28px;
+}
+
+.auth-shell {
+  width: 100%;
+  max-width: 1180px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(360px, 0.82fr);
+  gap: clamp(28px, 4vw, 52px);
+  align-items: center;
+}
+
+/* 左侧：标题 + 方正白纸批改样本卡 + 三项特性 */
+.editorial-stage {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  margin: auto 0;
+  gap: 20px;
+}
+
+.stage-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .hero-title {
   margin: 0;
-  font-size: clamp(23px, 2.05vw, 27px);
-  font-weight: 650;
-  line-height: 1.32;
-  letter-spacing: -0.02em;
+  font-size: clamp(22px, 2vw, 26px);
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--ink-strong);
 }
 
-.hero-title em {
-  font-style: normal;
-  color: var(--login-accent);
+.hero-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-body);
 }
 
-/* 去套娃单层透白标本卡：内距宽敞、无多重灰框嵌套 */
+/* 方正严肃的白色阅卷样本卡（零模糊、零倾斜、零渐变霓虹） */
 .specimen {
-  background: var(--glass-card);
-  border: 1px solid rgba(255, 255, 255, 0.94);
-  border-radius: 16px;
-  padding: 24px 28px 22px;
-  box-shadow: var(--shadow-paper);
+  background: var(--surface);
+  border: 1px solid var(--border-card);
+  border-radius: 6px;
+  padding: 22px 26px 20px;
+  box-shadow: var(--shadow-card);
 }
 
 .specimen-head {
@@ -441,29 +353,26 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 16px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--glass-line);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .type-tabs {
   display: inline-flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 9px;
-  background: rgba(27, 59, 111, 0.055);
+  gap: 20px;
 }
 
 .type-tab {
+  position: relative;
   border: 0;
-  background: transparent;
-  padding: 5px 12px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 550;
-  color: var(--ink-soft);
+  background: none;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-muted);
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: color 120ms ease;
 }
 
 .type-tab:hover {
@@ -471,50 +380,59 @@
 }
 
 .type-tab[aria-selected="true"] {
-  background: #FFFFFF;
-  color: var(--login-accent);
+  color: var(--navy-bar);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(19, 27, 41, 0.08);
+}
+
+.type-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -15px;
+  height: 2px;
+  background: var(--navy-bar);
 }
 
 .specimen-score {
   display: inline-flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .band-metric {
   font-size: 12px;
-  color: var(--ink-soft);
+  color: var(--ink-muted);
 }
 
 .score-val {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 700;
-  color: var(--login-accent);
-  letter-spacing: -0.02em;
+  color: var(--navy-bar);
 }
 
 .score-val small {
   font-size: 12px;
   font-weight: 500;
-  color: var(--ink-soft);
+  color: var(--ink-muted);
 }
 
-/* 轻盈无框原卷识别行 */
 .ocr-line {
-  padding-left: 14px;
-  border-left: 2px solid rgba(37, 99, 235, 0.45);
-  margin-bottom: 18px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--ocr-blue);
+  border-radius: 4px;
 }
 
 .ocr-badge {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-soft);
-  margin-bottom: 3px;
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-body);
+  margin-bottom: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -523,16 +441,27 @@
   font-family: var(--font-serif-en);
   font-style: italic;
   font-size: 13.5px;
-  line-height: 1.6;
-  color: var(--ink-soft);
+  line-height: 1.55;
+  color: var(--ink-body);
 }
 
-/* 舒展大字号英文修订主视觉 */
+.review-block {
+  margin-bottom: 16px;
+}
+
+.review-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-body);
+  margin-bottom: 6px;
+}
+
 .diff-sentence {
-  margin: 0 0 20px;
+  margin: 0;
   font-family: var(--font-serif-en);
-  font-size: 18px;
-  line-height: 1.84;
+  font-size: 17.5px;
+  line-height: 1.78;
   color: var(--ink-strong);
 }
 
@@ -540,38 +469,36 @@
   color: var(--fix-red);
   background: var(--fix-red-bg);
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: 3px;
   text-decoration: line-through;
-  text-decoration-thickness: 1.5px;
 }
 
 .diff-sentence ins {
   color: var(--ok-green);
   background: var(--ok-green-bg);
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
   text-decoration: none;
   font-weight: 600;
 }
 
-/* 去盒化开放双列批注，留白充裕 */
 .notes-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  padding: 16px 0 18px;
-  border-top: 1px dashed var(--glass-line);
+  gap: 20px;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--border-soft);
 }
 
 .note-col {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .note-title {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .note-title.is-fix { color: var(--fix-red); }
@@ -579,7 +506,7 @@
 
 .note-desc {
   font-size: 12.5px;
-  line-height: 1.58;
+  line-height: 1.55;
   color: var(--ink-body);
 }
 
@@ -588,46 +515,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--glass-line);
-}
-
-.rubric-bars {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.rubric-chip {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 4px 6px;
-  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
   font-size: 12px;
-  color: var(--ink-soft);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.rubric-chip strong {
+.rubric-inline {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.rubric-inline strong {
   color: var(--ink-strong);
   font-weight: 600;
+  margin-left: 3px;
 }
 
-.rubric-chip i {
-  grid-column: 1 / -1;
-  display: block;
-  height: 3px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, #3B6FD8, var(--login-accent));
-  opacity: 0.78;
-}
-
-.status-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--warn-amber-bg);
+.status-note {
   color: var(--warn-amber);
-  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -635,10 +543,10 @@
 .stage-pillars {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 20px;
   flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--ink-soft);
+  font-size: 12.5px;
+  color: var(--ink-muted);
 }
 
 .stage-pillars span {
@@ -652,83 +560,111 @@
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--login-accent);
-  opacity: 0.55;
+  background: var(--navy-primary);
 }
 
-/* 右侧：透亮瓷白焦点登录区 */
+/* 右侧：独立带 1px 边框 + 3px 学院蓝顶条的正式白卡 */
 .auth-side {
-  background: var(--glass-right);
-  padding: clamp(36px, 4.5vw, 52px) clamp(32px, 4vw, 48px);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
 }
 
 .register-page .login-card {
   width: 100%;
-  max-width: 348px;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  max-width: 400px;
+  padding: 34px 32px 30px;
+  border: 1px solid var(--border-card);
+  border-top: 3px solid var(--navy-bar);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .register-page .login-card h1 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
 }
 
 .register-form-intro {
-  margin: 0 0 26px;
-  color: var(--ink-soft);
+  margin: 0 0 24px;
+  color: var(--ink-muted);
   font-size: 13.5px;
 }
 
+/* 底部全宽页脚（收口整个视口，无悬空感） */
+.portal-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--border-card);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.portal-footer-inner {
+  max-width: 1180px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.portal-footer a {
+  color: var(--ink-muted);
+}
+
+.portal-footer a:hover {
+  color: var(--ink-strong);
+}
+
 /* ==================== 响应式 ==================== */
-@media (max-width: 980px) {
-  .stage-viewport {
-    padding: 20px 16px;
-    justify-content: center;
+@media (max-width: 960px) {
+  .portal-topbar-inner {
+    padding: 0 16px;
+  }
+
+  .topbar-meta {
+    display: none;
+  }
+
+  .portal-main {
+    padding: 28px 16px;
+    align-items: flex-start;
   }
 
   .auth-shell {
-    max-width: 440px;
+    max-width: 420px;
     grid-template-columns: 1fr;
-    border-radius: 18px;
-  }
-
-  .editorial-stage {
-    padding: 20px 24px;
-    border-right: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.72);
     gap: 0;
   }
 
-  .stage-body,
-  .stage-pillars {
+  .editorial-stage {
     display: none;
   }
 
   .auth-side {
-    padding: 28px 24px 26px;
+    justify-content: center;
   }
 
   .login-card input:not([type="hidden"]) {
     font-size: 16px;
+    height: 44px;
+  }
+
+  .portal-footer-inner {
+    padding: 0 16px;
+    justify-content: center;
+  }
+
+  .portal-footer-inner span {
+    display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wave-back,
-  .wave-mid,
   .type-tab,
-  .password-toggle,
   .login-card input,
   .login-card .btn.primary {
-    animation: none !important;
     transition: none !important;
   }
 }
