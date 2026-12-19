@@ -151,3 +151,79 @@ Promise.all([checkVariant({already_exists:true,affected_count:0},/已在可接�
   checkVariant({already_exists:false,affected_count:0},/当前无新增改分项/),
   checkVariant({affected_count:3,current_assignment_count:1,other_assignments_count:2},/当前作业 1 份，其他班级作业 2 份/)])
   .catch(error=>{console.error(error);process.exitCode=1;});
+
+(async function checkQuickCreateClassImport() {
+  const wbSource=fs.readFileSync('static/workbench.js','utf8');
+  const fnSource=wbSource.slice(wbSource.indexOf('function openQuickCreateClass()'),wbSource.indexOf('async function mountCreation'));
+  class StubFormData { constructor(){this.fields=[];} append(k,v){this.fields.push([k,v]);} }
+  const makeEl=()=>({
+    hidden:false,disabled:false,value:'',textContent:'',_html:'',dataset:{},style:{},listeners:{},files:[],checked:false,
+    attributes:{},
+    set innerHTML(v){this._html=v;},get innerHTML(){return this._html;},
+    setAttribute(k,v){this.attributes[k]=v;if(k==='aria-pressed')this.ariaPressed=v;},
+    addEventListener(n,fn){(this.listeners[n] ||= []).push(fn);},
+    closest(){return null;},
+    showModal(){this.open=true;},
+    close(){this.open=false;},
+    reset(){},
+    querySelector(sel){
+      if(sel==='#quick-create-class-form')return dlg._form;
+      if(sel==='#qcc-status')return dlg._status;
+      if(sel==='#qcc-file-box')return dlg._fileBox;
+      if(sel==='#qcc-paste-box')return dlg._pasteBox;
+      if(sel==='#qcc-sheet-wrap')return dlg._sheetWrap;
+      if(sel==='[data-qcc-sample]')return dlg._sampleBtn;
+      if(sel==='[type=submit]')return dlg._submitBtn;
+      return makeEl();
+    },
+    querySelectorAll(sel){return sel==='[data-qcc-mode]'?dlg._modeBtns:[];}
+  });
+  const dlg=makeEl();
+  dlg._status=makeEl();dlg._fileBox=makeEl();dlg._pasteBox=makeEl();dlg._sheetWrap=makeEl();dlg._sampleBtn=makeEl();dlg._submitBtn=makeEl();
+  dlg._modeBtns=[Object.assign(makeEl(),{dataset:{qccMode:'file'}}),Object.assign(makeEl(),{dataset:{qccMode:'paste'}})];
+  dlg._form=Object.assign(makeEl(),{
+    elements:{
+      name:{value:'高三(5)班'},term:{value:'2026秋'},
+      file:{files:[{name:'roster.xlsx',size:512}],addEventListener(){}},
+      roster:{value:''},
+      sheet_name:Object.assign(makeEl(),{disabled:true,value:''}),
+      mapping:{checked:false},code_column:{value:'1'},name_column:{value:'2'},has_header:{value:'auto'}
+    }
+  });
+  const calls=[],toasts=[],mounted=[];
+  let createdCount=0,previewPass=false;
+  const ctx=vm.createContext({
+    FormData:StubFormData,escapeHTML:String,
+    $:(s)=>s==='#quick-create-class-dialog'?(ctx._appended?dlg:null):null,
+    document:{createElement:()=>dlg,body:{append(el){ctx._appended=el;}}},
+    toast:msg=>toasts.push(msg),
+    mountCreation:id=>mounted.push(id),
+    api:async(url,opts)=>{
+      calls.push([url,opts]);
+      if(url==='/api/classes'){createdCount++;return {id:88};}
+      if(url==='/api/classes/88/import'){
+        const commit=opts.body.fields.find(([k])=>k==='commit')[1];
+        if(commit==='false'&&!previewPass){
+          return {sheet_names:['Sheet1','Sheet2'],sheet_name:'Sheet1',errors:['第 2 行：需要编号、姓名两列'],new_count:0};
+        }
+        return commit==='false'?{sheet_names:['Sheet1','Sheet2'],sheet_name:'Sheet1',errors:[],new_count:3}:{new_count:3};
+      }
+      throw new Error('unexpected '+url);
+    }
+  });
+  vm.runInContext(fnSource,ctx);
+  ctx.openQuickCreateClass();
+  assert.match(dlg._html,/type="file" name="file" accept="\.xlsx,\.csv/);
+  await dlg._form.listeners.submit[0]({preventDefault(){}});
+  assert.equal(createdCount,1);
+  assert.match(dlg._status.textContent,/第 2 行：需要编号、姓名两列/);
+  assert.equal(dlg._sheetWrap.hidden,false,'multi-sheet selector must become visible');
+  previewPass=true;
+  dlg._form.elements.mapping.checked=true;
+  await dlg._form.listeners.submit[0]({preventDefault(){}});
+  assert.equal(createdCount,1,'retry must reuse pendingClass instead of creating duplicate');
+  assert.equal(calls.filter(([u])=>u==='/api/classes/88/import').length,3);
+  assert.deepEqual(mounted,['88']);
+  assert.match(toasts[0],/导入 3 名学生/);
+  console.log('PASS: quick-create class excel/csv preview, retry reuse, and import');
+})().catch(error=>{console.error(error);process.exitCode=1;});

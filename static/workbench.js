@@ -272,43 +272,140 @@ const Workbench = (()=>{
         <form class="practice-feedback-body" id="quick-create-class-form">
           <label class="field">班级名称（必填）<input name="name" required maxlength="120" placeholder="例如：高三(1)班 或 批量测试班"></label>
           <label class="field">学年 / 学期（选填）<input name="term" maxlength="120" placeholder="例如：2026秋"></label>
-          <label class="field">学生名单（每行一位：学号 姓名，或仅填姓名）
-            <textarea name="roster" rows="5" placeholder="01 张三&#10;02 李四&#10;03 王五"></textarea>
-          </label>
+          <div class="tc-mode-tabs" role="group" aria-label="学生名单录入方式">
+            <button type="button" class="tc-mode-tab" data-qcc-mode="file" aria-pressed="true">上传 Excel / CSV</button>
+            <button type="button" class="tc-mode-tab" data-qcc-mode="paste" aria-pressed="false">粘贴 / 手动输入</button>
+          </div>
+          <div id="qcc-file-box" class="form-grid">
+            <label class="field">选择 Excel（.xlsx）或 CSV 文件（≤2 MB，自动识别学号/编号与姓名列）
+              <input type="file" name="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+            </label>
+            <label class="field" id="qcc-sheet-wrap" hidden>Excel 工作表
+              <select name="sheet_name" disabled><option value="">默认首个可见工作表</option></select>
+            </label>
+            <details>
+              <summary class="tiny muted" style="cursor:pointer">多列表格或表头设置（默认自动识别）</summary>
+              <div class="class-inline-form class-spacing">
+                <label class="inline-check"><input name="mapping" type="checkbox">手动指定列</label>
+                <label class="field">编号在第几列<input name="code_column" type="number" value="1" min="1" max="50" step="1"></label>
+                <label class="field">姓名在第几列<input name="name_column" type="number" value="2" min="1" max="50" step="1"></label>
+                <label class="field">第一行处理<select name="has_header"><option value="auto">自动识别常见表头</option><option value="true">首行是标题，跳过</option><option value="false">首行就是学生，保留</option></select></label>
+              </div>
+            </details>
+          </div>
+          <div id="qcc-paste-box" hidden>
+            <label class="field">学生名单（每行一位：学号 姓名，或仅填姓名）
+              <textarea name="roster" rows="5" placeholder="01 张三&#10;02 李四&#10;03 王五"></textarea>
+            </label>
+          </div>
           <div class="button-row">
-            <button type="button" class="btn small soft" data-qcc-sample>填入 3 名示例学生</button>
-            <button type="submit" class="btn primary small">创建班级并勾选</button>
+            <button type="button" class="btn small soft" data-qcc-sample hidden>填入 3 名示例学生</button>
+            <button type="submit" class="btn primary small">创建班级并导入</button>
             <span id="qcc-status" class="tiny muted" role="status"></span>
           </div>
         </form>`;
       document.body.append(dlg);
-      dlg.addEventListener('click',e=>{if(e.target.closest('[data-qcc-close]')||e.target===dlg)dlg.close();});
-      dlg.querySelector('[data-qcc-sample]').addEventListener('click',()=>{
-        const f=dlg.querySelector('#quick-create-class-form');
-        if(!f.elements.name.value.trim())f.elements.name.value='批量测试班';
-        f.elements.roster.value='01 张明\n02 李华\n03 王芳';
+      let mode='file',pendingClass=null;
+      const form=dlg.querySelector('#quick-create-class-form');
+      const statusEl=dlg.querySelector('#qcc-status');
+      const fileBox=dlg.querySelector('#qcc-file-box');
+      const pasteBox=dlg.querySelector('#qcc-paste-box');
+      const sheetWrap=dlg.querySelector('#qcc-sheet-wrap');
+      const sheetSelect=form.elements.sheet_name;
+      const sampleBtn=dlg.querySelector('[data-qcc-sample]');
+      const setMode=next=>{
+        mode=next;
+        dlg.querySelectorAll('[data-qcc-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.qccMode===next)));
+        fileBox.hidden=next!=='file';
+        pasteBox.hidden=next!=='paste';
+        sampleBtn.hidden=next!=='paste';
+        statusEl.textContent='';
+      };
+      const resetSheet=()=>{
+        sheetSelect.innerHTML='<option value="">默认首个可见工作表</option>';
+        sheetSelect.disabled=true;
+        sheetWrap.hidden=true;
+      };
+      const closeDialog=()=>{
+        const createdId=pendingClass?.id;
+        pendingClass=null;
+        resetSheet();
+        dlg.close();
+        if(createdId)mountCreation(String(createdId));
+      };
+      dlg.addEventListener('click',e=>{
+        const modeBtn=e.target.closest('[data-qcc-mode]');
+        if(modeBtn){setMode(modeBtn.dataset.qccMode);return;}
+        if(e.target.closest('[data-qcc-close]')||e.target===dlg)closeDialog();
       });
-      dlg.querySelector('#quick-create-class-form').addEventListener('submit',async e=>{
+      form.elements.file.addEventListener('change',()=>{resetSheet();statusEl.textContent='';});
+      sampleBtn.addEventListener('click',()=>{
+        if(!form.elements.name.value.trim())form.elements.name.value='批量测试班';
+        form.elements.roster.value='01 张明\n02 李华\n03 王芳';
+      });
+      form.addEventListener('submit',async e=>{
         e.preventDefault();
-        const f=e.target,st=dlg.querySelector('#qcc-status'),btn=f.querySelector('[type=submit]');
-        const name=f.elements.name.value.trim(),term=f.elements.term.value.trim(),raw=f.elements.roster.value.trim();
-        if(!name){st.textContent='请填写班级名称。';return;}
-        btn.disabled=true;st.textContent='正在创建班级…';
+        const btn=form.querySelector('[type=submit]');
+        const name=form.elements.name.value.trim(),term=form.elements.term.value.trim();
+        const file=form.elements.file.files[0],raw=form.elements.roster.value.trim();
+        if(!name){statusEl.textContent='请填写班级名称。';return;}
+        if(mode==='file'&&file){
+          if(/\.xls$/i.test(file.name)){statusEl.textContent='旧版 .xls 请在 Excel 中另存为 .xlsx 后上传。';return;}
+          if(!/\.(xlsx|csv)$/i.test(file.name)||file.size>2*1024*1024){statusEl.textContent='请选择不超过 2 MB 的 Excel（.xlsx）或 CSV 文件。';return;}
+        }
+        btn.disabled=true;statusEl.textContent='正在创建班级…';
         try{
-          const created=await api('/api/classes',{method:'POST',body:{name,term}});
-          const lines=raw?raw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean):[];
-          let added=0;
-          for(let i=0;i<lines.length;i++){
-            const parts=lines[i].split(/[\s,，\t]+/).filter(Boolean);
-            const student_code=parts.length>=2?parts[0]:String(i+1).padStart(2,'0');
-            const student_name=parts.length>=2?parts.slice(1).join(' '):parts[0];
-            await api(`/api/classes/${created.id}/members`,{method:'POST',body:{student_code,name:student_name}});
-            added++;
+          if(!pendingClass||pendingClass.name!==name||pendingClass.term!==term){
+            const created=await api('/api/classes',{method:'POST',body:{name,term}});
+            pendingClass={id:created.id,name,term};
           }
+          let added=0;
+          if(mode==='file'&&file){
+            statusEl.textContent='正在解析并导入名单…';
+            const buildForm=commit=>{
+              const fd=new FormData();
+              fd.append('file',file);
+              fd.append('commit',String(commit));
+              if(!sheetSelect.disabled&&sheetSelect.value)fd.append('sheet_name',sheetSelect.value);
+              if(form.elements.mapping.checked){
+                fd.append('code_column',String(Number(form.elements.code_column.value)-1));
+                fd.append('name_column',String(Number(form.elements.name_column.value)-1));
+              }
+              if(form.elements.has_header.value!=='auto')fd.append('has_header',form.elements.has_header.value);
+              return fd;
+            };
+            const preview=await api(`/api/classes/${pendingClass.id}/import`,{method:'POST',body:buildForm(false)});
+            if(preview.sheet_names){
+              sheetSelect.innerHTML=preview.sheet_names.map(s=>`<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('');
+              sheetSelect.value=preview.sheet_name||'';
+              sheetSelect.disabled=false;
+              sheetWrap.hidden=preview.sheet_names.length<=1;
+            }
+            if(preview.errors?.length){
+              const detail=typeof preview.errors[0]==='object'?(preview.errors[0].message||preview.errors[0].error||JSON.stringify(preview.errors[0])):preview.errors[0];
+              throw new Error(`班级已建好，但名单校验未通过：${detail}`);
+            }
+            if(preview.new_count>0){
+              const saved=await api(`/api/classes/${pendingClass.id}/import`,{method:'POST',body:buildForm(true)});
+              added=saved.new_count||preview.new_count;
+            }
+          }else if(mode==='paste'&&raw){
+            statusEl.textContent='正在导入学生…';
+            const lines=raw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+            for(let i=0;i<lines.length;i++){
+              const parts=lines[i].split(/[\s,，\t]+/).filter(Boolean);
+              const student_code=parts.length>=2?parts[0]:String(i+1).padStart(2,'0');
+              const student_name=parts.length>=2?parts.slice(1).join(' '):parts[0];
+              await api(`/api/classes/${pendingClass.id}/members`,{method:'POST',body:{student_code,name:student_name}});
+              added++;
+            }
+          }
+          const createdId=pendingClass.id;
+          pendingClass=null;
           toast(added?`已创建「${name}」并导入 ${added} 名学生。`:`已创建「${name}」。`);
-          f.reset();dlg.close();
-          await mountCreation(String(created.id));
-        }catch(err){st.textContent=err.message;}
+          form.reset();resetSheet();setMode('file');dlg.close();
+          await mountCreation(String(createdId));
+        }catch(err){statusEl.textContent=err.message;}
         finally{btn.disabled=false;}
       });
     }
