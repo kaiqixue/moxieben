@@ -59,7 +59,15 @@ flowchart TD
 
 CI 完整测试运行在非 root、只读文件系统、只读源码挂载的临时容器中；`--network none` 保留本机回环，允许 Gunicorn 子进程测试，禁止外部 OCR/VLM 网络访问。测试不挂载 Staging data/secrets，不使用真实凭据。备份/迁移用例仅操作合成临时数据库，绝不操作业务库。
 
-测试发现和发布分开：全套单测使用 checkout，Gunicorn 生命周期使用镜像 `/app`。通过后保存运行镜像，由 publish 直接加载同一制品，不重新构建。镜像标签为 `sha-<完整 Git SHA>`，部署参数使用 `repository@sha256:...`，不依赖 latest。Docker 本地 Image ID 和仓库 RepoDigest 是两种不同标识，不能互换。
+### 构建缓存、镜像交接和推送重试
+
+- `verify` 用 Buildx 构建一次 Linux/amd64 运行镜像。Dockerfile 先安装字体和 Python 依赖，再复制源码与静态文件。只改 JS 时可复用前面的层。仅主仓库 main 写入 `moxieben-runtime-amd64` 缓存，PR 可读取。缓存读写各限时 1 分钟，导出失败不阻断测试。首次构建、缓存被清理或依赖变化时可能重新安装。
+- Buildx 直接输出 `tested-runtime.tar`。验证任务记录文件 SHA-256 并加载它，运行镜像冒烟检查，基于该镜像构建测试容器。全套单测使用 checkout，Gunicorn 生命周期使用镜像 `/app`。测试通过且符合发布条件才上传原包，省去 `docker save | gzip`。
+- `publish` 保留独立的 `image-publish` 环境，不检出或运行项目代码。先核对文件 SHA-256，加载后核对镜像的 revision 标签，再登录 ACR。制品保留 1 天，期间发布失败可以单独重跑失败任务。过期后需重新执行全流程。
+- 登录限时 45 秒。每次 `docker push` 最多运行 180 秒，超时先终止，10 秒后仍未退出则强制结束。失败后分别等 5 秒、10 秒，最多推送 3 次。每次使用同一镜像和 `sha-<完整 Git SHA>` 标签。180 秒按单次总时长计算，慢速但仍在上传的连接也会触发重试。发布任务总上限 12 分钟。
+- 推送成功且目标仓库只有一个符合格式的 RepoDigest 时，才向部署任务输出该摘要。文件校验值、本地 Image ID 都不能用作部署摘要。服务器仍从固定仓库按摘要拉取，并核对版本。发布或校验失败时不请求 SSH 更新。
+
+复核速度时，先确认 Actions 里的 `publish` 和 `deploy-staging` 均实际执行。首次运行建立缓存，下次仅改前端时查看构建日志中字体与 pip 安装步骤是否显示 `CACHED`。分别记录完整测试、制品传输、推送次数和部署时长。若多次出现 `ACR push` 退出码 124，再评估独立国内构建节点，保持线上 ECS 只拉取已测试的镜像。
 
 残留 Word 样本跳过不属于本轮删除/跳过：原测试要求未跟踪的 `tests/fixtures/grammar_sample.docx`。需要授权且脱敏、符合原断言的样本才能补齐。Windows 上 Gunicorn 仍按原条件跳过；GitHub Linux 门禁会强制实际执行。
 

@@ -18,6 +18,8 @@ jobs:
     name: Linux tests and runtime image
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      archive_sha256: ${{ steps.runtime.outputs.archive_sha256 }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -29,13 +31,38 @@ jobs:
           node --check static/workbench.js
           node --check static/workspace.js
           node test_ai_review_ui.cjs
+      - name: Set up Buildx for the runtime only
+        id: buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # Dockerfile.ci needs the local runtime in the default Docker builder.
+          use: false
       - name: Build the runtime image once
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          platforms: linux/amd64
+          tags: moxieben-ci:runtime
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=docker,dest=${{ runner.temp }}/tested-runtime.tar
+          cache-from: type=gha,scope=moxieben-runtime-amd64,timeout=1m
+          cache-to: >-
+            ${{ github.repository == 'kaiqixue/moxieben' && github.ref == 'refs/heads/main' &&
+            github.event_name != 'pull_request' &&
+            'type=gha,scope=moxieben-runtime-amd64,mode=max,timeout=1m,ignore-error=true' || '' }}
+      - name: Load the exact archive for smoke and full tests
+        id: runtime
         run: |
           set -euo pipefail
-          docker build --platform linux/amd64 \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --tag moxieben-ci:runtime .
+          archive="$RUNNER_TEMP/tested-runtime.tar"
+          checksum=$(sha256sum "$archive")
+          printf 'archive_sha256=%s\n' "${checksum%% *}" >> "$GITHUB_OUTPUT"
+          docker load --input "$archive"
           docker run --rm --network none -i moxieben-ci:runtime python - <<'PY'
           import practice_direct, practice_image
           q = dict(kind='essay', points=25, context='Describe your school.', answer='', writing_config={})
@@ -78,15 +105,15 @@ jobs:
           path: ${{ runner.temp }}/test-results/summary.json
           if-no-files-found: warn
           retention-days: 14
-      - name: Save the tested image for publication
-        if: github.repository == 'kaiqixue/moxieben' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: docker save moxieben-ci:runtime | gzip > "$RUNNER_TEMP/tested-runtime.tar.gz"
       - name: Upload tested image
-        if: github.repository == 'kaiqixue/moxieben' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: >-
+          github.repository == 'kaiqixue/moxieben' && github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request' && vars.ACR_REGISTRY != '' && vars.ACR_REPOSITORY != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: tested-runtime
-          path: ${{ runner.temp }}/tested-runtime.tar.gz
+          path: ${{ runner.temp }}/tested-runtime.tar
+          if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
@@ -98,7 +125,7 @@ jobs:
       github.event_name != 'pull_request' && vars.ACR_REGISTRY != '' && vars.ACR_REPOSITORY != ''
     environment: image-publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
@@ -106,6 +133,17 @@ jobs:
         with:
           name: tested-runtime
           path: ${{ runner.temp }}/image
+      - name: Verify and load the tested archive before login
+        env:
+          ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          cd "$RUNNER_TEMP/image"
+          printf '%s  tested-runtime.tar\n' "$ARCHIVE_SHA256" | sha256sum --check -
+          docker load --input tested-runtime.tar
+          revision=$(docker image inspect moxieben-ci:runtime --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+          [[ "$revision" == "$GITHUB_SHA" ]]
       - name: Publish with full Git SHA and resolve immutable digest
         id: push
         env:
@@ -121,16 +159,26 @@ jobs:
           export DOCKER_CONFIG="$RUNNER_TEMP/acr-auth"
           mkdir -m 700 "$DOCKER_CONFIG"
           trap 'docker logout "$ACR_REGISTRY" >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
-          gzip -dc "$RUNNER_TEMP/image/tested-runtime.tar.gz" | docker load
           repository="$ACR_REGISTRY/$ACR_REPOSITORY"
           tag="$repository:sha-$GITHUB_SHA"
-          printf '%s' "$ACR_PASSWORD" | docker login "$ACR_REGISTRY" --username "$ACR_USERNAME" --password-stdin
+          printf '%s' "$ACR_PASSWORD" | timeout -k 10s 45s docker login "$ACR_REGISTRY" --username "$ACR_USERNAME" --password-stdin
           docker tag moxieben-ci:runtime "$tag"
-          docker push "$tag"
-          image=$(docker image inspect "$tag" --format '{{json .RepoDigests}}' |
-            python3 -c 'import json,sys; prefix=sys.argv[1]+"@"; print(next(x for x in json.load(sys.stdin) if x.startswith(prefix)))' "$repository")
+          # Bound wall time even if individual layers occasionally finish.
+          for attempt in 1 2 3; do
+            echo "ACR push $attempt/3 (180s limit)"
+            if timeout -k 10s 180s docker push "$tag"; then
+              break
+            else
+              status=$?
+            fi
+            echo "::warning::ACR push $attempt/3 failed (exit $status)"
+            if (( attempt == 3 )); then exit "$status"; fi
+            sleep "$((5 * attempt))"
+          done
+          image=$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
+            awk -v prefix="$repository@" 'index($0, prefix) == 1')
           digest="${image#*@}"
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Expected one digest for the ACR repository.'; exit 1; }
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
           printf 'Revision: `%s`\n\nImage: `%s`\n' "$GITHUB_SHA" "$image" >> "$GITHUB_STEP_SUMMARY"
 
