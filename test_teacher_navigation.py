@@ -126,7 +126,7 @@ class TeacherNavigationTests(unittest.TestCase):
                              'select id,success,result from ocr_runs' in q or 'p.match_details' in q for q in sql))
         self.assertEqual(set(summary), {'id','class_id','class_name','class_archived','archived','task_id','task_name','term',
             'created_at','expected','submitted','completed','attention_items','attention_submissions',
-            'pending_identity_photos','processing','failed','ungraded','uncertain_questions','first_uncertain','status'})
+            'pending_identity_photos','processing','failed','ungraded','uncertain_questions','first_uncertain','status','pending_ai_confirmations','task_kinds'})
         with self.conn() as conn:
             self.assertEqual(list(conn.iterdump()), before)
 

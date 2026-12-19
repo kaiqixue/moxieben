@@ -1,4 +1,5 @@
 """Local durable batch progress; existing routes own OCR, matching and scoring."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import threading
 
@@ -132,6 +133,11 @@ def register(app, db, row, stamp):
                     conn.execute("SELECT id FROM grading_jobs WHERE assignment_id=? AND state IN ('queued','running') AND id!=?", (job['assignment_id'], jid)).fetchone())
                 if active:
                     abort(409, description='本班已有后台任务，请等待完成。')
+                options=json.loads(job['options'])
+                if job['stage'] in ('translation','scoring') and ('units' in options or 'scoring_units' in options):
+                    total=len(options.get('scoring_units',options.get('units',[])))
+                    conn.execute('UPDATE grading_jobs SET total=?,completed=? WHERE id=?',
+                                 (total,min(max(job['grade_cursor'],0),total),jid))
                 conn.execute("UPDATE grading_jobs SET state='queued',message='等待继续后台任务。',updated_at=? WHERE id=?", (stamp(), jid))
                 job = row(conn, 'grading_jobs', jid)
             result = runner.dto(job)
@@ -233,7 +239,8 @@ class GradingJobs:
                         abort(409, description='本作业仍有后台任务，请完成后重试。')
             if not job:
                 created = self.stamp()
-                values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),len(grades or ids),created,created)
+                total = len(options['units']) if translation and options is not None and 'units' in options else len(grades or ids)
+                values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),total,created,created)
                 columns = 'assignment_id,submission_id,options,stage,photo_ids,grade_ids,total,created_at,updated_at'
                 if task_id:
                     columns += ',task_id'
@@ -247,15 +254,48 @@ class GradingJobs:
                 job = self.row(conn, 'grading_jobs', job['id'])
             return self.dto(job)
 
+    def enqueue_frozen_scoring(self,conn,*,assignment_id,submission_id,options):
+        """Called in the creator's transaction: attempts and frozen list commit together."""
+        units=options['scoring_units']
+        serialized=json.dumps(options,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+        if not 1<=len(units)<=1000 or len(serialized.encode('utf-8'))>1024*1024:
+            abort(400,description='评分任务上限为1000单元 / 1MiB，请缩小范围')
+        created=self.stamp()
+        jid=conn.execute("""INSERT INTO grading_jobs(assignment_id,submission_id,owner_id,options,
+            state,stage,message,photo_ids,grade_ids,total,created_at,updated_at)
+            VALUES(?,?,?,?,'queued','scoring','等待英语评分；完成不代表全部成功','[]',?,?,?,?)""",
+            (assignment_id,submission_id,g.teacher_id,serialized,
+             json.dumps(sorted({u['submission_id'] for u in units})),len(units),created,created)).lastrowid
+        return self.dto(self.row(conn,'grading_jobs',jid))
+
     @staticmethod
     def dto(job):
         value = dict(job)
         options=json.loads(value.get('options') or '{}')
+        if value['stage']=='practice_batch':
+            value['total']=len(options['batch_units'])
+            value['completed']=min(max(value['grade_cursor'],0),value['total'])
+        if value['stage'] in ('translation','scoring') and ('units' in options or 'scoring_units' in options):
+            value['total']=len(options.get('scoring_units',options.get('units',[])))
+            value['completed']=min(max(value['grade_cursor'],0),value['total'])
         stats=options.get('ai_metrics',{})
         # Correct historical display from stored metrics without rewriting jobs or grades.
         if value['message'].startswith('AI 复核结束：'):
             value['message'] = ai_review_summary(options) + value['message'].partition('。')[2]
-        return {'ai_incomplete':bool(stats.get('failed_pages') or stats.get('stopped'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
+        counts={}
+        if value['stage']=='scoring':
+            for unit in options['scoring_units']:
+                state=unit.get('outcome') or 'pending'
+                counts[state]=counts.get(state,0)+1
+        incomplete = bool(stats.get('stopped') or options.get('ai_reserved') or (
+            value['stage']=='ai_review' and (value['state'] in ('interrupted','failed') or
+                (value['state']=='done' and value['completed'] < value['total']))))
+        failed_questions = stats.get('failed_questions')
+        if failed_questions is None:
+            failed_questions = sum(n for reason,n in options.get('ai_skipped',{}).items()
+                                   if reason.startswith('整页接口失败：'))
+        return {'outcome_counts':counts,'ai_incomplete':incomplete,
+                'ai_failed_questions':failed_questions} | {key: json.loads(value[key]) if key == 'errors' else value[key]
                  for key in ('id', 'assignment_id', 'submission_id', 'state', 'stage', 'message', 'completed',
                             'total', 'errors', 'created_at', 'updated_at')}
 
@@ -273,7 +313,13 @@ class GradingJobs:
         while True:
             self.wake.wait()
             self.wake.clear()
-            self.drain()
+            try:
+                self.drain()
+            except Exception:
+                # Even persisting a failed job can fail during a storage outage.
+                # Keep this worker alive, but wait for an explicit kick rather
+                # than automatically retrying a potentially paid model request.
+                self.app.logger.error('后台任务状态未能保存，原记录保留；请核查存储后明确恢复。')
 
     def drain(self):
         while self.run_next():
@@ -333,7 +379,15 @@ class GradingJobs:
                         for sid in json.loads(job['grade_ids']):
                             self.row(conn, 'submissions', sid)
                 self.save(job, state='running')
-                if job['stage'] == 'translation':
+                if job['stage'] == 'practice_image':
+                    self.app.extensions['practice_image_step'](self,job)
+                elif job['stage'] == 'practice_batch':
+                    self.app.extensions['practice_batch_step'](self,job)
+                elif job['stage'] == 'practice_standard':
+                    self.app.extensions['practice_standard_job_step'](self,job)
+                elif job['stage'] == 'scoring':
+                    self.app.extensions['scoring_job_step'](self,job)
+                elif job['stage'] == 'translation':
                     self.app.extensions['translation_job_step'](self, job)
                 elif job['stage'] == 'identifying':
                     self.identify(job)
@@ -353,25 +407,47 @@ class GradingJobs:
                 self.save(job, state='failed', message='后台任务失败，请检查后继续。', errors=job['errors'])
             return True
         finally:
-            self.lock.release()
+            try:
+                if self.app.extensions.get('practice_batch_wake'):
+                    self.app.extensions['practice_batch_wake']()
+            finally:self.lock.release()
 
     def identify(self, job):
         ids = json.loads(job['photo_ids'])
         cursor = job['identify_cursor']
-        if cursor == len(ids):
+        if cursor >= len(ids):
             self.save(job, stage='matching', completed=0, total=1, message='全部身份识别结束，正在统一匹配。')
             return
-        pid = ids[cursor]
+        concurrency = max(1, int(self.app.config.get('IDENTIFY_CONCURRENCY', 1 if self.app.testing else 4)))
+        batch = ids[cursor:cursor + concurrency]
+        to_run = []
         with self.db() as conn:
-            photo = self.row(conn, 'batch_photos', pid)
-        if not photo['excluded'] and not photo['submission_id'] and photo['status'] != 'identified':
+            for pid in batch:
+                photo = self.row(conn, 'batch_photos', pid)
+                if not photo['excluded'] and not photo['submission_id'] and photo['status'] != 'identified':
+                    to_run.append(pid)
+        if len(to_run) == 1:
+            pid = to_run[0]
             response = self.post(f'/api/batch-photos/{pid}/identify', {'defer_link': True})
             if response.status_code != 200:
                 with self.db() as conn:
                     message = self.row(conn, 'batch_photos', pid)['error']
                 self.error(job, message or '身份识别失败，原图已保留，请教师核对。', photo_id=pid)
-        self.save(job, identify_cursor=cursor+1, completed=cursor+1, total=len(ids),
-                  errors=job['errors'], message=f'已处理 {cursor+1}/{len(ids)} 张照片身份。')
+        elif len(to_run) > 1:
+            owner_id = g.teacher_id if self.tenant_mode else None
+            def _identify_one(pid):
+                with self.app.app_context():
+                    return pid, internal_post(self.app, f'/api/batch-photos/{pid}/identify', {'defer_link': True}, owner_id=owner_id)
+            with ThreadPoolExecutor(max_workers=len(to_run)) as pool:
+                results = list(pool.map(_identify_one, to_run))
+            for pid, response in results:
+                if response.status_code != 200:
+                    with self.db() as conn:
+                        message = self.row(conn, 'batch_photos', pid)['error']
+                    self.error(job, message or '身份识别失败，原图已保留，请教师核对。', photo_id=pid)
+        next_cursor = cursor + len(batch)
+        self.save(job, identify_cursor=next_cursor, completed=next_cursor, total=len(ids),
+                  errors=job['errors'], message=f'已处理 {next_cursor}/{len(ids)} 张照片身份。')
 
     def match(self, job):
         # A single-photo retry can finish identity OCR while another photo from the
@@ -463,6 +539,26 @@ class GradingJobs:
         ids = json.loads(job['grade_ids'])
         cursor = job['grade_cursor']
         if cursor == len(ids):
+            is_pure_writing_ai = False
+            if ids:
+                with self.db() as conn:
+                    q_rows = conn.execute(
+                        'SELECT q.kind, q.scoring_mode FROM questions q JOIN submissions s ON s.task_id=q.task_id WHERE s.id=?',
+                        (ids[0],),
+                    ).fetchall()
+                    if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
+                        is_pure_writing_ai = True
+            if is_pure_writing_ai and self.app.extensions.get('classroom_photo_transcribe'):
+                has_errors = bool(json.loads(job['errors']))
+                self.save(job, state='done', completed=len(ids),
+                          message='手写照片识图转写结束（部分失败，请核对），已自动派发可评分答卷。' if has_errors else '手写照片识图转写完成，已自动启动全班 AI 批量评分。')
+                enqueue = self.app.extensions.get('scoring_enqueue')
+                if enqueue and job.get('assignment_id'):
+                    try:
+                        enqueue(aid=job['assignment_id'], value={'mode': 'missing', 'request_key': f"auto-photo-score-{job['id']}"})
+                    except Exception:
+                        self.app.logger.info('Auto scoring enqueue skipped after photo transcription for job %s', job['id'])
+                return
             if self.app.extensions['read_ai_review']()['enabled']:
                 self.save(job, stage='ai_review', completed=0, total=len(ids),
                           message='正在 AI 复核不确定题，完成后再交给教师。')
@@ -479,6 +575,22 @@ class GradingJobs:
                     self.app.logger.warning('Visual suggestions did not finish for grading job %s', job['id'])
             return
         sid = ids[cursor]
+        is_pure_writing_ai = False
+        with self.db() as conn:
+            q_rows = conn.execute(
+                'SELECT q.kind, q.scoring_mode FROM questions q JOIN submissions s ON s.task_id=q.task_id WHERE s.id=?',
+                (sid,),
+            ).fetchall()
+            if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
+                is_pure_writing_ai = True
+        transcribe = self.app.extensions.get('classroom_photo_transcribe') if is_pure_writing_ai else None
+        if transcribe:
+            res = transcribe(sid)
+            if res.get('error'):
+                self.error(job, f"手写照片识图转写未完成（{res['error']}），原图已保留，可在成绩页重试。", submission_id=sid)
+            self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids), errors=job['errors'],
+                      message=f'已识图转写 {cursor+1}/{len(ids)} 份手写答卷。')
+            return
         response = self.post(f'/api/submissions/{sid}/auto-grade', json.loads(job['options']))
         if response.status_code != 200:
             self.error(job, '答卷批改失败，已有记录已保留，请教师核对或重试。', submission_id=sid)

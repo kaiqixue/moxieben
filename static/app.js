@@ -197,7 +197,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-function hasDirty() { return state.newTaskDirty || state.drafts.size > 0 || Translation.hasDirty() || Writing.hasDirty(); }
+function hasDirty() { return state.newTaskDirty || state.drafts.size > 0 || Translation.hasDirty() || Writing.hasDirty() || (typeof Practice!=='undefined'&&Practice.hasDirty()); }
 async function navigate(path, replace = false) {
   return Nav.go(path,replace);
 }
@@ -226,13 +226,14 @@ async function route() {
   attentionQueue = null;attentionContext=null;attentionLoadError='';photoRotations.clear();
   const version = ++state.routeVersion;
   const path = location.pathname;
-  const navMore=$('.nav-more');if(navMore)navMore.open=path==='/settings' && !matchMedia('(max-width: 680px)').matches;
+  if(path!=='/practice')document.body.classList.remove('workbench-page');
+  const navMore=$('.nav-more');if(navMore)navMore.open=['/settings','/ai-settings'].includes(path) && !matchMedia('(max-width: 680px)').matches;
   lastPath = path+location.search;
   $('#main').innerHTML = loadingHTML('正在加载…');
   try {
     $$('.nav-item[data-nav]').forEach(link => {
       const fromList=path==='/'&&Workbench.legacyList();
-      const active=link.pathname==='/settings'?path==='/settings':
+      const active=['/settings','/ai-settings','/practice'].includes(link.pathname)?path===link.pathname:
         link.pathname==='/classes'?/^\/(classes|students)(?:\/|$)/.test(path):
         link.pathname==='/assignments'?fromList||/^\/(assignments|tasks|submissions)(?:\/|$)/.test(path):
         path==='/'&&!fromList;
@@ -242,7 +243,9 @@ async function route() {
     const workspaceMatch=path.match(/^\/assignments\/(\d+)(\/analysis)?\/?$/);
     if(workspaceMatch){if(workspaceMatch[2])await Analysis.render(Number(workspaceMatch[1]));else await Workspace.route(Number(workspaceMatch[1]));return;}
     if (await routeClasses(path)) return;
+    if (path === '/ai-settings') { await renderAISettings(); return; }
     if (path === '/settings') { await renderSettings(); return; }
+    if (path === '/practice') { const params=new URLSearchParams(location.search); if(params.get('view')==='samples'||params.has('sample_set')){await PracticeSamples.render();return;} if(new URLSearchParams(location.search).get('view')==='image')await PracticeImage.render();else{await Practice.render();PracticeImage.entry();} return; }
     if (path === '/tasks/new') { renderNewTask(); await Workbench.mountCreation(); return; }
     const taskMatch = path.match(/^\/tasks\/(\d+)\/?$/);
     const submissionMatch = path.match(/^\/submissions\/(\d+)\/?$/);
@@ -298,38 +301,63 @@ async function route() {
 }
 
 async function renderSettings() {
-  $('#breadcrumb').textContent = '工作台 / 识别设置';
+  $('#breadcrumb').textContent = '工作台 / 图片识别设置';
   const version = state.routeVersion;
   const data = await api('/api/settings');
   if (version !== state.routeVersion || location.pathname !== '/settings') return;
-  $('#main').innerHTML = heading('识别设置', '选择本机识别、PaddleOCR 云端或 OpenAI 兼容图片接口。', '<a class="btn" href="/" data-nav>返回工作台</a>') +
-    `<form id="settings-form" class="card"><div class="card-header"><div><h2>识别方式</h2><p>设置同时作用于照片中的学生身份与英文作答识别。云端速度取决于服务与网络。</p></div></div><div class="card-content form-grid"><label class="field">识别方式<select name="provider"><option value="local" ${data.provider === 'local' ? 'selected' : ''}>本机 PaddleOCR</option><option value="paddle_cloud" ${data.provider === 'paddle_cloud' ? 'selected' : ''}>PaddleOCR 云端（Jobs API）</option><option value="openai_compatible" ${data.provider === 'openai_compatible' ? 'selected' : ''}>OpenAI 兼容图片接口</option></select></label><p id="settings-local-note" class="notice">本机处理照片，不向外部服务上传；首次加载模型和 CPU 识别可能较慢。</p><div id="settings-openai-fields" class="form-grid"><label class="field">API 地址<input name="base_url" value="${escapeHTML(data.base_url || '')}" placeholder="https://api.example.com/v1"></label><label class="field">模型名<input name="model" value="${escapeHTML(data.model || '')}" placeholder="支持图片的模型名"></label><label class="field">OpenAI 兼容接口 API Key <span id="settings-key-status" class="muted tiny">${data.api_key_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置密钥"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除 OpenAI 接口 Key（请同时切到其他方式）</label></div><div id="settings-paddle-fields" class="form-grid"><label class="field">PaddleOCR Jobs 接口地址<input name="paddle_url" value="${escapeHTML(data.paddle_url || '')}" placeholder="https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"></label><label class="field">PaddleOCR 模型<input name="paddle_model" value="${escapeHTML(data.paddle_model || 'PaddleOCR-VL-1.6')}"></label><label class="field">PaddleOCR Token <span id="settings-paddle-status" class="muted tiny">${data.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="paddle_token" type="password" autocomplete="new-password" placeholder="填入 AI Studio 提供的 Token"></label><label class="inline-check"><input name="clear_paddle_token" type="checkbox">清除 PaddleOCR Token（请同时切到其他方式）</label><div class="notice">PaddleOCR 将提交图片任务、等待云端识别并下载文字结果，最长等待约 3 分钟，请保持页面打开。版面区域需要老师核对。</div></div><p class="tiny muted">凭据分开保存在本机数据库，页面不会回显。留空保留原凭据；测试连接会保存设置并发送一张系统样例图，服务商可能计费。</p><div class="button-row"><button class="btn primary" type="submit">保存设置</button><button class="btn" type="button" data-settings-action="test">保存并测试图片连接</button></div><div id="settings-message" role="status" aria-live="polite"></div><div class="notice warn" id="settings-cloud-note">云端模式会把照片发送到所填写的服务。自动批改会直接生成最终成绩，教师可对照原图修改并保存改判。</div></div></form>`;
+  $('#main').innerHTML = heading('图片识别设置', '配置当前账号的照片文字识别服务；AI 评分服务在独立页面管理。', '<a class="btn" href="/" data-nav>返回工作台</a>') +
+    `<form id="settings-form" class="card"><div class="card-header"><div><h2>识别方式</h2><p>设置同时作用于照片中的学生身份与英文作答识别。云端速度取决于服务与网络。</p><p id="settings-source">${data.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div></div><div class="card-content form-grid"><label class="field">识别方式<select name="provider"><option value="auto" ${data.provider === 'auto' ? 'selected' : ''}>智能按题型自动选择（推荐 · 默写/语法用 文字识别与 AI 复核，写作/翻译用 AI 视觉直读）</option>${data.local_available?`<option value="local" ${data.provider==='local'?'selected':''}>仅本机 PaddleOCR</option>`:''}<option value="paddle_cloud" ${data.provider === 'paddle_cloud' ? 'selected' : ''}>固定使用 PaddleOCR 云端</option><option value="vlm_direct" ${data.provider === 'vlm_direct' ? 'selected' : ''}>固定使用 AI 视觉直读（复用 AI 服务）</option><option value="openai_compatible" ${data.provider === 'openai_compatible' ? 'selected' : ''}>固定使用 OpenAI 兼容图片接口</option></select></label><div id="settings-auto-note" class="notice"><strong>按题型选择识别方式（推荐）</strong>：单词默写与语法填空自动使用 <b>文字识别，遇到有争议的作答再由 AI 复核</b>；作文、概要写作与中译英自动使用 <b>AI 视觉直读（自动切边增强，减少长文断行乱码）</b>。请确保下方 PaddleOCR 与「<a href="/ai-settings" data-nav>AI 服务设置</a>」均已配好。</div><p id="settings-local-note" class="notice">本机处理照片，不向外部服务上传；首次加载模型和 CPU 识别可能较慢。</p><div id="settings-vlm-note" class="notice">直接复用「<a href="/ai-settings" data-nav>AI 服务设置</a>」中已保存的视觉模型，识图前自动裁掉桌布背景并增强手写墨迹对比度，单次看图同时读取姓名与逐题手写英文（识别时不提供标准答案）。</div><div id="settings-openai-fields" class="form-grid"><label class="field">API 地址<input name="base_url" value="${escapeHTML(data.base_url || '')}" placeholder="https://api.example.com/v1"></label><label class="field">模型名<input name="model" value="${escapeHTML(data.model || '')}" placeholder="支持图片的模型名"></label><label class="field">OpenAI 兼容接口 API Key <span id="settings-key-status" class="muted tiny">${data.api_key_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="api_key" type="password" autocomplete="new-password" placeholder="留空保留已配置密钥"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 图片识别密钥</label></div><div id="settings-paddle-fields" class="form-grid"><label class="field">PaddleOCR 服务地址<input name="paddle_url" value="${escapeHTML(data.paddle_url || '')}" placeholder="https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"></label><label class="field">PaddleOCR 模型<input name="paddle_model" value="${escapeHTML(data.paddle_model || 'PaddleOCR-VL-1.6')}"></label><label class="field">PaddleOCR Token <span id="settings-paddle-status" class="muted tiny">${data.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置'}</span><input name="paddle_token" type="password" autocomplete="new-password" placeholder="填入 AI Studio 提供的 Token"></label><label class="inline-check"><input name="clear_paddle_token" type="checkbox">清除当前账号使用的 PaddleOCR Token</label><div class="notice">PaddleOCR 将提交图片任务、等待云端识别并下载文字结果，最长等待约 3 分钟，请保持页面打开。版面区域需要老师核对。</div></div><p class="tiny muted">凭据按账号分别保存，页面不会回显。留空保留当前凭据；更换地址须重新填写对应 Key 或 Token。仅保存不调用 OCR；连接测试会发送系统样例图，可能计费。</p><div class="button-row"><button class="btn primary" type="submit">保存设置</button><button class="btn" type="button" data-settings-action="test">保存并测试图片连接（可能计费）</button></div><div id="settings-message" role="status" aria-live="polite"></div><div class="notice warn" id="settings-cloud-note">照片将发送至你配置的 OCR 服务。识别结果仍需核对；翻译、作文的 AI 建议分和教师最终成绩保持分离。</div></div></form>`;
   updateSettingsProvider();
-  const review = await api('/api/settings/ai-review');
-  if (version !== state.routeVersion || location.pathname !== '/settings') return;
-  $('#main').insertAdjacentHTML('beforeend', `<form id="ai-review-settings" class="card"><div class="card-content form-grid"><h2>批改后自动 AI 复核</h2><p>一次配置后，每次上传先对匹配失败的照片复核姓名、学号和班级，再在批改后按照片复核本次全部识别异常短答，不限制为 8 题，无需逐题打开。模型与可靠 OCR 相互印证时自动处理，老师只核对剩余冲突或看不清的题。使用支持图片的 OpenAI 兼容接口，独立于主 OCR 配置。</p><label class="inline-check"><input type="checkbox" name="enabled" ${review.enabled?'checked':''}>启用后台自动复核</label><label class="field">API 地址<input name="base_url" type="url" value="${escapeHTML(review.base_url)}" placeholder="https://api.example.com/v1"></label><label class="field">图片模型名<input name="model" value="${escapeHTML(review.model)}"></label><label class="field">API Key（${review.api_key_configured?'已配置，留空保留':'尚未配置'}）<input name="api_key" type="password" autocomplete="new-password"></label><label class="inline-check"><input name="clear_key" type="checkbox">清除已保存的 Key</label><p class="notice">启用后会将单题裁图或整页照片（可能含姓名、学号）发送至此服务，可能产生费用。无法定位、看不清或识别仍冲突的题保留给老师；已确认答案不会自动覆盖。</p><div class="button-row"><button class="btn primary" type="submit">保存 AI 设置</button><button class="btn" type="submit" name="test" value="1">保存并测试图片接口（可能计费）</button></div><p data-ai-message role="status" aria-live="polite"></p></div></form>`);
+  $('#main').insertAdjacentHTML('beforeend','<section class="card"><div class="card-content"><h2>AI 批改与复核</h2><p>翻译、作文、AI 辅助分题与图片复核的服务在独立页面配置。</p><a class="btn" href="/ai-settings" data-nav>打开 AI 服务设置</a></div></section>');
+}
+async function renderAISettings() {
+  $('#breadcrumb').textContent='工作台 / AI 服务设置';
+  const version=state.routeVersion,review=await api('/api/settings/ai-review');
+  if(version!==state.routeVersion||location.pathname!=='/ai-settings')return;
+  $('#main').innerHTML=heading('AI 服务设置','配置当前账号的翻译、作文批改和 AI 辅助服务。','<a class="btn" href="/" data-nav>返回工作台</a>')+
+    `<form id="ai-review-settings" class="card"><div class="card-header"><div><h2>API 连接配置</h2><p data-ai-source>${review.configuration_source==='platform'?'当前沿用服务器默认配置；保存后只影响当前账号。':'当前使用本账号保存的配置。'}</p></div><span class="badge" data-ai-key-status>${review.api_key_configured?'密钥已配置':'密钥尚未配置'}</span></div><div class="card-content form-grid"><p>翻译和作文批改、Word 的 AI 辅助分题共用此服务。主 OCR 设置独立管理；仅保存配置不会调用模型。</p><label class="field">API 地址<input name="base_url" type="url" maxlength="2000" value="${escapeHTML(review.base_url)}" placeholder="https://api.example.com/v1"><span class="muted tiny">使用 HTTPS 接口地址。更换地址时请重新填写 API Key。</span></label><label class="field">模型名称<input name="model" maxlength="2000" value="${escapeHTML(review.model)}" placeholder="服务商提供的模型标识"></label><label class="field">API Key<input name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="留空保留当前密钥"><span class="muted tiny">页面不会回显已保存的密钥。</span></label><label class="inline-check"><input name="clear_key" type="checkbox">清除当前账号使用的 Key</label><details><summary>可选：照片上传后的自动 AI 复核</summary><p>此功能需要模型支持图片，会将照片发送至配置的服务，可能包含姓名、学号。开启后，上传作业可能产生额外费用；未开启仍可手动请求翻译或作文评分。</p><label class="inline-check"><input name="enabled" type="checkbox" ${review.enabled?'checked':''}>启用后台自动图片复核</label></details><p class="notice">只有点击连接测试才会发送系统合成文本或样例图片，服务商可能计费。图片测试需模型支持图片；连接成功不等于评分质量已通过验收。</p><div class="button-row"><button class="btn primary" type="submit">保存配置</button><button class="btn" type="submit" name="test" value="text">保存并测试文本接口（可能计费）</button><button class="btn" type="submit" name="test" value="image">保存并测试图片接口（可能计费）</button></div><p data-ai-message role="status" aria-live="polite">尚未进行本页连接测试。</p></div></form>`;
 }
 
 document.addEventListener('submit', async event => {
   if(event.target.id !== 'ai-review-settings') return;
   event.preventDefault();
+  if(state.busy)return;
   const form=event.target, fields=form.elements, button=event.submitter;
+  if(button?.name==='test'&&!confirm('将保存配置并向此服务发送一份系统合成样例，可能产生 API 费用。是否继续？'))return;
   await busyAction(button, async () => {
-    await api('/api/settings/ai-review', {method:'PATCH',body:{enabled:fields.enabled.checked,
-      base_url:fields.base_url.value,model:fields.model.value,
-      api_key:fields.api_key.value,clear_key:fields.clear_key.checked}});
-    fields.api_key.value='';fields.clear_key.checked=false;
-    let message='AI 设置已保存。';
-    if(button?.name==='test') message=(await api('/api/settings/ai-review/test',{method:'POST',body:{}})).message;
-    $('[data-ai-message]',form).textContent=message;
+    const controls=$$('input,button',form).filter(el=>el!==button),disabled=controls.map(el=>el.disabled);
+    controls.forEach(el=>{el.disabled=true;});
+    $('[data-ai-message]',form).textContent='正在保存配置…';
+    try {
+      const saved=await api('/api/settings/ai-review', {method:'PATCH',body:{enabled:fields.enabled.checked,
+        base_url:fields.base_url.value,model:fields.model.value,
+        api_key:fields.api_key.value,clear_key:fields.clear_key.checked}});
+      fields.api_key.value='';fields.clear_key.checked=false;state.newTaskDirty=false;
+      if(!form.isConnected)return;
+      $('[data-ai-key-status]',form).textContent=saved.api_key_configured?'密钥已配置':'密钥尚未配置';
+      $('[data-ai-source]',form).textContent='当前使用本账号保存的配置。';
+      $('[data-ai-message]',form).textContent='AI 配置已保存，未调用模型。';
+      if(button?.name==='test'){
+        $('[data-ai-message]',form).textContent='配置已保存，正在测试连接…';
+        const result=await api('/api/settings/ai-review/test',{method:'POST',body:{mode:button.value}});
+        if(form.isConnected)$('[data-ai-message]',form).textContent=result.message;
+      }
+    } catch(error) {
+      if(form.isConnected)$('[data-ai-message]',form).textContent=error.message;
+      throw error;
+    } finally {
+      controls.forEach((el,i)=>{el.disabled=disabled[i];});
+    }
   });
 });
 function updateSettingsProvider() {
   const provider = $('#settings-form')?.elements.provider.value;
   if (!provider) return;
+  if ($('#settings-auto-note')) $('#settings-auto-note').hidden = provider !== 'auto';
   $('#settings-openai-fields').hidden = provider !== 'openai_compatible';
-  $('#settings-paddle-fields').hidden = provider !== 'paddle_cloud';
+  $('#settings-paddle-fields').hidden = provider !== 'paddle_cloud' && provider !== 'auto';
   $('#settings-local-note').hidden = provider !== 'local';
+  if ($('#settings-vlm-note')) $('#settings-vlm-note').hidden = provider !== 'vlm_direct';
   $('#settings-cloud-note').hidden = provider === 'local';
 }
 document.addEventListener('change',event => {
@@ -348,6 +376,7 @@ async function saveSettings(form) {
   form.elements.paddle_token.value = ''; form.elements.clear_paddle_token.checked = false;
   $('#settings-key-status').textContent = saved.api_key_configured ? '已配置；留空保持不变' : '尚未配置';
   $('#settings-paddle-status').textContent = saved.paddle_token_configured ? '已配置；留空保持不变' : '尚未配置';
+  $('#settings-source').textContent='当前使用本账号保存的配置。';
   state.newTaskDirty = false;
   return saved;
 }
@@ -363,7 +392,8 @@ document.addEventListener('submit', async event => {
 });
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-settings-action="test"]');
-  if (!button) return;
+  if (!button||state.busy) return;
+  if(!confirm('将保存 OCR 配置，并向此服务发送一张系统样例图片，可能产生费用。是否继续？'))return;
   await busyAction(button,async () => {
     const saved = await saveSettings($('#settings-form'));
     $('#settings-message').textContent = saved.provider === 'paddle_cloud' ? '正在提交 PaddleOCR 样例任务并等待识别结果，最长约 3 分钟，请保持页面打开…' : '正在测试图片接口，请稍候…';
@@ -374,7 +404,7 @@ document.addEventListener('click', async event => {
   });
 });
 for (const eventName of ['input','change']) document.addEventListener(eventName,event => {
-  if (event.target.closest('#settings-form')) state.newTaskDirty = true;
+  if (event.target.closest('#settings-form,#ai-review-settings')) state.newTaskDirty = true;
 });
 
 function pollDashboard(previousTasks,version) {
@@ -405,7 +435,7 @@ function pollDashboard(previousTasks,version) {
 function renderDashboard(tasks) {
   $('#breadcrumb').textContent='工作台 / 标准答案与布置';
   const sum=key=>tasks.reduce((n,t)=>n+Number(t[key]||0),0);
-  const action='<a class="btn primary" href="/tasks/new" data-nav>＋ 新建默写任务</a>';
+  const action='<a class="btn primary" href="/tasks/new" data-nav>＋ 新建作业 / 模板</a>';
   $('#main').innerHTML=heading('标准答案与布置','这里管理标准答案与临时答卷；日常批改请从工作台选择班级作业。',action)+
     `<p id="dashboard-status" class="notice" role="status" aria-live="polite" hidden></p><div class="stats recognition-stats">${[['默写任务',tasks.length],['已上传答卷',sum('uploaded_count')],['待核对答卷',sum('attention_count')],['待确认归属照片',sum('pending_identity_photos')],['识别不确定题',sum('uncertain_questions')],['批改失败答卷',sum('failed_count')]].map(([label,n])=>statCard(label,n)).join('')}</div>`+
     `<section class="card"><div class="card-header"><div><h2>我的默写任务</h2><p>已计分仍可能存在识别不确定，老师可按需核对。</p></div></div>${tasks.length?`<div class="table-wrap"><table><thead><tr><th>任务名称</th><th>题目 / 总分</th><th>学生答卷</th><th>批改状态与识别情况</th><th>创建日期</th><th>操作</th></tr></thead><tbody>${tasks.map(t=>`<tr><td><a href="/tasks/${t.id}" data-nav><strong>${escapeHTML(t.name)}</strong></a></td><td>${t.question_count} 题 / ${numberText(t.total_points)} 分</td><td>${t.uploaded_count??t.submission_count} 份</td><td data-dashboard-recognition>${t.attention_count==null?'<span class="badge amber">状态暂时无法获取</span>':`<div class="recognition-status"><span class="badge ${(t.attention_count||t.pending_identity_photos)?'amber':t.processing_count?'blue':t.completed_count?'green':''}">${t.processing_count?`处理中 ${t.processing_count} 份 · `:''}已计分 ${t.completed_count} 份</span>${t.background_jobs?'<span class="badge blue">后台处理中</span>':''}${t.uncertain_questions?`<a class="badge amber" href="/tasks/${t.id}?view=uncertain" data-nav>${t.uncertain_submissions} 份存在识别不确定，共 ${t.uncertain_questions} 题</a>`:''}${t.pending_identity_photos?`<a class="badge amber" href="/tasks/${t.id}?view=attention" data-nav>待确认归属 ${t.pending_identity_photos} 张照片</a>`:''}${t.failed_count?`<span class="badge red">批改失败 ${t.failed_count} 份</span>`:''}${!t.attention_count&&!t.pending_identity_photos&&!t.processing_count&&!t.background_jobs&&t.completed_count?'<span class="muted tiny">未发现识别异常，可按需抽查</span>':''}${!t.uploaded_count?'<span class="muted tiny">等待答卷</span>':''}</div>`}</td><td>${dateText(t.created_at)}</td><td><a class="btn small ${(t.attention_count||t.pending_identity_photos)?'primary':''}" href="/tasks/${t.id}${(t.attention_count||t.pending_identity_photos)?'?view=attention':''}" data-nav>${(t.attention_count||t.pending_identity_photos)?'查看待核对项':t.completed_count?'查看成绩':'继续批改'} →</a> <button class="btn small danger" data-action="delete-task" data-id="${t.id}" aria-label="删除任务：${escapeHTML(t.name)}">删除</button></td></tr>`).join('')}</tbody></table></div>`:empty('还没有默写任务','添加标准答案，上传答卷，开始第一次批改。',action)}</section>`;
@@ -414,7 +444,7 @@ function renderDashboard(tasks) {
 
 function answerRow(index, answer = '', question = {}) {
   const kind = question.scoring_mode === 'translation' ? 'translation' : question.kind || 'word';
-  return `<tr><td><input class="number-input" aria-label="题号" type="number" min="1" max="999" value="${question.number || index}" required style="width:65px"></td><td><select aria-label="第 ${index} 题类型">${Object.entries({...kindNames,translation:'中译英 · AI 建议评分'}).map(([value,label])=>`<option value="${value}" ${value===kind?'selected':''}>${label}</option>`).join('')}</select></td><td>${Translation.creationFields(question,kind)}${Writing.creationFields(question,kind)}<input class="answer-input" aria-label="第 ${index} 题标准答案" value="${escapeHTML(answer)}" placeholder="参考答案 / 范文（写作可留空）" ${Writing.isWriting(kind)?'':'required'} maxlength="4000"><details><summary>卷面题号 / 上下文（选填）</summary><label class="field">卷面分组<input class="paper-section-input" maxlength="40" value="${escapeHTML(question.paper_section||'')}" placeholder="例如 A（对应 Section A）"></label><label class="field">卷面原题号<input class="paper-number-input" type="number" min="1" max="999" value="${escapeHTML(question.paper_number||'')}" placeholder="分组内的原题号"></label><label class="field">题目上下文<textarea class="context-input" maxlength="10000" rows="3">${escapeHTML(question.context || '')}</textarea></label><label class="field">提示词<input class="hint-input" maxlength="200" value="${escapeHTML(question.hint || '')}"></label></details></td><td><input class="variant-input" aria-label="第 ${index} 题可接受写法" placeholder="多个写法 / 参考版本用 | 分隔" value="${escapeHTML((question.variants||[]).join(' | '))}" maxlength="20000"></td><td><input class="points-input" aria-label="第 ${index} 题分值" type="number" min="0.01" max="1000" step="0.01" value="${question.points===''||question.points==null?1:question.points}"></td><td><button type="button" class="icon-button" data-action="remove-row" aria-label="删除第 ${index} 题">×</button></td></tr>`;
+  return `<tr><td><input class="number-input" aria-label="题号" type="number" min="1" max="999" value="${question.number || index}" required style="width:65px"></td><td><select aria-label="第 ${index} 题类型">${Object.entries({...(kind==='unclassified'?{unclassified:'请选择题型'}:{}),...kindNames,translation:'中译英 · AI 建议评分'}).map(([value,label])=>`<option value="${value}" ${value===kind?'selected':''}>${label}</option>`).join('')}</select></td><td>${Translation.creationFields(question,kind)}${Writing.creationFields(question,kind)}<input class="answer-input" aria-label="第 ${index} 题标准答案" value="${escapeHTML(answer)}" placeholder="参考答案 / 范文（写作可留空）" ${Writing.isWriting(kind)?'':'required'} maxlength="4000"><details><summary>卷面题号 / 上下文（选填）</summary><label class="field">卷面分组<input class="paper-section-input" maxlength="40" value="${escapeHTML(question.paper_section||'')}" placeholder="例如 A（对应 Section A）"></label><label class="field">卷面原题号<input class="paper-number-input" type="number" min="1" max="999" value="${escapeHTML(question.paper_number||'')}" placeholder="分组内的原题号"></label><label class="field">题目上下文<textarea class="context-input" maxlength="10000" rows="3">${escapeHTML(question.context || '')}</textarea></label><label class="field">提示词<input class="hint-input" maxlength="200" value="${escapeHTML(question.hint || '')}"></label></details></td><td><input class="variant-input" aria-label="第 ${index} 题可接受写法" placeholder="多个写法 / 参考版本用 | 分隔" value="${escapeHTML((question.variants||[]).join(' | '))}" maxlength="20000"></td><td><input class="points-input" aria-label="第 ${index} 题分值" type="number" min="0.01" max="1000" step="0.01" value="${question.points===''||question.points==null?1:question.points}"></td><td><button type="button" class="icon-button" data-action="remove-row" aria-label="删除第 ${index} 题">×</button></td></tr>`;
 }
 function contextHTML(q) {
   return `${q.context ? `<div class="question-context"><span class="muted tiny">题目上下文</span><p>${escapeHTML(q.context)}</p></div>` : ''}${q.hint ? `<p class="tiny">提示词：<strong>${escapeHTML(q.hint)}</strong></p>` : ''}`;
@@ -424,25 +454,7 @@ function selectedWord(id) {
   if (!file || !/\.docx$/i.test(file.name) || file.size > 5*1024*1024) throw new Error('请选择不超过 5MB 的 Word（.docx）文件。');
   return file;
 }
-async function previewWord(useAI = false) {
-  const file = selectedWord('#word-file');
-  const hasAnswers = $$('#answer-rows .answer-input,#answer-rows textarea').some(input=>input.value.trim()) || $('#new-task-form').elements.task_name.value.trim() || $('#task-passage').value.trim() || $('#task-instructions').value.trim();
-  if (hasAnswers && !confirm('Word 预览将替换当前答案表及原文。尚未保存的内容会丢失，确定继续？')) return;
-  const body = new FormData(); body.append('file',file);
-  if(useAI)body.append('mode','ai');
-  const draft = await api('/api/tasks/import-word',{method:'POST',body});
-  $('#answer-rows').innerHTML = draft.questions.map(q=>answerRow(q.number,q.answer,q)).join('');
-  $('#new-task-form').elements.task_name.value = draft.name;
-  $('#task-passage').value = draft.passage;
-  $('#task-instructions').value = draft.instructions;
-  $('#word-source-name').value = draft.source_name;
-  $('#word-warnings').innerHTML = `<p>已识别 ${draft.questions.length} 道题，默认分值可修改；创建前请核对任务名称与题型。</p><div class="notice warn">${draft.warnings.map(escapeHTML).join('<br>')}</div>`;
-  $('#word-confirmation').hidden = false;
-  $('#word-confirmed').checked = false; $('#word-confirmed').required = true;
-  state.newTaskDirty = true;
-  updateEditorTotal();
-  toast(`已提取 ${draft.questions.length} 道候选题，请核对后创建。`);
-}
+async function previewWord(useAI = false) { return TaskCreate.preview(useAI); }
 async function previewAnswerWord() {
   const file=selectedWord('#answer-word-file'),body=new FormData();body.append('file',file);body.append('mode','answers');
   const draft=await api('/api/tasks/import-word',{method:'POST',body}),preview=$('#answer-word-preview');preview._answerDraft=draft;
@@ -464,37 +476,54 @@ function applyAnswerWord() {
   $('#answer-rows').innerHTML=questions.join('');$('#new-task-form').elements.task_name.value=draft.name;
   $('#word-source-name').value=draft.source_name;$('#task-passage').value=draft.passage||'';$('#task-instructions').value=draft.instructions||'';
   $('#word-confirmation').hidden=false;$('#word-confirmed').checked=false;$('#word-confirmed').required=true;state.newTaskDirty=true;updateEditorTotal();
+  if(typeof TaskCreate!=='undefined')TaskCreate.showEditor();
   toast(`已填入 ${questions.length} 道题，缺失分值已按 1 分填写，请核对。`);
 }
-function renderNewTask() {
-  $('#breadcrumb').textContent = '工作台 / 新建默写任务';
-  $('#main').innerHTML = heading('新建默写任务', '先准备标准答案，再开始收集学生答卷。', '<a class="btn" href="/" data-nav>返回任务列表</a>') +
-    '<form id="new-task-form"><section class="card"><div class="card-header"><div><h2>从 Word 导入题目与答案</h2><p>支持语法填空及分组翻译卷，自动区分原题与参考答案；只生成可编辑草稿，不自动保存。</p></div></div><div class="card-content form-grid"><label class="field">选择 Word 试题（.docx，不超过 5MB）<input id="word-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><button class="btn" type="button" data-action="preview-word">解析 Word 并预览题目</button><button class="btn" type="button" data-action="preview-word-ai">AI 辅助分题并预览</button><p class="muted tiny">普通解析在本机完成。AI 辅助会把这份文档的文字发送到当前账号配置的 AI 服务，可能计费；不会发送学生照片。分题结果仍需核对，不会自动生成成绩。</p><div id="word-warnings" aria-live="polite"></div><input id="word-source-name" type="hidden"><details><summary>试题原文与说明（可修改）</summary><label class="field">试题说明<textarea id="task-instructions" maxlength="4000" rows="2"></textarea></label><label class="field">完整题干（不包含答案区）<textarea id="task-passage" maxlength="200000" rows="10"></textarea></label></details><label class="inline-check" id="word-confirmation" hidden><input id="word-confirmed" type="checkbox">我已对照原 Word 核对题号、上下文、提示词、答案与分值</label></div></section><section class="card"><div class="card-header"><div><h2>导入答案 Word</h2><p>上传纯答案，按半句、整句和概要写作分组预览。</p></div></div><div class="card-content form-grid"><label class="field">选择答案 Word（.docx，不超过 5MB）<input id="answer-word-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><button class="btn" type="button" data-action="preview-answer-word">识别并预览答案</button><div id="answer-word-preview" class="form-grid" aria-live="polite"></div></div></section><section class="card"><div class="card-header"><div><h2>任务信息</h2><p>使用清晰的名称，方便以后查找</p></div></div><div class="card-content"><label class="field">任务名称<input name="task_name" placeholder="例如：Unit 3 单词与短语默写" maxlength="120" required></label></div></section><section class="card"><div class="card-header"><div><h2>快速录入标准答案</h2><p>先把答案一行一题粘贴进来，题号、每题 1 分和单词类型会自动生成；之后可在表格中调整。</p></div><button class="btn small" type="button" data-action="add-row">＋ 添加一题</button></div><div class="card-content"><div class="paste-row"><label class="field">批量添加<textarea id="paste-answers" rows="3" placeholder="一行一题，例如：&#10;apple&#10;go to school&#10;I like reading."></textarea></label><button class="btn" type="button" data-action="paste-rows">添加到答案表</button></div></div><div class="table-wrap"><table class="answer-editor"><thead><tr><th>题号</th><th>类型</th><th>标准答案</th><th>可接受写法（选填）</th><th>分值</th><th></th></tr></thead><tbody id="answer-rows">'+answerRow(1)+'</tbody></table></div><div class="editor-footer"><span class="muted tiny" id="editor-total">共 1 题 · 总分 1 分</span><button class="btn primary" type="submit">创建默写任务 →</button></div></section><p class="notice"><strong>创建前预览：</strong>题数和总分会随表格实时更新。普通题采用标准答案或可接受写法匹配，区分大小写和标点，合并连续空白。概要和作文采用内容与语言综合评价，AI 仅给建议分，须教师确认。</p></form>';
-}
+function renderNewTask() { TaskCreate.render(); }
 function updateEditorTotal() {
-  const translation=$$('#answer-rows select').some(el=>el.value==='translation');
-  let note=$('#translation-creation-note');if(translation&&!note){note=document.createElement('p');note.id='translation-creation-note';note.className='notice';$('#new-task-form').append(note);}if(note){note.hidden=!translation;note.textContent='中译英题使用独立评分细则判断语义、信息、语法与表达；合理的其他译法可以得分。AI 生成建议后，教师逐题确认最终成绩。上方完全匹配规则仅适用于其他题型。';}
+  if (typeof TaskCreate !== 'undefined' && TaskCreate.updateSummary) {
+    TaskCreate.updateSummary();
+    return;
+  }
   const rows = $$('#answer-rows tr');
   const counts={};rows.forEach(row=>{const kind=$('select',row).value;counts[kind]=(counts[kind]||0)+1;});
-  $('#editor-total').textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||'翻译')+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
+  const total=$('#editor-total');
+  if(total)total.textContent = `${Object.entries(counts).map(([kind,n])=>(kindNames[kind]||(kind==='translation'?'翻译':'待分类'))+' '+n+' 题').join(' · ')} · 共 ${rows.length} 题 · 总分 ${numberText(rows.reduce((sum, row) => sum + Number($('.points-input', row).value.trim() || 1), 0))} 分`;
 }
 async function createTask(form) {
-  const rows = $$('#answer-rows tr');
-  if (!rows.length) throw new Error('请至少添加一道题。');
-  const questions = rows.map((row, index) => ({...Translation.creationValues(row),...Writing.creationValues(row),number:Number($('.number-input',row).value),paper_section:$('.paper-section-input',row).value.trim(),paper_number:$('.paper-number-input',row).value,context:$('.context-input',row).value,hint:$('.hint-input',row).value,kind:$('select', row).value==='translation'?'sentence':$('select', row).value,answer:$('.answer-input', row).value.trim(),variants:$('.variant-input', row).value.split('|').map(x => x.trim()).filter(Boolean),points:Number($('.points-input', row).value.trim() || 1)}));
-  if (questions.some(q => !q.answer&&!Writing.isWriting(q.kind))) throw new Error('每道题都需要填写标准答案。');
-  if ($('#word-source-name').value && !$('#word-confirmed').checked) throw new Error('请先核对 Word 候选内容并勾选确认。');
-  const workflow=new URLSearchParams(location.search).get('workflow')==='1',class_ids=$$('input[name=workflow_classes]:checked',form).map(el=>Number(el.value));
-  if(workflow&&!class_ids.length)throw new Error('请至少选择一个布置班级。');
-  const data = await api('/api/tasks', {method:'POST',body:{name:form.elements.task_name.value.trim(),questions,passage:$('#task-passage').value,instructions:$('#task-instructions').value,source_name:$('#word-source-name').value}});
-  $('#word-file').value = '';
-  $('#answer-word-file').value = '';
+  const collected = TaskCreate.collectQuestions(form);
+  const workflow = new URLSearchParams(location.search).get('workflow') === '1';
+  const class_ids = $$('input[name=workflow_classes]:checked', form).map(el => Number(el.value));
+  if (workflow && !class_ids.length) throw new Error('请至少选择一个布置班级。');
+  const autoBind = typeof Scoring !== 'undefined' && Scoring.enabled() && $('#auto-bind-classroom-standard')?.checked !== false;
+  const data = await api('/api/tasks', {method:'POST',body:{...TaskCreate.creationPayload(),name:collected.taskName,questions:collected.questions,passage:collected.passage,instructions:collected.instructions,source_name:collected.sourceName}});
+  let autoBoundCount = 0;
+  if (autoBind && Array.isArray(data.questions)) {
+    for (const q of data.questions) {
+      const kind = q.scoring_mode === 'translation' ? 'translation' : q.kind;
+      if (['essay', 'summary', 'translation'].includes(kind)) {
+        try { await Scoring.bindClassroomStandard(q.id, kind === 'summary' ? collected.wordPolicy : ''); autoBoundCount++; } catch {}
+      }
+    }
+  }
+  if ($('#word-file')) $('#word-file').value = '';
+  if ($('#answer-word-file')) $('#answer-word-file').value = '';
   state.newTaskDirty = false;
   state.busy = false;
-  if(workflow){
-    try {const assigned=await api(`/api/tasks/${data.id}/assignments`,{method:'POST',body:{class_ids}});await navigate(assigned.assignments.length===1?`/assignments/${assigned.assignments[0].id}?tab=upload`:'/assignments?all=1');toast('作业已创建并布置。');}
-    catch(error){await navigate(`/tasks/${data.id}`);toast(`标准答案已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`,true);}
-  }else{await navigate(`/tasks/${data.id}`);toast('标准答案已创建，可布置给班级。');}
+  const allAiScoring = Array.isArray(data.questions) && data.questions.length > 0 && data.questions.every(q => q.scoring_mode === 'translation' || ['essay', 'summary', 'summary_cloze'].includes(q.kind));
+  if (class_ids.length) {
+    try {
+      const assigned = await api(`/api/tasks/${data.id}/assignments`, {method:'POST',body:{class_ids}});
+      await navigate(assigned.assignments.length === 1 ? `/assignments/${assigned.assignments[0].id}?tab=${allAiScoring ? 'grades' : 'upload'}` : '/assignments?all=1');
+      toast(autoBoundCount ? `作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。` : '作业已创建并布置。');
+    } catch (error) {
+      await navigate(`/tasks/${data.id}`);
+      toast(`试题已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`, true);
+    }
+  } else {
+    await navigate(`/tasks/${data.id}`);
+    toast(autoBoundCount ? `试题模板已保存并自动启用 ${autoBoundCount} 道新版课堂标准，随时可布置给班级。` : '试题模板已保存，随时可布置给班级。');
+  }
 }
 
 function renderTask(task,refresh=false) {
@@ -645,10 +674,11 @@ function selectReviewQuestion(id) {
 }
 function recognitionEvidenceHTML(q) {
   const decision=q.auto_result;
-  if(decision?.ai_review) return `<div class="notice" role="note"><strong>AI 自动复核完成 · ${escapeHTML(decision.ai_review.model)}</strong><p>独立图片转录与可靠 OCR 一致，系统按原文严格计分。原始识别证据已保留，教师仍可改判。</p><button class="btn small" data-action="undo-ai-review" data-id="${q.question_id}" data-event-id="${decision.ai_review.event_id}">撤销本次 AI 判定</button></div>`;
+  if(q.uncertain && decision?.reason && !decision.recognition_conflict) return `<div class="notice warn" role="note">${escapeHTML(decision.reason)}</div>`;
+  if(decision?.ai_review) return `<div class="notice" role="note"><strong>AI 自动复核完成 · ${escapeHTML(decision.ai_review.model)}</strong><p>系统已按视觉复读结果重新计分。原始识别证据已保留，教师仍可改判。</p><button class="btn small" data-action="undo-ai-review" data-id="${q.question_id}" data-event-id="${decision.ai_review.event_id}">撤销本次 AI 判定</button></div>`;
   if(!decision?.recognition_conflict || !decision.recognition_evidence?.length) return '';
   const labels={existing_ocr:'整页识别',supplementary_ocr:'整页补识别',region_supplementary_ocr:'局部补识别'};
-  return `<div class="recognition-evidence notice warn" role="note" aria-label="识别结果对照"><strong>${q.uncertain?'识别结果不一致，请对照原图判定':'识别结果曾不一致，教师判定已保存'}</strong><dl>${decision.recognition_evidence.map(e=>`<div><dt>${labels[e.source]||'识别记录'}</dt><dd>${escapeHTML(e.transcript)}</dd></div>`).join('')}</dl><p>当前机器采用：${escapeHTML(decision.transcript)}；各次原文均保留。</p></div>`;
+  return `<div class="recognition-evidence notice warn" role="note" aria-label="识别结果对照"><strong>${q.uncertain?'识别结果不一致，请对照原图判定':'识别结果曾不一致，教师判定已保存'}</strong>${q.uncertain && decision.reason ? '<p>'+escapeHTML(decision.reason)+'</p>' : ''}<dl>${decision.recognition_evidence.map(e=>`<div><dt>${labels[e.source]||'识别记录'}</dt><dd>${escapeHTML(e.transcript)}</dd></div>`).join('')}</dl><p>当前机器采用：${escapeHTML(decision.transcript)}；各次原文均保留。</p></div>`;
 }
 let visualFrame = null, visualPending = null, visualFeedback = null;
 function visualReviewHTML(q) {
@@ -667,7 +697,7 @@ function visualReviewHTML(q) {
   const differs = usable && suggestion.transcript.trim() !== (q.auto_result?.transcript ?? q.machine_text ?? '').trim();
   const result = suggestion ? `${suggestion.error_code
     ? `<p class="status-danger">${escapeHTML(suggestion.error_message || 'AI 未返回有效结果')}；可直接人工判定，或在班级核对页重试失败项。</p>`
-    : `<p>AI 复读：<strong>${usable ? escapeHTML(suggestion.transcript) : label[suggestion.status] || '无法核实'}</strong>${usable && suggestion.suggested_score != null ? ` <span class="visual-score">建议 ${numberText(suggestion.suggested_score)} / ${numberText(suggestion.max_score)} 分</span>` : ''}</p>`}
+    : `<p>AI 复读：<strong>${usable ? escapeHTML(suggestion.transcript) : label[suggestion.status] || '无法核实'}</strong>${usable && suggestion.can_adopt && suggestion.suggested_score != null ? ` <span class="visual-score">建议 ${numberText(suggestion.suggested_score)} / ${numberText(suggestion.max_score)} 分</span>` : ''}</p>`}
     <p class="tiny muted">${usable ? differs ? 'AI 与原识别不一致，请对照原图采纳或人工判定。' : '识别文字一致，仍缺少自动确认依据，请对照原图采纳或人工判定。' : '未取得可靠的作答文字，请对照原图使用下方人工判定。'}</p>
     ${usable && suggestion.can_adopt ? button('visual-adopt', attentionContext ? '采纳并下一项' : '采纳 AI 建议', locked, 'primary') : ''}`
     : '<p class="tiny muted">暂无可采纳的 AI 建议。可直接人工判定，或在班级核对页补跑未完成题。</p>';
@@ -710,7 +740,7 @@ async function requestPageReread(id) {
         if(state.routeVersion===version) state.submission=fresh;
       } catch { message+='；状态刷新失败，请刷新页面查看已保存结果。'; }
       if(state.routeVersion===version) {
-        visualFeedback={version,question:id,message}; renderVisualReview();
+        visualFeedback={version,question:id,message}; renderSubmission();
       }
     }
   }
@@ -727,7 +757,15 @@ async function requestVisualReread(id) {
     const suggestion = await api(`/api/submissions/${sub.id}/reviews/${id}/visual-reread`, {
       method:'POST',body:{page_id:frame.page_id,box:frame.box,rotation:frame.rotation}});
     if (state.submission === sub && frame.version === state.routeVersion) {
-      sub.visual_suggestions = {...sub.visual_suggestions,[id]:suggestion};
+      if (suggestion.applied || sub.reviews.find(q=>q.question_id===Number(id))?.auto_result?.ocr_anomaly_reasons) {
+        const fresh = await api(`/api/submissions/${sub.id}`);
+        if (state.submission === sub && frame.version === state.routeVersion) {
+          state.submission = fresh;
+          renderSubmission();
+        }
+      } else {
+        sub.visual_suggestions = {...sub.visual_suggestions,[id]:suggestion};
+      }
       if (visualFrame === frame) visualFrame = null;
     }
   } catch (error) {
@@ -752,7 +790,10 @@ function reviewHTML(q) {
   const statusClass = dirty || q.uncertain || status==='待核对' ? 'amber' : status==='答错' || status==='未作答' ? 'red' : '';
   const summary = q.teacher_decision ? `${({correct:'教师判定正确',incorrect:'教师判定错误',blank:'教师确认未作答'})[q.teacher_decision]} · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)} 分${q.transcript ? ` · 原转录：${escapeHTML(q.transcript)}` : ' · 未补录作答文字'}` : q.graded || q.auto_result ? `作答：${escapeHTML(q.transcript || (q.confirmed_blank ? '（教师确认未作答）' : q.auto_result?.diagnostic === 'ocr_no_answer' ? '（识别结果未返回作答文字）' : '（识别文字未能可靠关联本题）'))} · 标准答案：${escapeHTML(q.answer)}${q.uncertain ? ' · 识别不确定，可查看原图' : ''}` : q.confirmed ? `已确认 · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)}` : `${q.machine_text ? `识别：${escapeHTML(q.machine_text.slice(0, 48))}` : '尚未取得本题作答，暂不判断对错'}${confidence !== null ? ` · 置信度 ${Math.round(confidence * 100)}%` : ''}`;
   const decisionLabel = {correct:'教师判定正确',incorrect:'教师判定错误',blank:'教师确认未作答'}[q.teacher_decision];
-  const body = active ? `<div class="review-body">${contextHTML(q)}<div class="expected quick-expected"><span class="muted">标准答案</span> <strong>${escapeHTML(q.answer)}</strong>${q.variants?.length ? `<div class="variants">可接受：${q.variants.map(escapeHTML).join(' / ')}</div>` : ''}</div><p class="machine">机器识别：${escapeHTML(q.auto_result?.transcript ?? q.machine_text) || '未取得作答文字，请查看左侧原图'}</p>${recognitionEvidenceHTML(q)}<div id="visual-review">${visualReviewHTML(q)}</div>${q.uncertain ? '<p class="quick-review-hint">请对照原图直接判定，无需先输入答案。</p>' : ''}${decisionLabel ? `<p class="notice teacher-verdict">${decisionLabel} · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)} 分。${q.confirmed_blank ? '' : '原始识别保留，未补录的文字不代表未作答。'}</p>` : ''}<div class="quick-verdict" aria-label="教师直接判定"><p class="tiny muted">${attentionContext?'核对原图后点击，即保存并进入下一项':'核对原图后点击即保存，留在当前题目'}</p><div class="quick-verdict-buttons"><button class="btn verdict-correct" data-action="quick-correct" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判对并下一项':'判为正确'} · ${numberText(q.points)} 分</button><button class="btn verdict-incorrect" data-action="quick-incorrect" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判错并下一项':'判为错误'} · 0 分</button><button class="btn" data-action="quick-blank" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>未作答 · 0 分</button></div></div><details class="review-details" ${dirty || (!q.auto_result && !q.graded && !q.teacher_decision) ? 'open' : ''}><summary>修改识别文字 / 部分给分 / 更多设置</summary><fieldset class="review-edit-fields" aria-label="修改本题作答与分数">${q.auto_result?.reason ? `<p class="tiny muted">识别说明：${escapeHTML(q.auto_result.reason)}</p>` : ''}<div class="region-label"><span>已关联 ${d.regions.length} 个段落参考区域</span><button class="text-button" data-action="clear-regions" data-id="${q.question_id}">清除关联</button></div><label class="field teacher-transcript"><span>教师确认转录 <small>评分依据</small></span><textarea data-field="transcript" aria-label="第 ${q.number} 题教师确认转录" rows="3" ${d.confirmed_blank ? 'disabled' : ''}>${escapeHTML(d.transcript)}</textarea></label>${!q.machine_text ? '<div class="notice warn">机器识别为空，不等于学生未作答。请对照原图确认。</div>' : ''}${dirty ? '<div class="diff">已修改，请保存后更新差异与得分。</div>' : `<div class="diff" aria-label="文字差异">${q.teacher_decision ? '教师已按原图判定，本题成绩不依赖机器转录。' : waiting ? '尚未取得本题作答，暂不比较答案。' : diffHTML(q.diff)}</div>`}<label class="inline-check"><input type="checkbox" data-field="confirmed_blank" ${d.confirmed_blank ? 'checked' : ''}>经原图核对，确认本题未作答</label><div class="manual-row"><label class="field">手动分数（选填）<input data-field="score_override" type="number" min="0" max="${q.points}" step="0.01" placeholder="自动评分" value="${d.score_override ?? ''}"></label><label class="field">改分理由（改分时必填）<input data-field="reason" maxlength="1000" placeholder="例如：原卷书写正确，识别有误" value="${escapeHTML(d.reason)}"></label></div><div class="review-actions"><button class="btn small" data-action="save-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>${q.auto_result || q.graded ? '保存修改（立即更新成绩）' : '保存草稿'}</button><button class="btn small primary" data-action="confirm-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>确认本题并保存 ✓</button>${attentionQueue ? `<button class="btn small primary" data-action="save-next-attention" data-id="${q.question_id}">保存并下一条异常</button>` : ''}<button class="text-button" data-action="defer-review" data-id="${q.question_id}">跳过本题</button></div></fieldset></details></div>` : `<div class="review-summary">${summary}<button class="btn small" data-action="focus-question" data-id="${q.question_id}">查看并处理 →</button></div>`;
+  const cleanTranscript = (q.transcript || '').trim();
+  const canAddVariant = !q.uncertain && ['word', 'phrase', 'grammar'].includes(q.kind) && !q.matched && cleanTranscript && /^[A-Za-z0-9\s'’\-.,]+$/.test(cleanTranscript);
+  const variantBtn = canAddVariant ? `<button type="button" class="btn small" data-action="add-variant" data-id="${q.question_id}" data-variant="${escapeHTML(cleanTranscript)}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>将「${escapeHTML(cleanTranscript.slice(0, 24))}」加入本题可接受答案（全班生效）</button>` : '';
+  const body = active ? `<div class="review-body">${contextHTML(q)}<div class="expected quick-expected"><span class="muted">标准答案</span> <strong>${escapeHTML(q.answer)}</strong>${q.variants?.length ? `<div class="variants">可接受：${q.variants.map(escapeHTML).join(' / ')}</div>` : ''}</div><p class="machine">机器识别：${escapeHTML(q.auto_result?.transcript ?? q.machine_text) || '未取得作答文字，请查看左侧原图'}</p>${recognitionEvidenceHTML(q)}<div id="visual-review">${visualReviewHTML(q)}</div>${q.uncertain ? '<p class="quick-review-hint">请对照原图直接判定，无需先输入答案。</p>' : ''}${decisionLabel ? `<p class="notice teacher-verdict">${decisionLabel} · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)} 分。${q.confirmed_blank ? '' : '原始识别保留，未补录的文字不代表未作答。'}</p>` : ''}<div class="quick-verdict" aria-label="教师直接判定"><p class="tiny muted">${attentionContext?'核对原图后点击，即保存并进入下一项':'核对原图后点击即保存，留在当前题目'}</p><div class="quick-verdict-buttons"><button class="btn verdict-correct" data-action="quick-correct" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判对并下一项':'判为正确'} · ${numberText(q.points)} 分</button><button class="btn verdict-incorrect" data-action="quick-incorrect" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判错并下一项':'判为错误'} · 0 分</button><button class="btn" data-action="quick-blank" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>未作答 · 0 分</button>${variantBtn}</div></div><details class="review-details" ${dirty || (!q.auto_result && !q.graded && !q.teacher_decision) ? 'open' : ''}><summary>修改识别文字 / 部分给分 / 更多设置</summary><fieldset class="review-edit-fields" aria-label="修改本题作答与分数">${q.auto_result?.reason ? `<p class="tiny muted">识别说明：${escapeHTML(q.auto_result.reason)}</p>` : ''}<div class="region-label"><span>已关联 ${d.regions.length} 个段落参考区域</span><button class="text-button" data-action="clear-regions" data-id="${q.question_id}">清除关联</button></div><label class="field teacher-transcript"><span>教师确认转录 <small>评分依据</small></span><textarea data-field="transcript" aria-label="第 ${q.number} 题教师确认转录" rows="3" ${d.confirmed_blank ? 'disabled' : ''}>${escapeHTML(d.transcript)}</textarea></label>${!q.machine_text ? '<div class="notice warn">机器识别为空，不等于学生未作答。请对照原图确认。</div>' : ''}${dirty ? '<div class="diff">已修改，请保存后更新差异与得分。</div>' : `<div class="diff" aria-label="文字差异">${q.teacher_decision ? '教师已按原图判定，本题成绩不依赖机器转录。' : waiting ? '尚未取得本题作答，暂不比较答案。' : diffHTML(q.diff)}</div>`}<label class="inline-check"><input type="checkbox" data-field="confirmed_blank" ${d.confirmed_blank ? 'checked' : ''}>经原图核对，确认本题未作答</label><div class="manual-row"><label class="field">手动分数（选填）<input data-field="score_override" type="number" min="0" max="${q.points}" step="0.01" placeholder="自动评分" value="${d.score_override ?? ''}"></label><label class="field">改分理由（改分时必填）<input data-field="reason" maxlength="1000" placeholder="例如：原卷书写正确，识别有误" value="${escapeHTML(d.reason)}"></label></div><div class="review-actions"><button class="btn small" data-action="save-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>${q.auto_result || q.graded ? '保存修改（立即更新成绩）' : '保存草稿'}</button><button class="btn small primary" data-action="confirm-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>确认本题并保存 ✓</button>${attentionQueue ? `<button class="btn small primary" data-action="save-next-attention" data-id="${q.question_id}">保存并下一条异常</button>` : ''}<button class="text-button" data-action="defer-review" data-id="${q.question_id}">跳过本题</button></div></fieldset></details></div>` : `<div class="review-summary">${summary}<button class="btn small" data-action="focus-question" data-id="${q.question_id}">查看并处理 →</button></div>`;
   return `<article class="review-card ${active ? 'active' : ''} ${q.confirmed ? 'is-confirmed' : ''}" data-question-id="${q.question_id}"><div class="review-head" data-action="focus-question" data-id="${q.question_id}" tabindex="0" role="button" aria-label="查看第 ${q.number} 题 · ${escapeHTML(fullStatus)}"><h3><span class="question-number">${String(q.number).padStart(2,'0')}</span> ${kindNames[q.kind] || '题目'} ${badge(status,statusClass,`data-review-state ${status?'':'hidden'} title="${escapeHTML(fullStatus)}"`)}</h3><span class="score">${q.score==null?'待核对':waiting?'—':numberText(q.score)}<small> / ${numberText(q.points)}</small></span></div>${body}</article>`;
 }
 function diffHTML(diff = []) {
@@ -1109,7 +1150,7 @@ document.addEventListener('click', async event => {
   if (action === 'apply-answer-word') { await busyAction(button,applyAnswerWord); return; }
   if (action === 'preview-word') { await busyAction(button,previewWord); return; }
   if (action === 'preview-word-ai') { await busyAction(button,()=>previewWord(true)); return; }
-  if (action === 'add-row') { $('#answer-rows').insertAdjacentHTML('beforeend',answerRow(Math.max(0,...$$('#answer-rows .number-input').map(input=>Number(input.value)))+1)); state.newTaskDirty = true; updateEditorTotal(); return; }
+  if (action === 'add-row') { $('#answer-rows').insertAdjacentHTML('beforeend',answerRow(Math.max(0,...$$('#answer-rows .number-input').map(input=>Number(input.value)))+1,'',TaskCreate.defaults())); state.newTaskDirty = true; updateEditorTotal(); return; }
   if (action === 'remove-row') { button.closest('tr').remove(); state.newTaskDirty = true; updateEditorTotal(); return; }
   if (action === 'paste-rows') {
     const answers = $('#paste-answers').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
@@ -1130,6 +1171,24 @@ document.addEventListener('click', async event => {
   }
   if (action === 'visual-page') { await requestPageReread(id); return; }
   if (action === 'visual-run') { await requestVisualReread(id); return; }
+  if (action === 'add-variant') {
+    const variant = (button.dataset.variant || '').trim();
+    if (!variant) return;
+    if (!confirm(`确认将「${variant}」加入本题可接受答案？将重算共用此任务的所有班级及未分班作答，保留手动改分。此操作可能影响其他班级成绩。`)) return;
+    await busyAction(button, async () => {
+      const assignment_id = state.submission?.identity?.assignment_id;
+      const res = await api(`/api/questions/${id}/variants`, {method: 'POST', body: {variant, assignment_id}});
+      const summary = res.already_exists ? '该写法已在可接受答案中。'
+        : res.affected_count ? `已添加可接受答案，新增满分 ${res.affected_count} 份。` : '已添加可接受答案（当前无新增改分项）。';
+      const split = assignment_id ? `当前作业 ${res.current_assignment_count} 份，其他班级作业 ${res.other_assignments_count} 份。` : '';
+      toast(`${summary}共用范围 ${res.class_count} 个班、${res.assignment_count} 份作业。${split}未分班新增满分 ${res.unassigned_count} 份。`);
+      if (state.submission?.id) {
+        state.submission = await api(`/api/submissions/${state.submission.id}`);
+        renderSubmission();
+      }
+    });
+    return;
+  }
   if (action === 'visual-adopt') {
     const suggestion = state.submission.visual_suggestions?.[id];
     if (suggestion?.can_adopt) await busyAction(button,()=>quickDecision(id,null,suggestion.id));
@@ -1206,7 +1265,7 @@ document.addEventListener('change', event => {
 });
 document.addEventListener('input', event => {
   if (event.target.matches('#answer-word-preview textarea:not([readonly])')) state.newTaskDirty = true;
-  if (event.target.closest('#new-task-form') && !event.target.closest('#answer-word-preview')) { state.newTaskDirty = true; updateEditorTotal(); if(event.target.id !== 'word-confirmed') $('#word-confirmed').checked = false; }
+  if (event.target.closest('#new-task-form') && !event.target.closest('#answer-word-preview')) { state.newTaskDirty = true; updateEditorTotal(); const wc = $('#word-confirmed'); if (wc && event.target.id !== 'word-confirmed') wc.checked = false; }
   const card = event.target.closest('.review-card');
   if (card && event.target.dataset.field) captureDraft(card);
   if (event.target.id === 'image-zoom') { state.zoom = Number(event.target.value); $('#photo-stage').style.width = `${state.zoom}%`; }
@@ -1334,6 +1393,24 @@ document.addEventListener('pointercancel', () => { drag = null; $('#draw-box')?.
 $('#guide-button').addEventListener('click', () => $('#guide-dialog').showModal());
 $('#close-guide').addEventListener('click', () => $('#guide-dialog').close());
 $('#guide-dialog').addEventListener('click', event => { if (event.target === $('#guide-dialog')) { const r = event.target.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) event.target.close(); } });
+if ($('#change-password-button') && $('#change-password-dialog')) {
+  const pwdDlg = $('#change-password-dialog'), pwdForm = $('#change-password-form'), pwdStatus = $('#change-password-status');
+  $('#change-password-button').addEventListener('click', () => { pwdForm.reset(); pwdStatus.textContent = ''; pwdDlg.showModal(); });
+  $('#close-change-password').addEventListener('click', () => pwdDlg.close());
+  pwdDlg.addEventListener('click', event => { if (event.target === pwdDlg) { const r = event.target.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) pwdDlg.close(); } });
+  pwdForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const btn = pwdForm.querySelector('[type=submit]');
+    btn.disabled = true; pwdStatus.textContent = '保存中…';
+    try {
+      const res = await api('/api/account/password', { method: 'POST', body: { current_password: pwdForm.elements.current_password.value, new_password: pwdForm.elements.new_password.value, confirm_password: pwdForm.elements.confirm_password.value } });
+      pwdStatus.textContent = res.message || '密码已修改。';
+      toast(res.message || '密码已修改。');
+      setTimeout(() => pwdDlg.close(), 500);
+    } catch (err) { pwdStatus.textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
+}
 Nav.init();route().then(()=>Nav.restore(Nav.current.view));
 
 

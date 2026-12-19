@@ -1,0 +1,10 @@
+{
+  "score_master_translation.json": {
+    "count": 50,
+    "sha256": "a40082cb1e7c0c6a168ba1f4b00b74d491c71f39cb7cc94621fb199b190ce1fd"
+  },
+  "score_master_writing.json": {
+    "count": 60,
+    "sha256": "f611c3b4d6eb62d20ffff349cd9d00fcbba77764573f722fe89a6f304c14715e"
+  }
+}

@@ -52,15 +52,67 @@ class PaddleCloudTests(unittest.TestCase):
     def test_markdown_fallback_and_no_silent_empty_on_bad_result(self):
         import paddle_cloud
         done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})
-        for output, expected in [(self.result('1. recieve\n2. went'),['1. recieve','2. went']),
-                                 (self.result(''),[])]:
-            with patch('paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})), patch('paddle_cloud.requests.get',side_effect=[done,output]):
-                result=paddle_cloud.recognize(self.path,self.config)
-            self.assertEqual([b['text'] for b in result['blocks']],expected)
-            if expected: self.assertTrue(result['blocks'][0]['approximate'])
+        with patch('paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})), patch(
+                'paddle_cloud.requests.get',side_effect=[done,self.result('1. recieve\n2. went')]):
+            result=paddle_cloud.recognize(self.path,self.config)
+        self.assertEqual([b['text'] for b in result['blocks']],['1. recieve','2. went'])
+        self.assertTrue(result['blocks'][0]['approximate'])
         with patch('paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})), patch('paddle_cloud.requests.get',side_effect=[done,self.response(text='{"wrong":true}')]):
             with self.assertRaisesRegex(ValueError,'结果|格式'):
                 paddle_cloud.recognize(self.path,self.config)
+
+    def test_empty_ocr_retries_once_and_preserves_image(self):
+        import paddle_cloud
+        original=self.path.read_bytes()
+        done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})
+        for empty in (self.result('  '),self.response(text=''),self.response({'result':{'layoutParsingResults':[]}})):
+            with self.subTest(empty=empty),patch('paddle_cloud.time.sleep') as wait,patch(
+                    'paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})) as post,patch(
+                    'paddle_cloud.requests.get',side_effect=[done,empty,done,self.result()]):
+                result=paddle_cloud.recognize(self.path,self.config)
+                self.assertEqual(result['blocks'][0]['text'],'1. recieve')
+                self.assertEqual(post.call_count,2)
+                wait.assert_called_once_with(1.5)
+        with patch('paddle_cloud.time.sleep') as wait,patch(
+                'paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})) as post,patch(
+                'paddle_cloud.requests.get',side_effect=[done,self.result('')]*2):
+            with self.assertRaisesRegex(ValueError,'原图'):
+                paddle_cloud.recognize(self.path,self.config)
+            self.assertEqual(post.call_count,2)
+            wait.assert_called_once()
+        self.assertEqual(self.path.read_bytes(),original)
+
+    def test_timeout_retries_once_without_resubmitting_known_job(self):
+        import paddle_cloud, requests
+        submitted=self.response({'data':{'jobId':'j'}})
+        done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})
+        for posts,gets in [([requests.Timeout(),submitted],[done,self.result()]),
+                           ([submitted],[requests.ReadTimeout(),done,self.result()]),
+                           ([submitted],[done,requests.ReadTimeout(),self.result()])]:
+            with self.subTest(attempts=len(posts)),patch('paddle_cloud.time.sleep') as wait,patch(
+                    'paddle_cloud.requests.post',side_effect=posts) as post,patch('paddle_cloud.requests.get',side_effect=gets):
+                result=paddle_cloud.recognize(self.path,self.config)
+                self.assertEqual(result['job_id'],'j')
+                self.assertEqual(post.call_count,len(posts))
+                wait.assert_called_once_with(1.5)
+        with patch('paddle_cloud.time.sleep') as wait,patch('paddle_cloud.requests.post',return_value=submitted) as post,patch(
+                'paddle_cloud.requests.get',side_effect=requests.ConnectTimeout()) as get:
+            with self.assertRaisesRegex(ValueError,'超时'):
+                paddle_cloud.recognize(self.path,self.config)
+            post.assert_called_once()
+            self.assertEqual(get.call_count,2)
+            wait.assert_called_once()
+
+    def test_timeout_then_empty_shares_one_retry(self):
+        import paddle_cloud, requests
+        done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})
+        with patch('paddle_cloud.time.sleep') as wait,patch(
+                'paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})) as post,patch(
+                'paddle_cloud.requests.get',side_effect=[requests.Timeout(),done,self.result(''),done,self.result()]):
+            with self.assertRaisesRegex(ValueError,'原图'):
+                paddle_cloud.recognize(self.path,self.config)
+            post.assert_called_once()
+            wait.assert_called_once_with(1.5)
 
     def test_provenance_records_actual_input_and_safe_options(self):
         import hashlib
@@ -129,8 +181,10 @@ class PaddleCloudTests(unittest.TestCase):
 
     def test_auth_failure_timeout_and_unknown_state_have_safe_errors(self):
         import paddle_cloud
-        with patch('paddle_cloud.requests.post',return_value=self.response(status=401)), self.assertRaisesRegex(ValueError,'Token'):
-            paddle_cloud.recognize(self.path,self.config)
+        with patch('paddle_cloud.requests.post',return_value=self.response(status=401)) as post:
+            with self.assertRaisesRegex(ValueError,'Token'):
+                paddle_cloud.recognize(self.path,self.config)
+            post.assert_called_once()
 
         with patch('paddle_cloud.requests.post',return_value=self.response({'data':{'jobId':'j'}})), patch('paddle_cloud.requests.get',return_value=self.response({'data':{'state':'failed','errorMsg':self.config['paddle_token']}})):
             with self.assertRaises(ValueError) as caught: paddle_cloud.recognize(self.path,self.config)
@@ -198,3 +252,33 @@ class PaddleCloudTests(unittest.TestCase):
             linked=post(f"/api/batch-photos/{photo['id']}/confirm",{'assignment_student_id':assignment['students'][0]['id'],'confirmed':True})
             post(f"/api/pages/{linked['page_id']}/ocr",{})
             self.assertEqual(engine.call_count,2)
+
+    def test_large_png_compressed_to_jpeg_scales_boxes_and_get_retries(self):
+        import paddle_cloud, requests
+        big_path = Path(self.tmp.name) / 'big.png'
+        Image.new('RGB', (3024, 3024), 'white').save(big_path, format='PNG')
+        upload_bytes, upload_name, upload_mime, orig_w, orig_h, send_w, send_h = paddle_cloud._prepare_upload(big_path)
+        self.assertEqual((orig_w, orig_h), (3024, 3024))
+        self.assertEqual((send_w, send_h), (2200, 2200))
+        self.assertEqual(upload_name, 'photo.jpg')
+        self.assertEqual(upload_mime, 'image/jpeg')
+        self.assertLess(len(upload_bytes), 512 * 1024)
+
+        raw = json.dumps({'result': {'layoutParsingResults': [{
+            'prunedResult': {'doc_preprocessor_res': {'angle': 0}, 'parsing_res_list': [
+                {'block_order': 0, 'block_content': '1. hello', 'block_bbox': [110, 220, 1100, 440]}
+            ]},
+            'markdown': {'text': '1. hello'}
+        }]}}).encode('utf-8')
+        parsed = paddle_cloud._parse_result(raw, orig_w, orig_h, send_width=send_w, send_height=send_h)
+        self.assertEqual(parsed['blocks'][0]['box'], [151, 302, 1512, 605])
+
+        done = self.response({'data': {'jobId': 'j-retry', 'state': 'done', 'resultUrl': {'jsonUrl': 'https://files.example/out.jsonl'}}})
+        get_seq = [requests.ConnectionError('transient drop'), done, self.response(text=raw.decode('utf-8'))]
+        with patch('paddle_cloud.requests.post', return_value=self.response({'data': {'jobId': 'j-retry'}})) as post_mock, \
+             patch('paddle_cloud.requests.get', side_effect=get_seq) as get_mock, \
+             patch('paddle_cloud.time.sleep'):
+            res = paddle_cloud.recognize(big_path, self.config)
+        self.assertEqual(post_mock.call_count, 1)
+        self.assertEqual(get_mock.call_count, 3)
+        self.assertEqual(res['blocks'][0]['box'], [151, 302, 1512, 605])

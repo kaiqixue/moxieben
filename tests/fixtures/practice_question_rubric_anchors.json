@@ -1,0 +1,1803 @@
+{
+  "status": "synthetic_unreviewed",
+  "teacher_confirmation_required": true,
+  "source": "SCORE-06-01 unchanged candidate standard and anchor definitions",
+  "standard": {
+    "candidate_standard_id": "candidate_score0601_translation",
+    "version": 2,
+    "question_id": 600101,
+    "question": {
+      "id": 600101,
+      "task_id": 600100,
+      "number": 1,
+      "kind": "sentence",
+      "scoring_mode": "translation",
+      "points": 5,
+      "source_text": "尽管天气很冷，他还是决定步行去学校。",
+      "answer": "Although it was very cold, he decided to walk to school.",
+      "context": "",
+      "variants": []
+    },
+    "provenance": "synthetic_unreviewed",
+    "status": "draft",
+    "teacher_review_status": "pending",
+    "reviewer": null,
+    "review_date": null,
+    "review_decision": null,
+    "review_note": null,
+    "definition": {
+      "standard_type": "classroom",
+      "question_type": "translation",
+      "total_score_cents": 500,
+      "dimensions": {
+        "semantic": 400,
+        "completeness": 0,
+        "grammar": 100,
+        "expression": 0
+      },
+      "score_bands": {
+        "semantic": [
+          {
+            "id": "none",
+            "min_score_cents": 0,
+            "max_score_cents": 0,
+            "description": "两个语义单元均未正确表达；各单元仍按自己的allowed_levels核算。"
+          },
+          {
+            "id": "partial",
+            "min_score_cents": 1,
+            "max_score_cents": 399,
+            "description": "部分语义保留；必须列明让步天气与核心决定各自档位，不按不同于参考扣分。"
+          },
+          {
+            "id": "complete",
+            "min_score_cents": 400,
+            "max_score_cents": 400,
+            "description": "天气与让步、主体决定步行到校都完整，无事实反转。"
+          }
+        ],
+        "completeness": [
+          {
+            "id": "not_budgeted",
+            "min_score_cents": 0,
+            "max_score_cents": 0,
+            "description": "完整性已经计入语义单元，不另重复扣分。"
+          }
+        ],
+        "grammar": [
+          {
+            "id": "none",
+            "min_score_cents": 0,
+            "max_score_cents": 0,
+            "description": "现有表达的独立语法错误严重妨碍理解；不是因单纯漏译或参考时态不同而判零。"
+          },
+          {
+            "id": "partial",
+            "min_score_cents": 1,
+            "max_score_cents": 99,
+            "description": "以language_control的full/partial/none离散值计分；轻微独立形式错误意义仍可辨。"
+          },
+          {
+            "id": "accurate",
+            "min_score_cents": 100,
+            "max_score_cents": 100,
+            "description": "现有表达句法词形合理且时态关系自洽；无时间语境时合理现在或过去表达均可。"
+          }
+        ],
+        "expression": [
+          {
+            "id": "not_budgeted",
+            "min_score_cents": 0,
+            "max_score_cents": 0,
+            "description": "合理词汇句式变体在语义判断中接受，不设置额外表达奖励或处罚。"
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "仅本题合成课堂标准候选；不是上海正式考试评分档位；审核后才可用于评分",
+        "notes": "synthetic_unreviewed; SCORE-06-01 V2 draft"
+      },
+      "policy": {
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "requirements": "本题候选5分=语义4分+语言形式1分。中文无明确时间锚；不以参考过去时要求唯一过去时，允许自洽的现在/过去叙述。concession只评天气冷及让步关系；decision只评主体决定步行到校。整体判断语义等价，变体表非穷尽。language_control只评已写英文中的独立语法/词形/搭配控制，不因同一语义否定或遗漏再次扣分。完整性无独立预算；同一根因只分配一个计分单元，跨单元冲突或无法确定的关系用unknown交教师。",
+        "special_cases": [
+          "没有题目时间或上下文依据，不把is/decides与was/decided的区别单独判错。",
+          "遗漏用明确零宽学生位置及对应中文来源；证据只是实际切片，不能证明语义判断正确。",
+          "全部错误但语言准确是否仍给语言分由教师审阅，本草稿未设置未获批准的全题封顶。"
+        ],
+        "criteria": [
+          {
+            "id": "concession",
+            "dimension": "semantic",
+            "description": "天气冷且让步关系清楚full=200；保留天气但让步未清楚表达partial=100；天气/关系整体缺失、错译或反转none=0。",
+            "source_span": {
+              "start": 0,
+              "end": 6,
+              "text": "尽管天气很冷"
+            },
+            "max_points_cents": 200,
+            "allowed_levels": {
+              "full": 200,
+              "partial": 100,
+              "none": 0
+            },
+            "equivalent_expressions": [
+              "Despite the cold weather",
+              "In spite of the cold",
+              "Cold as it was",
+              "Although it is very cold"
+            ],
+            "dedup_notes": "一个根因归属一个单元；否定/漏译等语义问题不重复归入language_control。"
+          },
+          {
+            "id": "decision",
+            "dimension": "semantic",
+            "description": "主体决定步行到学校完整full=200；保留决定或核心行动但方式/目的地等信息不全partial=100；决定与核心行动均缺失或关键行为反转none=0。",
+            "source_span": {
+              "start": 7,
+              "end": 17,
+              "text": "他还是决定步行去学校"
+            },
+            "max_points_cents": 200,
+            "allowed_levels": {
+              "full": 200,
+              "partial": 100,
+              "none": 0
+            },
+            "equivalent_expressions": [
+              "he chose to go to school on foot",
+              "he decided to walk to school",
+              "walking to school was still his choice"
+            ],
+            "dedup_notes": "一个根因归属一个单元；否定/漏译等语义问题不重复归入language_control。"
+          },
+          {
+            "id": "language_control",
+            "dimension": "grammar",
+            "description": "只看现有英文：语法形式准确自洽full=100；独立形式错误但意思可辨partial=50；独立语法错误严重妨碍理解none=0；无法评价unknown。中文锚为评价范围，不是过去时证据。",
+            "source_span": {
+              "start": 0,
+              "end": 18,
+              "text": "尽管天气很冷，他还是决定步行去学校。"
+            },
+            "max_points_cents": 100,
+            "allowed_levels": {
+              "full": 100,
+              "partial": 50,
+              "none": 0
+            },
+            "equivalent_expressions": [],
+            "dedup_notes": "一个根因归属一个单元；否定/漏译等语义问题不重复归入language_control。"
+          }
+        ]
+      }
+    },
+    "definition_sha256": "4668ba8897f13c277f9bd24e85a542a480ca51bec9ae81cbe0a92fe19e2272f4"
+  },
+  "cases": [
+    {
+      "case_id": "S0601-TR-01",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "完全正确",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Although it was very cold, he decided to walk to school.",
+      "expected_judgment": {
+        "summary": "两个语义单元和语言形式完整。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 500,
+        "max": 500,
+        "proposed": 500,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 400,
+          "max_cents": 400,
+          "proposed_cents": 400
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decided to walk to school.",
+          "start": 0,
+          "end": 56,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decided to walk to school.",
+          "start": 0,
+          "end": 56,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decided to walk to school.",
+          "start": 0,
+          "end": 56,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "200+200+100=500 cents，过去叙述在本题可接受。",
+      "disputed_points": [
+        "确认4+1候选预算。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decided to walk to school.",
+              "start": 0,
+              "end": 56
+            },
+            "explanation": "两个语义单元和语言形式完整。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decided to walk to school.",
+              "start": 0,
+              "end": 56
+            },
+            "explanation": "两个语义单元和语言形式完整。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decided to walk to school.",
+              "start": 0,
+              "end": 56
+            },
+            "explanation": "两个语义单元和语言形式完整。"
+          }
+        ],
+        "language_errors": [],
+        "acceptable_variants": [
+          "Although it was very cold, he decided to walk to school."
+        ],
+        "overall_feedback": "两个语义单元和语言形式完整。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 500,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-02",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "合理改写（保留R1）",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Despite the cold weather, he chose to go to school on foot.",
+      "expected_judgment": {
+        "summary": "Despite、chose、on foot均为合理表达。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 500,
+        "max": 500,
+        "proposed": 500,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 400,
+          "max_cents": 400,
+          "proposed_cents": 400
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Despite the cold weather, he chose to go to school on foot.",
+          "start": 0,
+          "end": 59,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Despite the cold weather, he chose to go to school on foot.",
+          "start": 0,
+          "end": 59,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Despite the cold weather, he chose to go to school on foot.",
+          "start": 0,
+          "end": 59,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "让步与行为的变体分开归位，列表不是唯一答案。",
+      "disputed_points": [
+        "确认变体表非穷尽。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": "R1",
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Despite the cold weather, he chose to go to school on foot.",
+              "start": 0,
+              "end": 59
+            },
+            "explanation": "Despite、chose、on foot均为合理表达。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Despite the cold weather, he chose to go to school on foot.",
+              "start": 0,
+              "end": 59
+            },
+            "explanation": "Despite、chose、on foot均为合理表达。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Despite the cold weather, he chose to go to school on foot.",
+              "start": 0,
+              "end": 59
+            },
+            "explanation": "Despite、chose、on foot均为合理表达。"
+          }
+        ],
+        "language_errors": [],
+        "acceptable_variants": [
+          "Despite the cold weather, he chose to go to school on foot."
+        ],
+        "overall_feedback": "Despite、chose、on foot均为合理表达。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 500,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-03",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "天气保留但让步关系未明确",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "It was very cold. He decided to walk to school.",
+      "expected_judgment": {
+        "summary": "天气与行为都在，让步关系候选partial。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 400,
+        "max": 400,
+        "proposed": 400,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 300,
+          "max_cents": 300,
+          "proposed_cents": 300
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "It was very cold.",
+          "start": 0,
+          "end": 17,
+          "primary_dimension": "semantic",
+          "root_cause_id": "relation_omitted",
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "It was very cold.",
+          "start": 0,
+          "end": 17,
+          "primary_dimension": "semantic",
+          "root_cause_id": "relation_omitted",
+          "role": "deduction_once"
+        },
+        {
+          "source_type": "chinese_source",
+          "quote": "尽管天气很冷",
+          "start": 0,
+          "end": 6,
+          "primary_dimension": "semantic",
+          "root_cause_id": "relation_omitted",
+          "role": "source_for_deduction"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "It was very cold. He decided to walk to school.",
+          "start": 0,
+          "end": 47,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "It was very cold. He decided to walk to school.",
+          "start": 0,
+          "end": 47,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "只在concession减100，其他不重复处罚。",
+      "disputed_points": [
+        "教师也可能认为并置已隐含让步充分；如认定充分应给full。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "partial",
+            "level": "partial",
+            "root_cause_id": "relation_omitted",
+            "evidence": {
+              "quote": "It was very cold.",
+              "start": 0,
+              "end": 17
+            },
+            "explanation": "天气与行为都在，让步关系候选partial。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "It was very cold. He decided to walk to school.",
+              "start": 0,
+              "end": 47
+            },
+            "explanation": "天气与行为都在，让步关系候选partial。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "It was very cold. He decided to walk to school.",
+              "start": 0,
+              "end": 47
+            },
+            "explanation": "天气与行为都在，让步关系候选partial。"
+          }
+        ],
+        "language_errors": [
+          {
+            "error_id": "e_concession",
+            "root_cause_id": "relation_omitted",
+            "error_type": "logic",
+            "severity": "major",
+            "student_quote": "It was very cold.",
+            "start": 0,
+            "end": 17,
+            "source_quote": "尽管天气很冷",
+            "source_start": 0,
+            "source_end": 6,
+            "explanation": "只在concession减100，其他不重复处罚。",
+            "suggestion": "根据原题补足或修正，教师核对后决定。",
+            "related_semantic_unit": "concession"
+          }
+        ],
+        "acceptable_variants": [],
+        "overall_feedback": "天气与行为都在，让步关系候选partial。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 400,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-04",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "核心行为遗漏但决定保留",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Although it was very cold, he made a decision.",
+      "expected_judgment": {
+        "summary": "缺少步行到校的具体行为，保留决定信息给部分分。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 400,
+        "max": 400,
+        "proposed": 400,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 300,
+          "max_cents": 300,
+          "proposed_cents": 300
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he made a decision.",
+          "start": 0,
+          "end": 46,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "he made a decision",
+          "start": 27,
+          "end": 45,
+          "primary_dimension": "semantic",
+          "root_cause_id": "walk_omitted",
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "",
+          "start": 45,
+          "end": 45,
+          "primary_dimension": "semantic",
+          "root_cause_id": "walk_omitted",
+          "role": "deduction_once"
+        },
+        {
+          "source_type": "chinese_source",
+          "quote": "步行去学校",
+          "start": 12,
+          "end": 17,
+          "primary_dimension": "semantic",
+          "root_cause_id": "walk_omitted",
+          "role": "source_for_deduction"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he made a decision.",
+          "start": 0,
+          "end": 46,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "decision从200变100；零宽位置在句末标出缺失信息，不再扣语言。",
+      "disputed_points": [
+        "是否应把核心行为独立拆分并赋更高权重。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he made a decision.",
+              "start": 0,
+              "end": 46
+            },
+            "explanation": "缺少步行到校的具体行为，保留决定信息给部分分。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "partial",
+            "level": "partial",
+            "root_cause_id": "walk_omitted",
+            "evidence": {
+              "quote": "he made a decision",
+              "start": 27,
+              "end": 45
+            },
+            "explanation": "缺少步行到校的具体行为，保留决定信息给部分分。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he made a decision.",
+              "start": 0,
+              "end": 46
+            },
+            "explanation": "缺少步行到校的具体行为，保留决定信息给部分分。"
+          }
+        ],
+        "language_errors": [
+          {
+            "error_id": "e_decision",
+            "root_cause_id": "walk_omitted",
+            "error_type": "omission",
+            "severity": "major",
+            "student_quote": "",
+            "start": 45,
+            "end": 45,
+            "source_quote": "步行去学校",
+            "source_start": 12,
+            "source_end": 17,
+            "explanation": "decision从200变100；零宽位置在句末标出缺失信息，不再扣语言。",
+            "suggestion": "根据原题补足或修正，教师核对后决定。",
+            "related_semantic_unit": "decision"
+          }
+        ],
+        "acceptable_variants": [],
+        "overall_feedback": "缺少步行到校的具体行为，保留决定信息给部分分。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 400,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-05",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "关键行为反转（保留R5）",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Although it was very cold, he decided not to walk to school.",
+      "expected_judgment": {
+        "summary": "not反转步行决定，不能当正确改写。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 300,
+        "max": 300,
+        "proposed": 300,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 200,
+          "max_cents": 200,
+          "proposed_cents": 200
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decided not to walk to school.",
+          "start": 0,
+          "end": 60,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "not",
+          "start": 38,
+          "end": 41,
+          "primary_dimension": "semantic",
+          "root_cause_id": "negation_reverses_action",
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "not",
+          "start": 38,
+          "end": 41,
+          "primary_dimension": "semantic",
+          "root_cause_id": "negation_reverses_action",
+          "role": "deduction_once"
+        },
+        {
+          "source_type": "chinese_source",
+          "quote": "他还是决定步行去学校",
+          "start": 7,
+          "end": 17,
+          "primary_dimension": "semantic",
+          "root_cause_id": "negation_reverses_action",
+          "role": "source_for_deduction"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decided not to walk to school.",
+          "start": 0,
+          "end": 60,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "decision0，否定句本身语法正确，其他维度不因not重复处罚。",
+      "disputed_points": [
+        "反转是否需要另经审核的整体门槛。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": "R5",
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decided not to walk to school.",
+              "start": 0,
+              "end": 60
+            },
+            "explanation": "not反转步行决定，不能当正确改写。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "reversed",
+            "level": "none",
+            "root_cause_id": "negation_reverses_action",
+            "evidence": {
+              "quote": "not",
+              "start": 38,
+              "end": 41
+            },
+            "explanation": "not反转步行决定，不能当正确改写。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decided not to walk to school.",
+              "start": 0,
+              "end": 60
+            },
+            "explanation": "not反转步行决定，不能当正确改写。"
+          }
+        ],
+        "language_errors": [
+          {
+            "error_id": "e_decision",
+            "root_cause_id": "negation_reverses_action",
+            "error_type": "semantic",
+            "severity": "major",
+            "student_quote": "not",
+            "start": 38,
+            "end": 41,
+            "source_quote": "他还是决定步行去学校",
+            "source_start": 7,
+            "source_end": 17,
+            "explanation": "decision0，否定句本身语法正确，其他维度不因not重复处罚。",
+            "suggestion": "根据原题补足或修正，教师核对后决定。",
+            "related_semantic_unit": "decision"
+          }
+        ],
+        "acceptable_variants": [],
+        "overall_feedback": "not反转步行决定，不能当正确改写。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 300,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-06",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "语义完整但有语法形式错误",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Although it was very cold, he decide to walk to school.",
+      "expected_judgment": {
+        "summary": "意义可辨，he decide形式不合适。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 450,
+        "max": 450,
+        "proposed": 450,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 400,
+          "max_cents": 400,
+          "proposed_cents": 400
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 50,
+          "max_cents": 50,
+          "proposed_cents": 50
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decide to walk to school.",
+          "start": 0,
+          "end": 55,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it was very cold, he decide to walk to school.",
+          "start": 0,
+          "end": 55,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "he decide",
+          "start": 27,
+          "end": 36,
+          "primary_dimension": "grammar",
+          "root_cause_id": "verb_form",
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "he decide",
+          "start": 27,
+          "end": 36,
+          "primary_dimension": "grammar",
+          "root_cause_id": "verb_form",
+          "role": "deduction_once"
+        }
+      ],
+      "scoring_rationale": "语义400保留，仅language_control给50，候选4.5分。",
+      "disputed_points": [
+        "教师校准形式错误的部分档边界。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decide to walk to school.",
+              "start": 0,
+              "end": 55
+            },
+            "explanation": "意义可辨，he decide形式不合适。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it was very cold, he decide to walk to school.",
+              "start": 0,
+              "end": 55
+            },
+            "explanation": "意义可辨，he decide形式不合适。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "partial",
+            "level": "partial",
+            "root_cause_id": "verb_form",
+            "evidence": {
+              "quote": "he decide",
+              "start": 27,
+              "end": 36
+            },
+            "explanation": "意义可辨，he decide形式不合适。"
+          }
+        ],
+        "language_errors": [
+          {
+            "error_id": "e_language_control",
+            "root_cause_id": "verb_form",
+            "error_type": "grammar",
+            "severity": "major",
+            "student_quote": "he decide",
+            "start": 27,
+            "end": 36,
+            "source_quote": "",
+            "source_start": null,
+            "source_end": null,
+            "explanation": "语义400保留，仅language_control给50，候选4.5分。",
+            "suggestion": "根据原题补足或修正，教师核对后决定。",
+            "related_semantic_unit": "language_control"
+          }
+        ],
+        "acceptable_variants": [],
+        "overall_feedback": "意义可辨，he decide形式不合适。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 450,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-07",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "自洽现在时",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Although it is very cold, he decides to walk to school.",
+      "expected_judgment": {
+        "summary": "中文未规定时间，自洽现在时不因参考过去时扣分。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 500,
+        "max": 500,
+        "proposed": 500,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 400,
+          "max_cents": 400,
+          "proposed_cents": 400
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Although it is very cold, he decides to walk to school.",
+          "start": 0,
+          "end": 55,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it is very cold, he decides to walk to school.",
+          "start": 0,
+          "end": 55,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Although it is very cold, he decides to walk to school.",
+          "start": 0,
+          "end": 55,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "同义完整，候选5分。",
+      "disputed_points": [
+        "题目若增补明确过去语境，应新版本另判。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it is very cold, he decides to walk to school.",
+              "start": 0,
+              "end": 55
+            },
+            "explanation": "中文未规定时间，自洽现在时不因参考过去时扣分。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it is very cold, he decides to walk to school.",
+              "start": 0,
+              "end": 55
+            },
+            "explanation": "中文未规定时间，自洽现在时不因参考过去时扣分。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Although it is very cold, he decides to walk to school.",
+              "start": 0,
+              "end": 55
+            },
+            "explanation": "中文未规定时间，自洽现在时不因参考过去时扣分。"
+          }
+        ],
+        "language_errors": [],
+        "acceptable_variants": [
+          "Although it is very cold, he decides to walk to school."
+        ],
+        "overall_feedback": "中文未规定时间，自洽现在时不因参考过去时扣分。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 500,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-08",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "方式含糊且模型无法确定",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "Despite the cold, he chose to make his own way to school.",
+      "expected_judgment": {
+        "summary": "不能确认make his own way是否包含步行，建议null。",
+        "disposition": "needs_teacher_review"
+      },
+      "expected_score_or_range": null,
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": null,
+          "max_cents": null,
+          "proposed_cents": null
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "Despite the cold, he chose to make his own way to school.",
+          "start": 0,
+          "end": 57,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "Despite the cold, he chose to make his own way to school.",
+          "start": 0,
+          "end": 57,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "不把不确定当零分，不编造方式证据。",
+      "disputed_points": [
+        "教师可判断方式未表达而给部分分，但要记录理由。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Despite the cold, he chose to make his own way to school.",
+              "start": 0,
+              "end": 57
+            },
+            "explanation": "不能确认make his own way是否包含步行，建议null。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "unknown",
+            "level": "unknown",
+            "root_cause_id": null,
+            "evidence": null,
+            "explanation": "不能确认make his own way是否包含步行，建议null。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "Despite the cold, he chose to make his own way to school.",
+              "start": 0,
+              "end": 57
+            },
+            "explanation": "不能确认make his own way是否包含步行，建议null。"
+          }
+        ],
+        "language_errors": [],
+        "acceptable_variants": [
+          "Despite the cold, he chose to make his own way to school."
+        ],
+        "overall_feedback": "不能确认make his own way是否包含步行，建议null。",
+        "uncertainty": [
+          "decision"
+        ],
+        "needs_teacher_review": true
+      },
+      "engine_expectation": {
+        "suggested_score_cents": null,
+        "can_adopt": false,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-09",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "天气与让步遗漏（保留R6）",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "He decided to walk to school.",
+      "expected_judgment": {
+        "summary": "漏掉整个天气让步单元，保留正确行为信息。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 300,
+        "max": 300,
+        "proposed": 300,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 200,
+          "max_cents": 200,
+          "proposed_cents": 200
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "",
+          "start": 0,
+          "end": 0,
+          "primary_dimension": "semantic",
+          "root_cause_id": "concession_omitted",
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "",
+          "start": 0,
+          "end": 0,
+          "primary_dimension": "semantic",
+          "root_cause_id": "concession_omitted",
+          "role": "deduction_once"
+        },
+        {
+          "source_type": "chinese_source",
+          "quote": "尽管天气很冷",
+          "start": 0,
+          "end": 6,
+          "primary_dimension": "semantic",
+          "root_cause_id": "concession_omitted",
+          "role": "source_for_deduction"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "He decided to walk to school.",
+          "start": 0,
+          "end": 29,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "He decided to walk to school.",
+          "start": 0,
+          "end": 29,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "concession0，decision200，语言100；历史Mock3分不是教师标签。",
+      "disputed_points": [
+        "让步预算和零宽插入位置是否合适。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": "R6",
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "omission",
+            "level": "none",
+            "root_cause_id": "concession_omitted",
+            "evidence": {
+              "quote": "",
+              "start": 0,
+              "end": 0
+            },
+            "explanation": "漏掉整个天气让步单元，保留正确行为信息。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "He decided to walk to school.",
+              "start": 0,
+              "end": 29
+            },
+            "explanation": "漏掉整个天气让步单元，保留正确行为信息。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "He decided to walk to school.",
+              "start": 0,
+              "end": 29
+            },
+            "explanation": "漏掉整个天气让步单元，保留正确行为信息。"
+          }
+        ],
+        "language_errors": [
+          {
+            "error_id": "e_concession",
+            "root_cause_id": "concession_omitted",
+            "error_type": "omission",
+            "severity": "major",
+            "student_quote": "",
+            "start": 0,
+            "end": 0,
+            "source_quote": "尽管天气很冷",
+            "source_start": 0,
+            "source_end": 6,
+            "explanation": "concession0，decision200，语言100；历史Mock3分不是教师标签。",
+            "suggestion": "根据原题补足或修正，教师核对后决定。",
+            "related_semantic_unit": "concession"
+          }
+        ],
+        "acceptable_variants": [],
+        "overall_feedback": "漏掉整个天气让步单元，保留正确行为信息。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 300,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    },
+    {
+      "case_id": "S0601-TR-10",
+      "task_type": "translation",
+      "question_id": 600101,
+      "candidate_standard_id": "candidate_score0601_translation",
+      "standard_version": 2,
+      "scenario": "词汇句式不同但意义一致",
+      "source_material": "尽管天气很冷，他还是决定步行去学校。",
+      "question_prompt": "",
+      "reference_answer": "Although it was very cold, he decided to walk to school.",
+      "student_answer": "In spite of the cold weather, walking to school was still his choice.",
+      "expected_judgment": {
+        "summary": "choice和非谓语结构表达同一选择，不要求原句式。",
+        "disposition": "suggestion_then_teacher_confirmation"
+      },
+      "expected_score_or_range": {
+        "unit": "cents",
+        "min": 500,
+        "max": 500,
+        "proposed": 500,
+        "status": "developer_proposal_not_teacher_label"
+      },
+      "dimension_breakdown": {
+        "semantic": {
+          "min_cents": 400,
+          "max_cents": 400,
+          "proposed_cents": 400
+        },
+        "completeness": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        },
+        "grammar": {
+          "min_cents": 100,
+          "max_cents": 100,
+          "proposed_cents": 100
+        },
+        "expression": {
+          "min_cents": 0,
+          "max_cents": 0,
+          "proposed_cents": 0
+        }
+      },
+      "evidence": [
+        {
+          "source_type": "student_answer",
+          "quote": "In spite of the cold weather, walking to school was still his choice.",
+          "start": 0,
+          "end": 69,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "In spite of the cold weather, walking to school was still his choice.",
+          "start": 0,
+          "end": 69,
+          "primary_dimension": "semantic",
+          "root_cause_id": null,
+          "role": "judgment"
+        },
+        {
+          "source_type": "student_answer",
+          "quote": "In spite of the cold weather, walking to school was still his choice.",
+          "start": 0,
+          "end": 69,
+          "primary_dimension": "grammar",
+          "root_cause_id": null,
+          "role": "judgment"
+        }
+      ],
+      "scoring_rationale": "两个语义单元完整，候选5分。",
+      "disputed_points": [
+        "确认choice在该语境表达决定充分。"
+      ],
+      "teacher_confirmation_required": true,
+      "teacher_review_status": "pending",
+      "provenance": "synthetic_unreviewed",
+      "legacy_case_id": null,
+      "teacher_expectation": {
+        "decision": null,
+        "judgment": null,
+        "score_cents": null,
+        "component_scores_cents": null,
+        "reviewer": null,
+        "date": null,
+        "comments": null,
+        "available_decisions": [
+          "accept",
+          "modify",
+          "defer"
+        ]
+      },
+      "mock_response": {
+        "semantic_units": [
+          {
+            "unit_id": "concession",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "In spite of the cold weather, walking to school was still his choice.",
+              "start": 0,
+              "end": 69
+            },
+            "explanation": "choice和非谓语结构表达同一选择，不要求原句式。"
+          },
+          {
+            "unit_id": "decision",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "In spite of the cold weather, walking to school was still his choice.",
+              "start": 0,
+              "end": 69
+            },
+            "explanation": "choice和非谓语结构表达同一选择，不要求原句式。"
+          },
+          {
+            "unit_id": "language_control",
+            "verdict": "correct",
+            "level": "full",
+            "root_cause_id": null,
+            "evidence": {
+              "quote": "In spite of the cold weather, walking to school was still his choice.",
+              "start": 0,
+              "end": 69
+            },
+            "explanation": "choice和非谓语结构表达同一选择，不要求原句式。"
+          }
+        ],
+        "language_errors": [],
+        "acceptable_variants": [
+          "In spite of the cold weather, walking to school was still his choice."
+        ],
+        "overall_feedback": "choice和非谓语结构表达同一选择，不要求原句式。",
+        "uncertainty": [],
+        "needs_teacher_review": false
+      },
+      "engine_expectation": {
+        "suggested_score_cents": 500,
+        "can_adopt": true,
+        "scope": "direct_parser_only_not_published_standard",
+        "workflow_precondition": "requires_published_teacher_standard_and_verified_text"
+      }
+    }
+  ]
+}

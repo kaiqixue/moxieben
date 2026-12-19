@@ -9,6 +9,57 @@ from pathlib import Path
 
 
 class SettingsTests(TestCase):
+    def test_page_reread_extracts_json_and_isolates_invalid_questions(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        reply='结果如下：```json\n[{"number":"1","status":"readable","transcript":"receive","note":"ok"}, {"number":2,"status":"readable","transcript":"!!!"}]\n```'
+        with patch('settings._chat',return_value='题号 [1, 2] '+reply+' 请核对。'):
+            result=settings.reread_page(config,b'png',[1,2])
+        self.assertEqual(result,[{'number':1,'status':'readable','transcript':'receive'},
+                                 {'number':2,'status':'ambiguous','transcript':''}])
+
+    def test_page_reread_requires_json_array_and_keeps_api_key_guard(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        for reply in ('[]', '[null, 1, {}]'):
+            with patch('settings._chat',return_value=reply):
+                self.assertEqual(settings.reread_page(config,b'png',[1]),[])
+        for reply in ('没有数组','[{"number":1,"status":"readable","transcript":"secret"}]',
+                      r'[{"number":1,"status":"readable","transcript":"secr\u0065t"}]', 'secret: []'):
+            with self.subTest(reply=reply), patch('settings._chat',return_value=reply):
+                with self.assertRaises(settings.VisualReviewError) as caught:
+                    settings.reread_page(config,b'png',[1])
+                self.assertEqual(str(caught.exception),'response_format')
+
+    def test_page_reread_only_accepts_requested_numbers_and_valid_short_text(self):
+        import settings
+        items=[None,{},dict(number=True),dict(number=1.0),dict(number='9'*5000),
+               dict(number=99),dict(number='3.0'),dict(number='3',status='blank',transcript='guess')]
+        items.extend(dict(number=n,status='readable',transcript=t)
+                     for n,t in enumerate(['a'*161,'a\nb',None,'123','go '*21,'went'],4))
+        with patch('settings._chat',return_value='[说明] '+json.dumps(items)+' 完毕'):
+            result=settings.reread_page(dict(api_key='secret'),b'png',list(range(1,10)))
+        self.assertEqual(result,[dict(number=3,status='blank',transcript='')]+[
+            dict(number=n,status='ambiguous',transcript='') for n in range(4,9)]+[items[-1]])
+
+    def test_handwriting_rejects_invalid_reading_or_secret(self):
+        import settings
+        for reply in ('{"status":"readable"}','{"status":"readable","transcript":"3. went"}',
+                      '{"status":"readable","transcript":"went","note":"secret"}','no object'):
+            with self.subTest(reply=reply),patch('settings._chat',return_value=reply):
+                with self.assertRaises(ValueError) as caught:
+                    settings.reread_handwriting(dict(api_key='secret'),b'png',3)
+                self.assertEqual(settings.visual_error_code(caught.exception),'response_format')
+
+    def test_handwriting_reread_tolerates_explanation_and_clears_uncertain_text(self):
+        import settings
+        config={'base_url':'https://example.test/v1','model':'vision','api_key':'secret'}
+        for status in ('unreadable','blank','ambiguous'):
+            reply=f'识别结果：```json\n{{"status":"{status}","transcript":"guess","reason":"unclear"}}\n```'
+            with self.subTest(status=status), patch('settings._chat',return_value=reply):
+                self.assertEqual(settings.reread_handwriting(config,b'png',3),
+                                 {'status':status,'transcript':''})
+
     def test_deepseek_image_transcription_disables_thinking_only_on_official_endpoint(self):
         import settings
         response=__import__('unittest').mock.MagicMock()
@@ -19,6 +70,18 @@ class SettingsTests(TestCase):
                 settings._chat(dict(base_url=url,model='deepseek-flash',api_key='secret'),raw,'test',2048)
             sent=json.loads(network.call_args.args[0].data)
             self.assertEqual(sent.get('thinking'),{'type':'disabled'} if expected else None)
+
+    def test_chat_sends_student_and_reference_images_in_one_request(self):
+        import settings
+        response=__import__('unittest').mock.MagicMock()
+        response.__enter__.return_value=response
+        response.read.return_value=json.dumps({'choices':[{'message':{'content':'{}'},'finish_reason':'stop'}]}).encode()
+        with patch('settings._open',return_value=response) as network:
+            settings._chat(dict(base_url='https://api.deepseek.com/v1',model='deepseek-flash',api_key='secret'),[b'student',b'answer-key'],'grade',2048)
+        sent=json.loads(network.call_args.args[0].data)
+        images=[part for part in sent['messages'][0]['content'] if part['type']=='image_url']
+        self.assertEqual(len(images),2)
+        self.assertEqual([base64.b64decode(part['image_url']['url'].split(',')[1]) for part in images],[b'student',b'answer-key'])
 
     def test_visual_provider_errors_keep_safe_failure_categories(self):
         import settings
@@ -33,6 +96,22 @@ class SettingsTests(TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(settings.visual_error_code(ValueError(message)),expected)
                 self.assertNotIn('private-key',settings.visual_error_message(expected))
+
+    def test_text_only_chat_errors_do_not_mention_photos_or_ocr(self):
+        import settings
+        cfg = dict(base_url='https://example.test/v1', model='text-model', api_key='sk-secret')
+        for payload in (
+            {'choices': [{'message': {'content': 'partial'}, 'finish_reason': 'length'}]},
+            {'choices': [{'message': {'content': ''}, 'finish_reason': 'stop'}]},
+        ):
+            response = __import__('unittest').mock.MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps(payload).encode()
+            with patch('settings._open', return_value=response):
+                with self.assertRaises(settings.ModelResponseError) as ctx:
+                    settings._chat(cfg, None, 'grade', 2048, scoring=True)
+                self.assertNotIn('照片', str(ctx.exception))
+                self.assertNotIn('识别文字', str(ctx.exception))
 
     def setUp(self):
         import tempfile

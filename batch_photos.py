@@ -157,11 +157,12 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             fail('照片身份仍在识别中，请全部识别完成后匹配。',409)
         students=[s for s in assignment_students(conn,aid) if not s['exempt']]
         photos=[dict(p) for p in conn.execute("SELECT * FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id",(aid,))]
+        used_initial=occupied_students(conn,aid)
         evidence={p['id']:photo_evidence(json.loads(p['blocks']),students,assignment) for p in photos}
         for photo in photos:
             review=json.loads(photo['ocr_result'] or '{}').get('identity_review')
             if review and review.get('input_hash')==identity_review.snapshot_hash(photo,(uploads / photo['image']).read_bytes()):
-                evidence[photo['id']]=identity_review.reconcile(evidence[photo['id']],review,students)
+                evidence[photo['id']]=identity_review.reconcile(evidence[photo['id']],review,students,used=used_initial)
         memories=name_memory.list_memories(conn,assignment['class_id'])
         memory_targets={}
         for pid,e in evidence.items():
@@ -469,7 +470,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                           reason='已复读身份原文，须经本班名单与原始证据核对。' if conclusive else '身份文字不清或证据不足，仅供人工核对。')
             if any(v['result'].get('class_name') and v['result']['class_name']!=klass['name'] for v in review['views']):
                 review.update(class_conflict=True,reason='AI 读到的班级与当前班级不一致，请人工核对。')
-            candidate=identity_review.verification_candidate(original_evidence,review,students)
+            candidate=identity_review.verification_candidate(original_evidence,review,students,used=used)
             if candidate and candidate['id'] not in used:
                 detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)
                 verification=dict(status='requesting',candidate_id=candidate['id'],candidate_name=candidate['name'],
@@ -485,6 +486,27 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                     review.update(status='completed',reason='签名候选核验已完成，须经本班唯一性与照片冲突检查。')
                 elif verification['status']=='error':
                     review['reason']='自由复读已保留，签名候选核验失败，交由教师确认。'
+            else:
+                roster_names=identity_review.roster_verification_names(original_evidence,review,students,used=used)
+                if roster_names:
+                    detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)
+                    verification=dict(status='requesting',mode='roster',candidate_names=roster_names,
+                                      crop=detail_crop,created_at=stamp())
+                    review['verification']=verification
+                    try:
+                        res=identity_review.verify_from_roster(config,detail,roster_names)
+                        matched=next((s for s in students if s['name']==res.get('name')),None) if res.get('decision')=='match' else None
+                        if matched:
+                            verification.update(candidate_id=matched['id'],candidate_name=matched['name'])
+                        verification.update(result=res,status='completed')
+                    except Exception as exc:
+                        verification.update(status='error',error_code=settings.visual_error_code(exc))
+                    verification['completed_at']=stamp()
+                    review['crop']=detail_crop
+                    if verification.get('result',{}).get('decision')=='match' and verification['result'].get('confidence')=='high':
+                        review.update(status='completed',reason='已对照本班剩余名单完成签名逐字核验，须经本班唯一性与照片冲突检查。')
+                    elif verification['status']=='error':
+                        review['reason']='自由复读已保留，剩余名单核验失败，交由教师确认。'
         except Exception as exc:
             code=settings.visual_error_code(exc)
             review.update(status='error',reason='AI 身份复读失败：'+settings.visual_error_message(code)+'。原图、OCR 与教师记录已保留。',error_code=code)
@@ -552,8 +574,11 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             students = [s for s in assignment_students(conn, item['assignment_id']) if not s['exempt']]
             conn.execute("UPDATE batch_photos SET status='identifying',error='',blocks='[]',ocr_result='{}',identified_text='',suggested_student_id=NULL,candidates='[]',updated_at=? WHERE id=?", (stamp(), pid))
         try:
-            from settings import recognize_selected, RecognitionError
-            result = recognize_selected(db, path, recognize)
+            from settings import recognize_selected, RecognitionError, task_prefers_vlm
+            with db() as conn:
+                task_id = conn.execute('SELECT task_id FROM assignments WHERE id=?', (item['assignment_id'],)).fetchone()['task_id']
+                prefer_vlm = task_prefers_vlm(conn, task_id)
+            result = recognize_selected(db, path, recognize, prefer_vlm=prefer_vlm)
             blocks = result.get('blocks') if isinstance(result, dict) else []
             if not isinstance(blocks, list):
                 blocks = []

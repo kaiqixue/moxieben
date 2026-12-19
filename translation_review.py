@@ -7,6 +7,7 @@ from contextlib import closing
 from uuid import uuid4
 
 from flask import abort, g, jsonify, request
+import scoring_contract as contract
 
 
 def dumps(value):
@@ -114,7 +115,7 @@ def migrate(database):
 
 
 def register(app, db, row, stamp, detail):
-    from translation_grading import validate_rubric, score_response, rubric_prompt, grading_prompt
+    from translation_grading import validate_rubric, score_response, rubric_prompt, grading_prompt, acceptable_references, audit_translation_rubric
     endpoints_before = set(app.view_functions)
 
     def body():
@@ -179,7 +180,8 @@ def register(app, db, row, stamp, detail):
         return sub, q, dict(review)
 
     def input_snapshot(sub, q, review, rubric):
-        return dict(question=qsnapshot(q), rubric_id=rubric['id'], answer=review['transcript'],
+        # References change suggestions, not the identity of the published rubric.
+        return dict(question=dict(qsnapshot(q), variants=acceptable_references(q)), rubric_id=rubric['id'], answer=review['transcript'],
                     revision=review['translation_revision'], regions=review['regions'],
                     confirmed_blank=review['confirmed_blank'], assignment_student_id=sub.get('assignment_student_id'),
                     owner_id=sub.get('owner_id'), ocr_status=sub.get('grading_state'),
@@ -203,6 +205,8 @@ def register(app, db, row, stamp, detail):
             result.setdefault(dimension+'_score',None)
         fresh = bool(rubric and record['rubric_id'] == rubric['id'] and
                      record['input_hash'] == digest(input_snapshot(sub,q,review,rubric)))
+        if metadata.get('scoring_context'):
+            fresh=record['input_hash']==app.extensions['scoring_current_hash'](conn,q,review)
         result.update(id=record['id'], ai_run_id=record['id'], state=record['state'], error_code=record['error_code'],
                       answer_snapshot=record['answer_snapshot'], rubric_id=record['rubric_id'],
                       created_at=record['created_at'], stale=not fresh,question_id=q['id'],submission_id=sub['id'])
@@ -210,6 +214,7 @@ def register(app, db, row, stamp, detail):
         return result
 
     def submission_dto(conn, sid):
+        if not conn.in_transaction:conn.execute('BEGIN')
         sub = row(conn,'submissions',sid)
         output = []
         for record in conn.execute("SELECT * FROM questions WHERE task_id=? AND scoring_mode='translation' ORDER BY number", (sub['task_id'],)):
@@ -226,22 +231,46 @@ def register(app, db, row, stamp, detail):
                       'failed' if last and last['state'] in ('failed','unknown') else
                       ('awaiting_confirmation' if ai.get('can_adopt') else 'ai_anomaly') if ai and not ai['stale'] else 'waiting')
             output.append(dict(question_id=q['id'], number=q['number'], source_text=q['source_text'],
-                reference_answer=q['answer'], requirements=q['translation_requirements'], points=q['points'],
+                reference_answer=q['answer'], acceptable_references=acceptable_references(q), requirements=q['translation_requirements'], points=q['points'],
                 student_answer=review['transcript'], confirmed_blank=bool(review['confirmed_blank']), revision=review['translation_revision'],
                 rubric=rubric_dto(rubric), ai_result=ai, latest_attempt=run_dto(conn,last,sub,q,review,rubric),
                 teacher_confirmation=json.loads(review['translation_meta']) if review['confirmed'] else None,
                 final_score=review['score_override'] if review['confirmed'] else None, status=status))
+            if app.config.get('SCORE_V2_ENABLED'):
+                output[-1]['current_input_hash']=app.extensions['scoring_current_hash'](conn,q,review)
+            output[-1]['score_v2']=contract_question(conn,sid,q['id'],output[-1],run=dict(last) if last else None)
         return dict(submission_id=sid, student_code=sub['student_code'], questions=output,
                     pages=[dict(id=p['id'],url=f"/api/pages/{p['id']}/image") for p in conn.execute('SELECT id FROM pages WHERE submission_id=?',(sid,))])
 
     @app.get('/api/questions/<int:qid>/translation-rubric')
     def translation_rubric(qid):
         with db() as conn:
-            question(conn,qid)
-            return jsonify(rubric=rubric_dto(latest_rubric(conn,qid)))
+            q=question(conn,qid)
+            return jsonify(rubric=rubric_dto(latest_rubric(conn,qid)),acceptable_references=acceptable_references(q))
+
+    @app.post('/api/questions/<int:qid>/translation-references')
+    def translation_reference_add(qid):
+        value=body()
+        ref=value.get('reference')
+        if set(value)!={'reference'} or not isinstance(ref,str) or not 1<=len(ref.strip())<=4000:
+            abort(400,description='请明确填写一条可接受参考译法，最多4000字。')
+        ref=ref.strip()
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            q=question(conn,qid)
+            writable(conn,task_id=q['task_id'])
+            refs=acceptable_references(q)
+            if ref not in refs and ref!=q['answer'].strip():
+                if len(refs)>=20:
+                    abort(400,description='每题最多保存20条可接受参考译法。')
+                refs.append(ref)
+                conn.execute('UPDATE questions SET variants=? WHERE id=? AND task_id=?',(dumps(refs),qid,q['task_id']))
+            return jsonify(question_id=qid,acceptable_references=refs)
 
     @app.post('/api/questions/<int:qid>/translation-rubrics')
     def translation_publish(qid):
+        if app.config.get('SCORE_V2_ENABLED'):
+            abort(409,description='请在评分标准中审核并发布新版本，再绑定题目')
         value = body()
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -252,16 +281,39 @@ def register(app, db, row, stamp, detail):
                 abort(409, description='细则版本已经变化，请刷新。')
             if conn.execute("SELECT 1 FROM grading_jobs WHERE state IN ('queued','running','interrupted') AND (task_id=? OR assignment_id IN (SELECT id FROM assignments WHERE task_id=?))",(q['task_id'],q['task_id'])).fetchone():
                 abort(409,description='请等待相关后台任务结束后发布细则。')
+            audit=audit_translation_rubric(value.get('rubric'),q['source_text'],q['points'])
+            if audit['errors']:
+                abort(400,description='；'.join(audit['errors']))
             try:
                 record = publish(conn,q,value.get('rubric'),'teacher')
             except ValueError:
                 abort(400, description='细则结构或分值预算无效。')
-            return jsonify(rubric=rubric_dto(record)),201
+            return jsonify(rubric=rubric_dto(record),audit=audit),201
+
+    def wants_contract():
+        try:
+            return contract.requested_schema(request.args)
+        except contract.ContractError:
+            abort(400,description='评分契约版本无效。')
+
+    def contract_question(conn,sid,qid,legacy,run=None):
+        _,q,review=unit(conn,sid,qid)
+        if run is None:
+            saved=conn.execute('SELECT * FROM translation_ai_runs WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1',(sid,qid)).fetchone()
+            run=dict(saved) if saved else None
+        events=[dict(e) for e in conn.execute(
+            'SELECT * FROM review_events WHERE submission_id=? AND question_id=? ORDER BY id DESC',(sid,qid))]
+        confirmation=contract.matching_confirmation(events,review,'translation')
+        return contract.project_translation(q,review,run=run,view=legacy,confirmation=confirmation)
 
     @app.get('/api/submissions/<int:sid>/translation')
     def translation_submission(sid):
         with db() as conn:
-            return jsonify(submission_dto(conn,sid))
+            legacy=submission_dto(conn,sid)
+            if wants_contract():
+                projected=[q['score_v2'] for q in legacy['questions']]
+                return jsonify(schema_version=contract.SCHEMA_VERSION,questions=projected,legacy=legacy)
+            return jsonify(legacy)
 
     @app.get('/api/submissions/<int:sid>/translation-history')
     def translation_history(sid):
@@ -277,8 +329,17 @@ def register(app, db, row, stamp, detail):
             events = [dict(e) for e in conn.execute('SELECT * FROM review_events WHERE submission_id=? AND (? IS NULL OR question_id=?) ORDER BY id DESC LIMIT ?', (sid,qid,qid,limit))]
             for event in events:
                 event['snapshot'] = json.loads(event['snapshot'])
-            return jsonify(runs=[dict(dict(r),result=json.loads(r['result_json'])) for r in records],events=events,
-                           next_cursor=records[-1]['id'] if len(records)==limit else None)
+            legacy=dict(runs=[dict(dict(r),result=json.loads(r['result_json'])) for r in records],events=events,
+                        next_cursor=records[-1]['id'] if len(records)==limit else None)
+            if wants_contract():
+                projections=[]
+                for record in records:
+                    saved=dict(conn.execute('SELECT * FROM translation_ai_runs WHERE id=? AND submission_id=?',(record['id'],sid)).fetchone())
+                    sub,q,review=unit(conn,sid,saved['question_id'])
+                    native=run_dto(conn,saved,sub,q,review,latest_rubric(conn,q['id']))
+                    projections.append(contract_question(conn,sid,q['id'],native,run=saved))
+                return jsonify(schema_version=contract.SCHEMA_VERSION,projections=projections,legacy=legacy)
+            return jsonify(legacy)
 
     @app.get('/api/assignments/<int:aid>/translation')
     def translation_assignment(aid):
@@ -366,14 +427,32 @@ def register(app, db, row, stamp, detail):
 
     @app.post('/api/tasks/<int:tid>/translation-rubric-jobs')
     def translation_rubric_job(tid):
+        if app.config.get('SCORE_V2_ENABLED'):
+            abort(409,description='新评分需先审核发布题目标准，不自动发布AI生成细则')
         return enqueue(task_id=tid)
 
     @app.post('/api/assignments/<int:aid>/translation-jobs')
     def translation_assignment_job(aid):
+        if app.config.get('SCORE_V2_ENABLED'):
+            value=body()
+            with db() as conn:
+                task=row(conn,'assignments',aid)['task_id']
+                ids=[r[0] for r in conn.execute("SELECT id FROM questions WHERE task_id=? AND scoring_mode='translation'",(task,))]
+            return jsonify(app.extensions['scoring_enqueue'](aid=aid,value=dict(
+                request_key=value.get('request_key','translation_'+__import__('uuid').uuid4().hex),
+                question_ids=value.get('question_ids',ids),mode='missing'))),202
         return enqueue(aid=aid)
 
     @app.post('/api/submissions/<int:sid>/translation-jobs')
     def translation_submission_job(sid):
+        if app.config.get('SCORE_V2_ENABLED'):
+            value=body()
+            with db() as conn:
+                task=row(conn,'submissions',sid)['task_id']
+                ids=[r[0] for r in conn.execute("SELECT id FROM questions WHERE task_id=? AND scoring_mode='translation'",(task,))]
+            return jsonify(app.extensions['scoring_enqueue'](sid=sid,value=dict(
+                request_key=value.get('request_key','translation_'+__import__('uuid').uuid4().hex),
+                question_ids=value.get('question_ids',ids),mode='missing'))),202
         return enqueue(sid=sid)
 
     def manual_result(value,rubric,answer,source):
@@ -530,12 +609,13 @@ def register(app, db, row, stamp, detail):
     def translation_reopen(sid,qid):
         return confirm(sid,qid,True)
 
-    def model(prompt):
+    def model(prompt,*,response_metadata=None,config=None):
         import settings
-        config=settings.read_ai_review(db)
+        config=config if config is not None else settings.read_ai_review(db)
         if not all(config.get(key) for key in ('base_url','model','api_key')):
             config=settings.visual_review_config()
-        return settings._chat(config,None,prompt,timeout=60)
+        return settings._chat(config,None,prompt,timeout=60,**({'response_metadata':response_metadata} if response_metadata is not None else {}),
+                              **({'scoring':True} if app.config.get('SCORE_V2_ENABLED') else {}))
 
     def model_name():
         import settings
@@ -548,6 +628,7 @@ def register(app, db, row, stamp, detail):
             return 'unreported'
 
     app.extensions.setdefault('translation_model',model)
+    app.extensions['translation_default_model']=model
 
     def step(runner,job):
         options=json.loads(job['options'])
@@ -564,9 +645,15 @@ def register(app, db, row, stamp, detail):
                 options['rubric_ids']={str(qid):(latest_rubric(conn,qid) or {}).get('id') for _,qid in options['units']}
                 options.setdefault('request_key',uuid4().hex)
             runner.save(job,options=dumps(options),total=len(options['units']),grade_cursor=0,completed=0)
+        total=len(options['units'])
+        completed=min(max(job['grade_cursor'],0),total)
+        if job['total']!=total or job['completed']!=completed:
+            runner.save(job,total=total,completed=completed)
         cursor=job['grade_cursor']
         if cursor>=len(options['units']):
-            runner.save(job,state='done',message='翻译处理已结束；建议分需教师确认。')
+            runner.save(job,state='done',completed=total,total=total,message=(
+                '翻译处理已结束，存在失败或待核查项目；请核对异常，建议分需教师确认。'
+                if json.loads(job['errors']) else '翻译处理已结束；建议分需教师确认。'))
             return
         sid,qid=options['units'][cursor]
         with db() as conn:
@@ -591,11 +678,20 @@ def register(app, db, row, stamp, detail):
             try:
                 raw=app.extensions['translation_model'](rubric_prompt(q))
                 value=validate_rubric(raw,q['points'])
+                # Legacy AI returned one holistic criterion per dimension without any spans.
+                criteria=value['criteria']
+                if (all('source_span' not in c for c in criteria)
+                        and len({c['dimension'] for c in criteria})==len(criteria)):
+                    for c in criteria:
+                        c['source_span']=dict(start=0,end=len(q['source_text']),text=q['source_text'])
+                audit=audit_translation_rubric(value,q['source_text'],q['points'])
+                if audit['errors']:
+                    raise ValueError('；'.join(audit['errors']))
                 with db() as conn:
                     conn.execute('BEGIN IMMEDIATE')
                     current=question(conn,qid)
                     writable(conn,task_id=q['task_id'])
-                    if digest(qsnapshot(current))!=digest(qsnapshot(q)):
+                    if qsnapshot(current)!=qsnapshot(q) or acceptable_references(current)!=acceptable_references(q):
                         raise ValueError('question changed')
                     rubric=publish(conn,current,value,'ai')
                     options.pop('rubric_requesting',None)
@@ -674,8 +770,21 @@ def register(app, db, row, stamp, detail):
                 fresh=False
             if result and not fresh:
                 result.update(can_adopt=False,risk_flags=result.get('risk_flags',[])+['input_changed'])
-            conn.execute('''UPDATE translation_ai_runs SET state=?,result_json=?,error_code=?,finished_at=?,duration_ms=?
-                    WHERE id=? AND state='requesting' ''',(state,dumps(result),code,stamp(),int((time.monotonic()-started)*1000),run_id))
+            result=contract.result_for_storage('translation',result,q['points'])
+            stored=dict(conn.execute('SELECT * FROM translation_ai_runs WHERE id=?',(run_id,)).fetchone())
+            incoming=dict(stored,state=state,result_json=dumps(result))
+            projected=contract.project_translation(q,review,run=incoming,view=result)
+            result=contract.projection_to_legacy(projected)
+            metadata=json.loads(stored['provider_metadata'])
+            metadata['scoring_contract']=dict(schema_version=contract.SCHEMA_VERSION,execution_state=state)
+            conn.execute('''UPDATE translation_ai_runs SET state=?,result_json=?,error_code=?,finished_at=?,duration_ms=?,provider_metadata=?
+                    WHERE id=? AND state='requesting' ''',(state,dumps(result),code,stamp(),int((time.monotonic()-started)*1000),dumps(metadata),run_id))
 
     app.extensions['translation_job_step']=step
     app.extensions['translation_endpoints']=set(app.view_functions)-endpoints_before
+
+
+    app.extensions['translation_current_rubric']=latest_rubric
+    app.extensions['translation_publish_standard']=lambda conn,q,std: publish(conn,q,
+        {'criteria':std['definition']['policy']['criteria']},'teacher')
+    app.extensions['translation_submission_dto']=submission_dto

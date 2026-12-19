@@ -1,31 +1,39 @@
 """Read-only teacher attention queue and lossless, on-demand image previews."""
 import io
 import json
+import math
 from pathlib import Path
 
 from flask import abort, g, jsonify, request, send_file
-from PIL import Image
+from PIL import Image, ImageDraw
+import writing_grading
 
 
 def submission_attention(detail):
     """Completion describes grading; attention describes evidence still worth checking."""
     pages = detail['pages']
-    if not pages or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
+    if not has_submission_content(detail) or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
         return {'failed':False, 'ungraded':False, 'uncertain':0, 'attention':False}
     uncertain = sum(q['uncertain'] for q in detail['reviews'])
     confirmed = all(q['confirmed'] for q in detail['reviews'])
+    # Legacy supplements left error text on successfully graded pages.
     failed = detail['grading_state'] == 'failed' or any(
         p['status'] == 'error' or (p.get('error') and not (
-            p['status'] == 'done' and confirmed and p.get('manually_reviewed') and not p['needs_review']))
+            p['status'] == 'done' and (detail['grading_state'] == 'final' or
+                (confirmed and p.get('manually_reviewed') and not p['needs_review']))))
         for p in pages)
-    return {'failed': bool(failed), 'ungraded': bool(pages) and not detail['is_final'] and not failed,
-            'uncertain': uncertain, 'attention': bool(pages) and (not detail['is_final'] or failed or bool(uncertain))}
+    return {'failed': bool(failed), 'ungraded': has_submission_content(detail) and not detail['is_final'] and not failed and not uncertain,
+            'uncertain': uncertain, 'attention': has_submission_content(detail) and (not detail['is_final'] or failed or bool(uncertain))}
+
+
+def has_submission_content(detail):
+    return bool(detail and (detail.get('pages') or detail.get('text_submission')))
 
 
 def recognition_status(detail):
     attention = submission_attention(detail)
     processing = detail['grading_state']=='running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in detail['pages'])
-    state = ('not_uploaded' if not detail['pages'] else 'processing' if processing else
+    state = ('not_uploaded' if not has_submission_content(detail) else 'processing' if processing else
              'failed' if attention['failed'] else 'uncertain' if attention['uncertain'] else
              'completed' if detail['is_final'] else 'ungraded')
     return {'state':state, 'needs_attention':attention['attention'], 'uncertain_count':attention['uncertain'],
@@ -87,11 +95,19 @@ def attention_snapshot(conn, assignment_ids, submissions, include_items=False):
     def item(kind, identity, sid=None, question=None, reason='', photo_id=None, aid=None):
         question = question or {}
         qid = question.get('question_id')
-        items.append({'id': f'{kind}:{photo_id or sid}' + (f':{qid}' if qid else ''),
+        entry = {'id': f'{kind}:{photo_id or sid}' + (f':{qid}' if qid else ''),
             'kind': kind, 'student_name': identity.get('name') or '',
             'student_code': identity.get('student_code') or '', 'submission_id': sid,
             'question_id': qid, 'number': question.get('number'), 'reason': reason,
-            'photo_id': photo_id, 'assignment_id': aid or identity.get('assignment_id')})
+            'photo_id': photo_id, 'assignment_id': aid or identity.get('assignment_id')}
+        if kind == 'question':
+            entry.update(question_number=question['number'], answer=question['answer'],
+                         points=question['points'], transcript=question['transcript'],
+                         ai_transcript=None, ai_suggested_score=None,
+                         crop_url=f'/api/submissions/{sid}/questions/{qid}/crop',
+                         quick_review=question['kind'] not in writing_grading.KINDS
+                                      and question.get('scoring_mode') != 'translation')
+        items.append(entry)
 
     if assignment_ids:
         processing = processing_identity_photo_ids(conn, assignment_ids)
@@ -187,9 +203,117 @@ def preview_info(conn, pid):
     return {'display_rotation': 0, 'manually_reviewed': reviewed}
 
 
+def question_region(pages, review, suggestion):
+    """Use original pixel coordinates for both the queue hint and the crop."""
+    def valid(region):
+        if not isinstance(region, dict) or type(region.get('page_id')) is not int:
+            return False
+        page, box = pages.get(region['page_id']), region.get('box')
+        return (page and isinstance(box, list) and len(box) == 4
+                and all(type(v) in (int, float) for v in box)
+                and 0 <= box[0] < box[2] <= page['width']
+                and 0 <= box[1] < box[3] <= page['height'])
+
+    pid, boxes = None, []
+    for raw in (review['automatic'], review['regions']):
+        if not isinstance(raw, str) or not raw.lstrip().startswith('['):
+            continue
+        regions = json.loads(raw)
+        for region in regions:
+            if valid(region) and pid in (None, region['page_id']):
+                pid = region['page_id']
+                boxes.append(region['box'])
+        if boxes:
+            break
+    bounds = [op(coords) for op, coords in zip((min, min, max, max), zip(*boxes))]
+    crop = suggestion.get('crop')
+    if (suggestion.get('status') == 'readable' and not suggestion.get('error_code')
+            and suggestion.get('scope', 'question') == 'question' and valid(crop)
+            and pid in (None, crop['page_id'])):
+        box = crop['box']
+        page = pages[crop['page_id']]
+        if (not bounds or (bounds[0] <= box[0] and bounds[1] <= box[1]
+                           and bounds[2] >= box[2] and bounds[3] >= box[3] and box != bounds)):
+            if (box[2]-box[0])*(box[3]-box[1]) < page['width']*page['height']:
+                pid, boxes, bounds = page['id'], [box], box
+    if not boxes:
+        return next(iter(pages.values()), None), [], None, 'page'
+    page = pages[pid]
+    x, y, right, bottom = bounds
+    large = (right-x)*(bottom-y) > .15*page['width']*page['height']
+    pad = max(4, round(min(.35*min(right-x, bottom-y), .025*min(page['width'], page['height']))))
+    rect = (max(0, math.floor(x)-pad), max(0, math.floor(y)-pad),
+            min(page['width'], math.ceil(right)+pad), min(page['height'], math.ceil(bottom)+pad))
+    return page, boxes, rect, 'large' if large else 'local'
+
+
+def quick_rotation(angle, blocks):
+    # A mistaken quarter turn makes horizontal paragraphs vertical. Only override
+    # with a strong page-wide consensus, using reading order for the direction.
+    lines = []
+    for block in blocks:
+        box = block.get('box') if isinstance(block, dict) else None
+        if isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box):
+            x, y, r, b = box
+            if 0 < 2*(b-y) <= r-x:
+                lines.append((False, y+b))
+            elif 0 < 2*(r-x) <= b-y:
+                lines.append((True, x+r))
+    sideways = angle in (90, 270)
+    positions = [pos for vertical, pos in lines if vertical != sideways]
+    if len(positions) >= max(3, .75*len(lines)):
+        forward = positions[-1] > positions[0]
+        return (0 if forward else 180) if sideways else (270 if forward else 90)
+    return angle
+
+
+def quick_image(source, boxes, rect, angle, full):
+    if full or not boxes:
+        image = source
+        if not full:
+            image.thumbnail((960, 960))
+    else:
+        image = source.crop(rect).convert('RGB')
+        draw = ImageDraw.Draw(image, 'RGBA')
+        stroke = max(2, round(max(image.size)/175))
+        for x, y, r, b in boxes:
+            draw.rectangle((x-rect[0]-stroke, y-rect[1]-stroke, r-rect[0]+stroke-1, b-rect[1]+stroke-1),
+                           outline=(0, 125, 235, 195), width=stroke)
+    if angle:
+        image = image.rotate(angle, expand=True)
+    image.info.clear()
+    return image
+
+
 def register(app, db, row, submission_detail, uploads, submission_summaries):
     def attention_response(conn, assignment_ids, submissions):
+        conn.execute('BEGIN')
         snapshot = attention_snapshot(conn, assignment_ids, submission_summaries(conn, submissions).values(), True)
+        pending = {}
+        for item in snapshot['items']:
+            if item['kind'] == 'question':
+                pending.setdefault(item['submission_id'], {})[item['question_id']] = item
+        if pending:
+            # Only full reviews can verify a suggestion against the current page and review history.
+            marks = ','.join('?' for _ in pending)
+            current = {}
+            for sid, in conn.execute(f'SELECT DISTINCT submission_id FROM visual_suggestions WHERE submission_id IN ({marks})',
+                                     list(pending)):
+                suggestions = submission_detail(conn, sid).get('visual_suggestions', {})
+                current[sid] = suggestions
+                for qid, item in pending[sid].items():
+                    suggestion = suggestions.get(qid, {})
+                    if suggestion.get('status') == 'readable' and not suggestion.get('error_code'):
+                        item.update(ai_transcript=suggestion['transcript'],
+                                    ai_suggested_score=suggestion.get('suggested_score'))
+            pages = {sid: {} for sid in pending}
+            for p in conn.execute(f'SELECT id,submission_id,width,height FROM pages WHERE submission_id IN ({marks}) ORDER BY id', list(pending)):
+                pages[p['submission_id']][p['id']] = p
+            for r in conn.execute(f"""SELECT submission_id,question_id,regions,json_extract(auto_result,'$.regions') AS automatic
+                                      FROM reviews WHERE submission_id IN ({marks})""", list(pending)):
+                sid, qid = r['submission_id'], r['question_id']
+                if qid in pending[sid]:
+                    pending[sid][qid]['crop_kind'] = question_region(pages[sid], r, current.get(sid, {}).get(qid, {}))[3]
         return jsonify(summary=snapshot['summary'], items=snapshot['items'])
 
     @app.get('/api/workbench/assignments')
@@ -227,13 +351,54 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
             totals = {aid: {'submitted': 0, 'completed': 0} for aid in aids}
             for detail in summaries.values():
                 aid = detail['identity']['assignment_id']
-                totals[aid]['submitted'] += bool(detail['pages'])
-                totals[aid]['completed'] += bool(detail['pages']) and detail['is_final']
+                totals[aid]['submitted'] += bool(has_submission_content(detail))
+                totals[aid]['completed'] += has_submission_content(detail) and detail['is_final']
+            task_ids = sorted({a['task_id'] for a in assignments})
+            task_kinds = {tid: [] for tid in task_ids}
+            if task_ids:
+                for qrow in conn.execute(
+                    f"SELECT task_id, kind, scoring_mode FROM questions WHERE task_id IN ({','.join('?' for _ in task_ids)}) ORDER BY number",
+                    task_ids,
+                ):
+                    k = 'translation' if qrow['scoring_mode'] == 'translation' else qrow['kind']
+                    if k not in task_kinds[qrow['task_id']]:
+                        task_kinds[qrow['task_id']].append(k)
+            pending_ai = {aid: 0 for aid in aids}
+            if aids:
+                for prow in conn.execute(
+                    f'''SELECT ast.assignment_id, COUNT(*) AS cnt
+                        FROM reviews r
+                        JOIN submissions s ON s.id=r.submission_id
+                        JOIN assignment_students ast ON ast.id=s.assignment_student_id
+                        JOIN questions q ON q.id=r.question_id
+                        WHERE ast.assignment_id IN ({','.join('?' for _ in aids)})
+                          AND ast.exempt=0
+                          AND r.confirmed=0
+                          AND (
+                            (q.scoring_mode='translation' AND EXISTS(
+                              SELECT 1 FROM translation_ai_runs tr
+                              WHERE tr.submission_id=r.submission_id AND tr.question_id=r.question_id
+                                AND tr.state='succeeded'
+                                AND COALESCE(json_extract(tr.result_json,'$.suggested_score'), json_extract(tr.result_json,'$.total_score')) IS NOT NULL
+                            ))
+                            OR (q.kind IN ('essay','summary','summary_cloze') AND EXISTS(
+                              SELECT 1 FROM review_events ev
+                              WHERE ev.submission_id=r.submission_id AND ev.question_id=r.question_id
+                                AND json_extract(ev.snapshot,'$.action')='writing_ai_result'
+                                AND json_extract(ev.snapshot,'$.result.score') IS NOT NULL
+                            ))
+                          )
+                        GROUP BY ast.assignment_id''',
+                    aids,
+                ):
+                    pending_ai[prow['assignment_id']] = prow['cnt']
             for assignment in assignments:
                 aid = assignment['id']
                 counts = snapshot[aid]
                 assignment['class_archived'] = bool(assignment['class_archived'])
                 assignment['archived'] = bool(assignment['archived'])
+                assignment['task_kinds'] = task_kinds.get(assignment['task_id'], [])
+                assignment['pending_ai_confirmations'] = pending_ai.get(aid, 0)
                 assignment.update(expected=roster_counts.get(aid, 0), **totals[aid],
                     attention_items=counts['attention_count'], attention_submissions=counts['attention_submissions'],
                     pending_identity_photos=counts['identity_photos'],
@@ -242,7 +407,7 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
                     uncertain_questions=counts['uncertain_questions'], first_uncertain=counts['first_uncertain'], status='ok')
                 if aid in unavailable:
                     assignment.update({key: None for key in ('expected', 'submitted', 'completed', 'attention_items',
-                        'attention_submissions', 'pending_identity_photos', 'processing', 'failed', 'ungraded', 'uncertain_questions', 'first_uncertain')})
+                        'attention_submissions', 'pending_identity_photos', 'processing', 'failed', 'ungraded', 'uncertain_questions', 'first_uncertain', 'pending_ai_confirmations')})
                     assignment['status'] = 'unavailable'
             return jsonify(assignments=assignments)
 

@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync('static/practice.js','utf8');const fn=source.slice(source.indexOf('  function correctionPaper(){'),source.indexOf('  function highlightCorrection'));
+let oldHeight='420px';const paper={style:{height:''}};const host={hidden:false,dataset:{expanded:'false'},classList:{toggle(){}},querySelector(){return {style:{height:oldHeight}}},innerHTML:''};const field={hidden:false};
+const ctx={current:{transcript:'We was happy.'},correctionView:{rows:[{start:0,end:13,quote:'We was happy.',fix:'We were happy.'}],applied:new Set(),preview:false},escapeHTML:s=>s,$:s=>s==='#practice-annotated-paper'?host:{closest:()=>field},$$:()=>[]};
+vm.createContext(ctx);vm.runInContext(fn,ctx);vm.runInContext('correctionPaper()',ctx);
+assert.match(host.innerHTML,/data-paper-expand[^>]*aria-expanded="false"/);assert.match(host.innerHTML,/展开全文/);
+host.dataset.expanded='true';vm.runInContext('correctionPaper()',ctx);assert.match(host.innerHTML,/aria-expanded="true"/);assert.match(host.innerHTML,/收起全文/);
+assert.equal(ctx.current.transcript,'We was happy.');
+console.log('5 reading-control checks passed');

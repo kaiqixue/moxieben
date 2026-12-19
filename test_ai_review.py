@@ -1,4 +1,5 @@
 """AI review uses synthetic crops, isolated SQLite and mocked providers only."""
+import io
 import json
 import sqlite3
 import unittest
@@ -172,9 +173,10 @@ class AIReviewTests(unittest.TestCase):
     def test_page_parser_rejects_duplicate_numbers_and_hides_provider_errors(self):
         config = dict(api_key='secret-test', model='test', base_url='https://vision.example.test/v1')
         item = dict(number=1, status='readable', transcript='why')
-        with patch('settings._chat', return_value=json.dumps([item,item])):
-            with self.assertRaises(ValueError):
-                real_reread_page(config, b'png', [1])
+        other = dict(item,number=2)
+        with patch('settings._chat', return_value=json.dumps([item,other,dict(item,number='1')])):
+            self.assertEqual(real_reread_page(config, b'png', [1,2]),
+                             [dict(number=1,status='ambiguous',transcript=''),other])
         sid,before=self.prepare()
         with patch('settings.reread_page',side_effect=ValueError('secret-test')):
             response=self.post(f'/api/submissions/{sid}/visual-reread-page',dict(page_id=before['pages'][0]['id']))
@@ -185,7 +187,7 @@ class AIReviewTests(unittest.TestCase):
         self.assertIn('error_message',suggestion)
         self.assertNotIn('secret-test',suggestion['error_message'])
 
-    def test_page_content_failure_continues_batch_and_reports_incomplete(self):
+    def test_page_content_failure_continues_batch_and_reports_affected_questions(self):
         from settings import VisualReviewError
         sid,before=self.prepare()
         with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn,conn:
@@ -200,11 +202,25 @@ class AIReviewTests(unittest.TestCase):
         self.assertEqual(model.call_count,2)
         result=self.client.get(f"/api/grading-jobs/{job['id']}").json['job']
         self.assertIn('输出被截断',result['message'])
-        self.assertTrue(result['ai_incomplete'])
+        self.assertFalse(result['ai_incomplete'])
+        self.assertEqual(result['completed'],result['total'])
+        self.assertEqual(result['ai_failed_questions'],2*len(before['reviews']))
         with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn:
             options=json.loads(conn.execute('SELECT options FROM grading_jobs WHERE id=?',(job['id'],)).fetchone()[0])
         self.assertNotIn('stopped',options['ai_metrics'])
         self.assertEqual(options['ai_metrics']['failed_pages'],2)
+
+    def test_completed_batch_counts_only_reread_errors_in_historical_jobs(self):
+        from grading_jobs import GradingJobs
+        job=dict(id=1,assignment_id=1,submission_id=None,state='done',stage='ai_review',
+                 message='AI 复核结束：旧汇总。',completed=34,total=34,errors='[]',created_at='',updated_at='',
+                 options=json.dumps(dict(ai_metrics=dict(requests=25,valid=24,failed_pages=1,pending=7),
+                                         ai_skipped={'整页接口失败：格式异常':2,'笔迹或题号仍无法确认':5})))
+        result=GradingJobs.dto(job)
+        self.assertFalse(result['ai_incomplete'])
+        self.assertEqual(result['ai_failed_questions'],2)
+        for changed in (dict(completed=33),dict(state='interrupted'),dict(state='failed')):
+            self.assertTrue(GradingJobs.dto(job | changed)['ai_incomplete'])
 
     def test_page_reread_has_room_for_image_model_reasoning_and_json(self):
         import settings
@@ -460,12 +476,45 @@ class AIReviewTests(unittest.TestCase):
         self.assertNotIn('ai_review',after['reviews'][0]['auto_result'])
         self.assertEqual(after['visual_suggestions'][str(q['question_id'])]['transcript'],'what')
 
+    def test_trailing_punctuation_noise_on_short_blank_auto_resolves(self):
+        sid, before = self.prepare()
+        q = before['reviews'][0]
+        # Simulate region OCR having trailing noise dot ("what.") while AI reread returns "what"
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'dictation.sqlite3')) as conn, conn:
+            auto = json.loads(conn.execute('SELECT auto_result FROM reviews WHERE submission_id=? AND question_id=?', (sid, q['question_id'])).fetchone()[0])
+            auto['transcript'] = 'what.'
+            conn.execute('UPDATE reviews SET transcript=?, auto_result=? WHERE submission_id=? AND question_id=?',
+                         ('what.', json.dumps(auto), sid, q['question_id']))
+        runner = self.app.extensions['grading_jobs']
+        runner.enqueue(submission_id=sid)
+        with patch('settings.reread_page', return_value=[dict(number=1, status='readable', transcript='what')]):
+            runner.drain()
+        after = self.client.get(f'/api/submissions/{sid}').json
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][0]['transcript'], 'what')
+
 
 class AIJobPermissionTests(unittest.TestCase):
     setUp=test_tenant_isolation.TenantIsolationTests.setUp
     token=test_tenant_isolation.TenantIsolationTests.token
     register=test_tenant_isolation.TenantIsolationTests.register
     post=test_tenant_isolation.TenantIsolationTests.post
+
+    def test_question_crop_requires_submission_owner(self):
+        from PIL import Image
+        task = self.post(self.a, '/api/tasks', dict(name='test', questions=[
+            dict(number=1, kind='word', answer='book', points=1)])).json
+        sid = self.post(self.a, f"/api/tasks/{task['id']}/submissions", dict(student_code='01')).json['id']
+        buf = io.BytesIO()
+        Image.new('RGB', (64, 48), 'white').save(buf, 'PNG')
+        buf.seek(0)
+        upload = self.a.post(f'/api/submissions/{sid}/pages', data={'image': (buf, 'page.png')},
+                             headers={'X-CSRF-Token': self.token(self.a)})
+        self.assertEqual(upload.status_code, 201)
+        route = f"/api/submissions/{sid}/questions/{task['questions'][0]['id']}/crop"
+        self.assertEqual(self.a.get(route).status_code, 200)
+        self.assertEqual(self.b.get(route).status_code, 404)
+        self.assertIn(self.app.test_client().get(route).status_code, (401, 403))
 
     def test_page_endpoint_rejects_foreign_submission_and_csrf(self):
         tid=self.post(self.a,'/api/tasks',dict(name='synthetic',questions=[dict(number=1,kind='word',answer='book',points=1)])).json['id']

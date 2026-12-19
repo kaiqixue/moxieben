@@ -39,17 +39,74 @@ function identityEvidenceHTML(photo, reason = '', candidates = true) {
   const pending=!photo.submission_id&&!photo.excluded&&!photo.processing_identity;
   const list=photo.match_details?.candidates||photo.candidates||[];
   const best=list.filter(c=>!c.supplementary),other=list.filter(c=>c.supplementary);
-  const candidateRow=c=>{const occupied=c.already_matched||classUI.data?.students?.find(s=>s.id===c.id)?.submission_id;return `<div><button type="button" class="btn small" data-identity-confirm="${photo.id}" data-student-id="${Number(c.id)}" ${occupied||state.busy||local.unknown?'disabled':''}>确认 ${escapeHTML(c.student_code)} ${escapeHTML(c.name)}</button><span class="tiny muted">${occupied?'已有答卷，请用手动选择核验追加':c.differences?.length?c.differences.map(identityDifferenceHTML).join('；'):'候选仅供参考'}</span></div>`;};
+  const candidateRow=c=>{const occupied=c.already_matched||classUI.data?.students?.find(s=>s.id===c.id)?.submission_id;return `<div><button type="button" class="btn small" data-identity-confirm="${photo.id}" data-student-id="${Number(c.id)}" data-student-name="${escapeHTML(c.name)}" ${occupied||state.busy||local.unknown?'disabled':''}>确认 ${escapeHTML(c.student_code)} ${escapeHTML(c.name)}</button><span class="tiny muted">${occupied?'已有答卷，请用手动选择核验追加':c.differences?.length?c.differences.map(identityDifferenceHTML).join('；'):'候选仅供参考'}</span></div>`;};
   const candidateHTML=`<strong>${best.length===1?'唯一最佳候选 · 证据不足时请确认':best.length?'同等最佳候选 · 核对原图后一键确认':'候选学生'}</strong>${best.length?best.map(candidateRow).join(''):'<p class="tiny muted">暂无可靠候选，可先 AI 复核，或手动选择学生。</p>'}${other.length?`<details class="identity-other-candidates"><summary>其他相近候选（${other.length}）· 证据较弱</summary>${other.map(candidateRow).join('')}</details>`:''}`;
   const verification=r.verification,checked=verification?.result;
-  const verificationHTML=verification?`<p class="tiny"><strong>签名候选核验</strong>：${escapeHTML(verification.candidate_name||'')} · ${escapeHTML(verification.status==='error'?'核验失败，保留原复读':checked?.decision==='match'?(checked.confidence==='high'?'字形核验一致':'仍不确定'):checked?.decision==='none'?'与候选不符':'无法确认')}${checked?.evidence?`；${escapeHTML(checked.evidence)}`:''}</p>`:'';
-  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>AI 重读</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}${r.model?` · ${escapeHTML(r.model)}`:''}${r.elapsed_ms!=null?` · ${numberText(r.elapsed_ms/1000)} 秒`:''}${r.crop?.kind?` · ${r.crop.kind==='signature_header'?'页首签名复核':r.crop.kind==='identity_labels'?'身份区域复核':'整页复核'}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
+  const verificationHTML=verification?`<p class="tiny"><strong>${verification.mode==='roster'?'剩余名单核验':'签名候选核验'}</strong>：${verification.candidate_name?`${escapeHTML(verification.candidate_name)} · `:''}${escapeHTML(verification.status==='error'?'核验失败，保留原复读':checked?.decision==='match'?(checked.confidence==='high'?'字形核验一致':'仍不确定'):checked?.decision==='none'?'与名单不符':'无法确认')}${checked?.evidence?`；${escapeHTML(checked.evidence)}`:''}</p>`:'';
+  return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="照片身份依据"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(src)}" alt="照片 #${photo.id} ${crop?'身份区域':'原图'}，点击放大核对" loading="lazy"><span class="tiny">${crop?'身份区域 · 点击查看完整原图':'完整原图 · 点击放大核对姓名和学号'}</span></a><div class="identity-evidence-body"><dl class="identity-readings"><div><dt>原始 OCR</dt><dd>姓名：${escapeHTML(names)} · 学号：${escapeHTML(code)}</dd></div><div><dt>AI 重读</dt><dd>姓名：${escapeHTML(r.read_name||'—')} · 学号：${escapeHTML(r.read_code||'—')} · 班级：${escapeHTML(r.read_class||'—')}</dd></div></dl>${verificationHTML}<p class="notice warn">${escapeHTML(reason||photo.match_details?.reason||'尚无足够依据确认归属，请对照原图。')}</p><p class="tiny muted" role="status" aria-live="polite">${status}${r.reason?`：${escapeHTML(r.reason)}`:''}</p>${local.error?`<p class="notice error" role="alert">${escapeHTML(local.error)}</p>`:''}${pending?`<div class="button-row"><button type="button" class="btn small" data-identity-review="${photo.id}" ${busy||state.busy?'disabled':''} ${busy?'aria-busy="true"':''}>${busy?'正在复核…':local.unknown?'核对复核状态':r.status||local.retry?'重新 AI 复核身份':'AI复核身份'}</button>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">手动选择其他学生</button>`:''}</div>`:''}${pending&&candidates?`<div class="identity-inline-candidates">${candidateHTML}</div>`:''}</div></section>`;
 }
 function refreshIdentityEvidence(id) {
   const photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
   $$(`[data-identity-evidence="${id}"]`).forEach(panel=>{const inForm=!!panel.closest('form');panel.outerHTML=identityEvidenceHTML(photo,'',!inForm);});
 }
+function quickConfirmObservedName(photo, targetName) {
+  const observed = String(photo.identity_review?.read_name || photo.match_details?.observed_name || (photo.identity_names?.length === 1 ? photo.identity_names[0] : '') || '').trim();
+  if (!observed || observed === targetName) return '';
+  return /^[\u4e00-\u9fff·A-Za-z0-9０-９]{1,40}$/.test(observed) ? observed : '';
+}
+function quickConfirmablePhotos() {
+  const used = new Set((classUI.data?.students || []).filter(s => s.submission_id).map(s => s.id));
+  const items = [];
+  const chosenIds = new Map();
+  for (const p of classUI.batchPhotos || []) {
+    if (p.submission_id || p.excluded || p.processing_identity || p.status === 'identifying') continue;
+    const list = p.match_details?.candidates || p.candidates || [];
+    const best = list.filter(c => !c.supplementary);
+    if (best.length !== 1) continue;
+    const cand = best[0];
+    if (cand.already_matched || used.has(cand.id)) continue;
+    chosenIds.set(cand.id, (chosenIds.get(cand.id) || 0) + 1);
+    items.push({photo: p, candidate: cand});
+  }
+  return items.filter(it => chosenIds.get(it.candidate.id) === 1);
+}
 document.addEventListener('click',async event=>{
+  const batchAllBtn = event.target.closest('[data-batch-confirm-all-best]');
+  if (batchAllBtn && !state.busy) {
+    const items = quickConfirmablePhotos();
+    if (!items.length) return;
+    const preview = items.map(it => `· 照片 #${it.photo.id} → ${it.candidate.student_code} ${it.candidate.name}`).join('\n');
+    if (!confirm(`确认将以下 ${items.length} 张照片按唯一最佳候选归属并自动批改？（如有误读将同时记住本班姓名纠错）\n\n${preview}`)) return;
+    const version = state.routeVersion;
+    state.busy = true;
+    batchAllBtn.disabled = true;
+    let okCount = 0;
+    try {
+      for (const {photo, candidate} of items) {
+        if (version !== state.routeVersion) return;
+        const observed = quickConfirmObservedName(photo, candidate.name);
+        const linked = await api(`/api/batch-photos/${photo.id}/confirm`, {
+          method: 'POST',
+          body: {assignment_student_id: Number(candidate.id), confirmed: true, remember_identity: Boolean(observed), observed_name: observed, append_page: false, auto_grade: true}
+        });
+        Object.assign(photo, linked.photo || {}, {submission_id: linked.submission_id});
+        identityRequests.delete(photo.id);
+        okCount++;
+      }
+      if (version === state.routeVersion) {
+        toast(`已一键确认 ${okCount} 张照片归属并交给后台批改。`);
+        await classRefresh();
+      }
+    } catch (error) {
+      if (version === state.routeVersion) {
+        toast(`已完成 ${okCount}/${items.length} 张，后续中断：${error.message}`, true);
+        await classRefresh().catch(() => {});
+      }
+    } finally {
+      if (version === state.routeVersion) { state.busy = false; renderBatchPhotos(); }
+    }
+    return;
+  }
   const button=event.target.closest('[data-identity-review],[data-identity-confirm]');if(!button||state.busy)return;
   const id=Number(button.dataset.identityReview||button.dataset.identityConfirm),photo=classUI.batchPhotos.find(p=>p.id===id);if(!photo)return;
   const version=state.routeVersion,local=identityRequests.get(id)||{};
@@ -57,10 +114,11 @@ document.addEventListener('click',async event=>{
   let saved=false;
   try {
     if(button.hasAttribute('data-identity-confirm')) {
-      const linked=await api(`/api/batch-photos/${id}/confirm`,{method:'POST',body:{assignment_student_id:Number(button.dataset.studentId),confirmed:true,remember_identity:false,observed_name:'',append_page:false,auto_grade:true}});
+      const observed=quickConfirmObservedName(photo, button.dataset.studentName || '');
+      const linked=await api(`/api/batch-photos/${id}/confirm`,{method:'POST',body:{assignment_student_id:Number(button.dataset.studentId),confirmed:true,remember_identity:Boolean(observed),observed_name:observed,append_page:false,auto_grade:true}});
       saved=true;if(version!==state.routeVersion)return;
       Object.assign(photo,linked.photo||{},{submission_id:linked.submission_id});identityRequests.delete(id);
-      toast('归属已保存并交给后台批改。');
+      toast(observed?'归属已保存并记住本班姓名纠错，已交给后台批改。':'归属已保存并交给后台批改。');
       try {await classRefresh();}catch(error){identityRequests.set(id,{error:`归属已保存，名单读取失败：${error.message}。无需重复确认。`});}
     } else {
       const result=local.unknown?await api(`/api/batch-photos/${id}`):await api(`/api/batch-photos/${id}/identity-review${photo.identity_review||local.retry?'/retry':''}`,{method:'POST',body:{}});
@@ -130,8 +188,11 @@ function identityConfirmationHTML(photo, students, reassign = false) {
   const candidateIds = new Set(candidates.map(c => c.id));
   const selected = !reassign && ['exact','duplicate'].includes(photo.match_details?.method) ? photo.suggested_student_id : null;
   const options = list => list.map(s => `<option value="${s.id}" ${s.id === selected ? 'selected' : ''} data-has-pages="${s.submission_id ? '1':'0'}">${escapeHTML(s.student_code)} ${escapeHTML(s.name)}${s.submission_id ? reassign ? '（已有答卷，需核验）' : '（追加到已有答卷）' : ''}</option>`).join('');
-  const recommended = candidates.map(c => available.find(s => s.id === c.id)).filter(Boolean);
-  return `<p class="batch-text">机器转录：${escapeHTML(photo.identified_text || '未识别到文字，仍可对照原图手动归属。')}</p>${identityMatchHTML(photo)}${identityEvidenceHTML(photo,'',false)}${reassign ? '<p class="notice warn">更正会将这张机器关联的照片移给所选学生，并重新批改；原学生恢复待交。已有教师修改、多页答卷或目标冲突时不能更正。</p>' : '<p class="tiny">请对照原图核对学号和姓名；候选只供参考。</p>'}${identityCandidatesHTML(candidates)}<label class="field">${reassign ? '更正到本次应交学生' : '本次应交学生'}<select name="assignment_student_id" required><option value="">请选择并核对编号、姓名</option>${recommended.length ? `<optgroup label="候选学生（请核对，不自动选择）">${options(recommended)}</optgroup><optgroup label="其余应交名单">${options(available.filter(s => !candidateIds.has(s.id)))}</optgroup>` : options(available)}</select></label>${!reassign ? '<label class="inline-check" data-append-confirm hidden><input type="checkbox" name="append_page" disabled>已核对：这不是重复照片，确为该学生的另一页；我确认追加到已有答卷</label>' : ''}${identityLearningHTML(photo)}<label class="inline-check"><input name="confirmed" type="checkbox" required>${reassign ? '我已核对原图，确认将照片移给所选学生并重新批改' : '我已对照原图核对学号和姓名，确认归属此学生'}</label>`;
+  const recommended = candidates.map(c => available.find(s => s.id === c.id)).filter(Boolean).sort((a, b) => Number(!!a.submission_id) - Number(!!b.submission_id));
+  const remainingUnlinked = available.filter(s => !candidateIds.has(s.id) && !s.submission_id);
+  const remainingLinked = available.filter(s => !candidateIds.has(s.id) && s.submission_id);
+  const studentOptgroups = `${recommended.length ? `<optgroup label="候选学生（请核对，不自动选择）">${options(recommended)}</optgroup>` : ''}${remainingUnlinked.length ? `<optgroup label="本班剩余未关联学生（${remainingUnlinked.length} 人）">${options(remainingUnlinked)}</optgroup>` : ''}${remainingLinked.length ? `<optgroup label="已有答卷学生（追加页需核验）">${options(remainingLinked)}</optgroup>` : ''}`;
+  return `<p class="batch-text">机器转录：${escapeHTML(photo.identified_text || '未识别到文字，仍可对照原图手动归属。')}</p>${identityMatchHTML(photo)}${identityEvidenceHTML(photo,'',false)}${reassign ? '<p class="notice warn">更正会将这张机器关联的照片移给所选学生，并重新批改；原学生恢复待交。已有教师修改、多页答卷或目标冲突时不能更正。</p>' : '<p class="tiny">请对照原图核对学号和姓名；候选只供参考。</p>'}${identityCandidatesHTML(candidates)}<label class="field">${reassign ? '更正到本次应交学生' : '本次应交学生'}<select name="assignment_student_id" required><option value="">请选择并核对编号、姓名</option>${studentOptgroups}</select></label>${!reassign ? '<label class="inline-check" data-append-confirm hidden><input type="checkbox" name="append_page" disabled>已核对：这不是重复照片，确为该学生的另一页；我确认追加到已有答卷</label>' : ''}${identityLearningHTML(photo)}<label class="inline-check"><input name="confirmed" type="checkbox" required>${reassign ? '我已核对原图，确认将照片移给所选学生并重新批改' : '我已对照原图核对学号和姓名，确认归属此学生'}</label>`;
 }
 
 function pendingIdentityPhotos() {
@@ -225,10 +286,11 @@ async function routeClasses(path,background=false) {
 
 function renderClassList(classes) {
   classUI.classes = classes;
-  $('#breadcrumb').textContent = '工作台 / 班级管理';
-  $('#main').innerHTML = heading('班级管理','名单只录入一次，之后按班布置和批改；归档后仍可查阅历史。','') +
-    `<section class="card"><div class="card-header"><h2>建立班级</h2></div><form id="class-create" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" required maxlength="100" placeholder="例如：五年级 2 班"></label><label class="field">学年 / 学期<input name="term" maxlength="100" placeholder="例如：2026—2027 第一学期"></label><button class="btn primary" type="submit">建立班级</button></form></section>` +
-    `<section class="card"><div class="card-header"><div><h2>我的班级</h2><p>编号在各班独立使用，同名学生请结合编号核对。</p></div><span class="badge">共 ${classes.length} 个</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索班级<input id="class-list-search" type="search" placeholder="班级名称或学期"></label><label class="inline-check"><input id="class-show-archived" type="checkbox">显示已归档班级</label></div><div id="class-list-results" class="class-grid">${classes.map(c => `<article class="class-tile" data-class-list-row data-search="${escapeHTML(`${c.name} ${c.term || ''}`.toLocaleLowerCase())}" data-archived="${c.archived ? '1' : '0'}" ${c.archived ? 'hidden' : ''}><div class="button-row"><h3><a href="/classes/${c.id}" data-nav>${escapeHTML(c.name)}</a></h3>${c.archived ? '<span class="badge">已归档</span>' : '<span class="badge blue">使用中</span>'}</div><p class="muted">${escapeHTML(c.term || '未设置学期')}</p><div class="summary-strip"><span><strong>${numberText(c.student_count)}</strong>在班学生</span><span><strong>${numberText(c.pending_count)}</strong>待处理作业</span></div><div class="button-row">${classLink(`/classes/${c.id}`,'查看班级 →')}</div></article>`).join('')}</div><div id="class-list-empty" ${classes.some(c => !c.archived) ? 'hidden' : ''}>${empty(classes.length ? '没有使用中的班级' : '先建立第一个班级',classes.length ? '可以显示归档班级，或建立一个新班级。' : '填写上方班级名称，随后粘贴或导入学生名单。')}</div></section>`;
+  $('#breadcrumb').textContent = '工作台 / 班级与学生';
+  $('#main').innerHTML = heading('班级与学生','名单只需录入一次，之后按班布置作业和批改；归档后仍可查阅历史。','') +
+    `<section class="card"><div class="card-header"><h2>建立班级</h2></div><form id="class-create" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" required maxlength="100" placeholder="例如：高三(1)班"></label><label class="field">学年 / 学期<input name="term" maxlength="100" placeholder="例如：2026—2027 第一学期"></label><button class="btn primary" type="submit">建立班级并录入名单</button></form></section>` +
+    `<section class="card"><div class="card-header"><div><h2>我的班级</h2><p>学号在各班独立使用，同名学生请结合学号核对。</p></div><span class="badge">共 ${classes.length} 个</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索班级<input id="class-list-search" type="search" placeholder="班级名称或学期"></label><label class="inline-check"><input id="class-show-archived" type="checkbox">显示已归档班级</label></div><div id="class-list-results" class="class-grid">${classes.map(c => `<article class="class-tile" data-class-list-row data-search="${escapeHTML(`${c.name} ${c.term || ''}`.toLocaleLowerCase())}" data-archived="${c.archived ? '1' : '0'}" ${c.archived ? 'hidden' : ''}><div class="class-tile-head"><span class="class-monogram" aria-hidden="true">${escapeHTML([...c.name].slice(0,2).join(''))}</span><div class="class-tile-title"><h3><a href="/classes/${c.id}" data-nav>${escapeHTML(c.name)}</a></h3><p class="class-tile-term">${escapeHTML(c.term || '未设置学期')}</p></div>${c.archived ? '<span class="badge">已归档</span>' : '<span class="badge green">使用中</span>'}</div><div class="class-tile-metrics"><div><strong>${numberText(c.student_count)}</strong><span>在班学生</span></div><div><strong>${numberText(c.pending_count)}</strong><span>待处理作业</span></div></div><div class="button-row">${classLink(`/classes/${c.id}`,'管理名单')}${!c.archived ? classLink(`/tasks/new?workflow=1&class=${c.id}`,'布置新作业','soft') : ''}</div></article>`).join('')}</div><div id="class-list-empty" ${classes.some(c => !c.archived) ? 'hidden' : ''}>${empty(classes.length ? '没有使用中的班级' : '先建立第一个班级',classes.length ? '可以显示归档班级，或建立一个新班级。' : '填写上方班级名称，创建后即可直接粘贴或导入学生名单。')}</div></section>` +
+    `<section class="card"><div class="card-header"><div><h2>跨班搜索学生档案</h2><p>按姓名或学号直达任意学生的历次作文、概要、翻译与默写记录。</p></div></div><div class="card-content"><form id="class-global-find-student" class="class-inline-form"><label class="field class-search">学生姓名或学号<input name="q" type="search" required maxlength="120" placeholder="输入姓名、学号或班内编号"></label><button class="btn" type="submit">搜索学生</button></form><div id="class-global-student-results" aria-live="polite" style="margin-top:10px"></div></div></section>`;
 }
 
 function showClassTab(button) {
@@ -241,18 +303,19 @@ function showClassTab(button) {
 }
 function renderClassDetail(data) {
   const members = data.members || [], assignments = data.assignments || [];
-  $('#breadcrumb').textContent = `班级管理 / ${data.name}`;
-  $('#main').innerHTML = heading(data.name,`${data.term || '未设置学期'} · ${members.filter(classMemberActive).length} 位有效在班学生`,`<div class="button-row">${classLink('/classes','返回班级列表')}<button class="btn small" data-class-action="memory-open" data-id="${data.id}">姓名纠错记忆</button></div>`) +
-    `${data.archived ? '<div class="notice warn class-spacing">班级已归档，可查看历史。恢复班级后可以继续管理名单和布置任务。</div>' : ''}` +
+  const activeCount = members.filter(classMemberActive).length;
+  $('#breadcrumb').textContent = `班级与学生 / ${data.name}`;
+  $('#main').innerHTML = heading(data.name,`${data.term || '未设置学期'} · ${activeCount} 位有效在班学生`,`<div class="button-row">${!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'为本班新建作业','primary') : ''}<button class="btn small" data-class-action="memory-open" data-id="${data.id}">姓名纠错记忆</button>${classLink('/classes','返回班级列表')}</div>`) +
+    `${data.archived ? '<div class="notice warn class-spacing">班级已归档，可查看历史。恢复班级后可以继续管理名单和布置作业。</div>' : ''}` +
     `<details class="card"><summary class="class-details-summary">班级设置</summary><form id="class-settings" class="card-content class-inline-form" data-class-dirty><label class="field">班级名称<input name="name" value="${escapeHTML(data.name)}" required maxlength="100"></label><label class="field">学年 / 学期<input name="term" value="${escapeHTML(data.term || '')}" maxlength="100"></label><button class="btn" type="submit">保存设置</button><button type="button" class="btn ${data.archived ? '' : 'danger'}" data-class-action="archive">${data.archived ? '恢复班级' : '归档班级'}</button></form></details>` +
-    `<div class="class-tabs" role="tablist" aria-label="班级视图"><button class="btn primary" role="tab" aria-selected="true" aria-controls="class-roster-panel" id="class-roster-tab" data-class-action="tab" data-panel="roster">学生名册（${members.filter(classMemberActive).length}）</button><button class="btn" role="tab" aria-selected="false" aria-controls="class-assignments-panel" id="class-assignments-tab" data-class-action="tab" data-panel="assignments">班级任务（${assignments.length}）</button></div>` +
-    `<div id="class-roster-panel" role="tabpanel" aria-labelledby="class-roster-tab">${!data.archived ? classImportHTML() + classAddHTML() : ''}<section class="card"><div class="card-header"><h2>学生名册</h2><span class="badge">固定学生档案 · 保留历史</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索学生<input id="class-member-search" type="search" placeholder="姓名或班内编号"></label><label class="inline-check"><input id="class-show-former" type="checkbox">显示已退出成员</label></div><div class="table-wrap"><table><thead><tr><th>班内编号</th><th>姓名</th><th>状态</th><th>操作</th></tr></thead><tbody>${members.map(m => `<tr data-class-member-row data-search="${escapeHTML(`${m.student_code} ${m.name}`.toLocaleLowerCase())}" data-active="${m.active ? '1' : '0'}" ${m.active ? '' : 'hidden'}><td>${escapeHTML(m.student_code)}</td><td><a href="/students/${m.student_id}" data-nav><strong>${escapeHTML(m.name)}</strong></a></td><td><span class="badge ${classMemberActive(m) ? 'green' : ''}">${!m.active ? '已退出' : classMemberActive(m) ? '在班' : '档案已停用'}</span></td><td><div class="button-row">${classLink(`/students/${m.student_id}`,'历史作业')}${classMemberActive(m) && !data.archived ? `<button class="btn small" data-class-action="member-edit" data-id="${m.id}">改编号 / 转班</button>` : ''}${m.active && !data.archived ? `<button class="btn small danger" data-class-action="leave" data-id="${m.id}">退出班级</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div><div id="class-member-empty" ${members.some(m => m.active) ? 'hidden' : ''}>${empty('没有符合条件的学生','导入名单或添加已有学生；已退出学生可通过上方选项查看。')}</div></section></div>` +
-    `<div id="class-assignments-panel" role="tabpanel" aria-labelledby="class-assignments-tab" hidden><section class="card"><div class="card-header"><div><h2>已布置任务</h2><p>任务名单保留布置时的身份，转班和改名不会改写旧成绩。</p></div>${classLink('/assignments','查看全部作业')}</div>${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>任务</th><th>应交 / 已交</th><th>批改状态与识别情况</th><th>布置日期</th><th>操作</th></tr></thead><tbody>${assignments.map(a => { const c = a.counts || a; return `<tr><td><strong>${escapeHTML(a.task_name || a.name)}</strong></td><td>${numberText(c.expected)} / ${numberText(c.submitted)}</td><td>${classTaskStatus(c,a.id)}</td><td>${dateText(a.created_at)}</td><td>${classLink(`/assignments/${a.id}${c.attention_submissions?'?view=attention':''}`,c.attention_submissions?'查看待核对答卷':'查看名单 / 成绩','primary')}</td></tr>`; }).join('')}</tbody></table></div>` : empty('还没有班级任务','打开一个默写任务，选择本班即可布置。',classLink('/tasks','前往标准答案与布置'))}</section></div>`;
+    `<div class="class-tabs" role="tablist" aria-label="班级视图"><button class="btn primary" role="tab" aria-selected="true" aria-controls="class-roster-panel" id="class-roster-tab" data-class-action="tab" data-panel="roster">学生名册（${activeCount}）</button><button class="btn" role="tab" aria-selected="false" aria-controls="class-assignments-panel" id="class-assignments-tab" data-class-action="tab" data-panel="assignments">班级作业（${assignments.length}）</button></div>` +
+    `<div id="class-roster-panel" role="tabpanel" aria-labelledby="class-roster-tab">${!data.archived ? classImportHTML(activeCount === 0) + classAddHTML() : ''}<section class="card"><div class="card-header"><h2>学生名册</h2><span class="badge">固定学生档案 · 保留历史</span></div><div class="card-content class-toolbar"><label class="field class-search">搜索学生<input id="class-member-search" type="search" placeholder="姓名或班内编号"></label><label class="inline-check"><input id="class-show-former" type="checkbox">显示已退出成员</label></div><div class="table-wrap"><table><thead><tr><th>班内编号</th><th>姓名</th><th>状态</th><th>操作</th></tr></thead><tbody>${members.map(m => `<tr data-class-member-row data-search="${escapeHTML(`${m.student_code} ${m.name}`.toLocaleLowerCase())}" data-active="${m.active ? '1' : '0'}" ${m.active ? '' : 'hidden'}><td>${escapeHTML(m.student_code)}</td><td><a href="/students/${m.student_id}" data-nav><strong>${escapeHTML(m.name)}</strong></a></td><td><span class="badge ${classMemberActive(m) ? 'green' : ''}">${!m.active ? '已退出' : classMemberActive(m) ? '在班' : '档案已停用'}</span></td><td><div class="button-row">${classLink(`/students/${m.student_id}`,'历史作业')}${classMemberActive(m) && !data.archived ? `<button class="btn small" data-class-action="member-edit" data-id="${m.id}">改编号 / 转班</button>` : ''}${m.active && !data.archived ? `<button class="btn small danger" data-class-action="leave" data-id="${m.id}">退出班级</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div><div id="class-member-empty" ${members.some(m => m.active) ? 'hidden' : ''}>${empty('还没有学生名单','可直接在上方「批量录入名单」粘贴或导入 Excel，也可以单个添加学生。')}</div></section></div>` +
+    `<div id="class-assignments-panel" role="tabpanel" aria-labelledby="class-assignments-tab" hidden><section class="card"><div class="card-header"><div><h2>已布置作业</h2><p>作业名单保留布置时的身份，转班和改名不会改写旧成绩。</p></div><div class="button-row">${!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'新建并布置作业','primary') : ''}${classLink('/assignments','查看全部作业')}</div></div>${assignments.length ? `<div class="table-wrap"><table><thead><tr><th>作业</th><th>应交 / 已交</th><th>批改状态与识别情况</th><th>布置日期</th><th>操作</th></tr></thead><tbody>${assignments.map(a => { const c = a.counts || a; return `<tr><td><strong>${escapeHTML(a.task_name || a.name)}</strong></td><td>${numberText(c.expected)} / ${numberText(c.submitted)}</td><td>${classTaskStatus(c,a.id)}</td><td>${dateText(a.created_at)}</td><td>${classLink(`/assignments/${a.id}${c.attention_submissions?'?view=attention':''}`,c.attention_submissions?'查看待核对答卷':'查看名单 / 成绩','primary')}</td></tr>`; }).join('')}</tbody></table></div>` : empty('本班还没有已布置的作业','点击下方按钮即可直接为本班新建概要写作、作文、中译英或默写作业。',!data.archived ? classLink(`/tasks/new?workflow=1&class=${data.id}`,'为本班新建并布置作业','primary') : classLink('/assignments','查看全部作业'))}</section></div>`;
   if(new URLSearchParams(location.search).get('panel')==='assignments')showClassTab($('#class-assignments-tab'));
 }
 
-function classImportHTML() {
-  return `<details class="card" open><summary class="class-details-summary">批量录入名单</summary><form id="class-import" class="card-content form-grid" data-class-dirty><p class="muted tiny">直接选择 Excel（.xlsx）名单，或粘贴“班内编号、姓名”两列；也支持 CSV。编号按文本保留，001 不会变为 1；每批最多 1000 行，文件不超过 2 MB。已有同编号同姓名跳过，同编号不同姓名须先处理。</p><label class="field">粘贴名单<textarea name="text" id="class-import-text" rows="4" placeholder="编号&#9;姓名&#10;001&#9;张同学&#10;002&#9;李同学"></textarea></label><label class="field">选择 Excel（.xlsx）或 CSV 文件<input type="file" id="class-import-file" name="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><label class="field">Excel 工作表<select id="class-import-sheet" name="sheet_name" disabled><option value="">预览后可选择工作表（默认首个可见工作表）</option></select></label><p class="muted tiny">粘贴与文件二选一。Excel 预览后可切换工作表，再重新预览。CSV 支持 UTF-8 / GB18030；旧版 .xls 请另存为 .xlsx。含明确“编号 / 学号、姓名”表头的多列名单会自动匹配，其他列不导入；有多个候选列时再手动指定。</p><details><summary>列顺序 / 多列名单设置</summary><div class="class-inline-form class-spacing"><label class="inline-check"><input name="mapping" id="class-import-mapping" type="checkbox">手动指定列</label><label class="field">编号在第几列<input name="code_column" id="class-import-code-column" type="number" value="1" min="1" max="50" step="1"></label><label class="field">姓名在第几列<input name="name_column" id="class-import-name-column" type="number" value="2" min="1" max="50" step="1"></label><label class="field">第一行处理<select name="has_header" id="class-import-header"><option value="auto">自动识别常见表头</option><option value="true">首行是标题，跳过</option><option value="false">首行就是学生，保留</option></select></label></div></details><div class="button-row"><button class="btn" type="submit">预览名单</button><span class="muted tiny">预览不会写入名册</span></div><div id="class-import-preview" aria-live="polite"></div></form></details>`;
+function classImportHTML(openByDefault = false) {
+  return `<details class="card" ${openByDefault ? 'open' : ''}><summary class="class-details-summary">批量录入名单${openByDefault ? ' <span class="badge blue">推荐：粘贴或导入 Excel</span>' : ' <span class="tiny muted">支持直接粘贴或上传 .xlsx / .csv</span>'}</summary><form id="class-import" class="card-content form-grid" data-class-dirty><div class="tc-mode-tabs" role="group" aria-label="名单录入方式"><button type="button" class="tc-mode-tab" data-import-mode="paste" aria-pressed="true">直接粘贴名单</button><button type="button" class="tc-mode-tab" data-import-mode="file" aria-pressed="false">上传 Excel / CSV</button></div><p class="muted tiny">保留前导零（如 001），自动跳过同号同名；多列表格会自动识别「学号/编号、姓名」列。</p><div id="class-import-paste-box"><label class="field">粘贴“班内编号、姓名”两列（支持直接从 Excel 或微信复制）<textarea name="text" id="class-import-text" rows="4" placeholder="01&#9;陈明&#10;02&#9;林雪"></textarea></label></div><div id="class-import-file-box" hidden><label class="field">选择 Excel（.xlsx）或 CSV 文件（≤2 MB）<input type="file" id="class-import-file" name="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><label class="field" id="class-import-sheet-wrap" hidden>Excel 工作表<select id="class-import-sheet" name="sheet_name" disabled><option value="">默认首个可见工作表</option></select></label></div><details><summary class="tiny muted" style="cursor:pointer">高级：手动指定列顺序或首行表头</summary><div class="class-inline-form class-spacing"><label class="inline-check"><input name="mapping" id="class-import-mapping" type="checkbox">手动指定列</label><label class="field">编号在第几列<input name="code_column" id="class-import-code-column" type="number" value="1" min="1" max="50" step="1"></label><label class="field">姓名在第几列<input name="name_column" id="class-import-name-column" type="number" value="2" min="1" max="50" step="1"></label><label class="field">第一行处理<select name="has_header" id="class-import-header"><option value="auto">自动识别常见表头</option><option value="true">首行是标题，跳过</option><option value="false">首行就是学生，保留</option></select></label></div></details><div class="button-row"><button class="btn primary" type="submit">预览名单</button><span class="muted tiny">预览确认无冲突后再写入名册</span></div><div id="class-import-preview" aria-live="polite"></div></form></details>`;
 }
 
 function classAddHTML() {
@@ -261,15 +324,17 @@ function classAddHTML() {
 
 function classPreview(data) {
   classUI.importPreview = data;
-  const sheet = $('#class-import-sheet');
+  const sheet = $('#class-import-sheet'), sheetWrap = $('#class-import-sheet-wrap');
   if (data.sheet_names) {
     sheet.innerHTML = data.sheet_names.map(name => `<option value="${escapeHTML(name)}">${escapeHTML(name)}</option>`).join('');
     sheet.value = data.sheet_name;
     sheet.disabled = false;
+    if (sheetWrap) sheetWrap.hidden = data.sheet_names.length <= 1;
     classUI.importSource.sheet_name = data.sheet_name;
   } else {
-    sheet.innerHTML = '<option value="">仅 Excel 文件需要选择工作表</option>';
+    sheet.innerHTML = '<option value="">默认首个可见工作表</option>';
     sheet.disabled = true;
+    if (sheetWrap) sheetWrap.hidden = true;
   }
   const errors = data.errors || [], rows = data.rows || [];
   let columnNotice = '';
@@ -333,16 +398,21 @@ function renderBatchPhotos() {
   if (!target) return;
   const summary = classUI.batchSummary;
   if ($('#photo-archive-count')) $('#photo-archive-count').textContent=`（${classUI.batchPhotos.length} 张）`;
-  if ($('#batch-match-summary')) $('#batch-match-summary').textContent = summary ? `已匹配 ${numberText(summary.matched)} 人 · 剩余未匹配学生 ${numberText(summary.remaining_students)} 人 · 自动处理中 ${numberText(summary.processing_photos || 0)} 张 · 待确认归属照片 ${numberText(Math.max(0, summary.pending - (summary.processing_photos || 0)))} 张 · 精确 ${numberText(summary.exact)} · 学号栏 ${numberText(summary.band || 0)} · 推断 ${numberText(summary.inferred)} · 记忆 ${numberText(summary.memory)} · 疑似重复 ${numberText(summary.duplicate)} · 已排除 ${numberText(summary.excluded)}` : '';
+  if ($('#batch-match-summary')) $('#batch-match-summary').innerHTML=summary?`<span class="batch-summary"><strong>已关联 ${numberText(summary.matched)} 人</strong><span>待确认 ${numberText(Math.max(0,summary.pending-(summary.processing_photos||0)))} 张</span><span>处理中 ${numberText(summary.processing_photos||0)} 张</span><span>失败 ${classUI.batchPhotos.filter(p=>p.status==='error').length} 张</span></span><details class="tiny"><summary>查看匹配依据与名单统计</summary>未匹配学生 ${numberText(summary.remaining_students)} 人 · 精确 ${numberText(summary.exact)} · 学号栏 ${numberText(summary.band||0)} · 推断 ${numberText(summary.inferred)} · 记忆 ${numberText(summary.memory)} · 疑似重复 ${numberText(summary.duplicate)} · 排除 ${numberText(summary.excluded)}</details>`:'';
+  const photoState=p=>p.excluded?'excluded':p.processing_identity||p.status==='identifying'?'processing':p.submission_id?'linked':p.status==='error'?'error':'pending';
+  const selected=classUI.photoFilter||'all';
+  const visible=classUI.batchPhotos.filter(p=>selected==='all'||photoState(p)===selected);
+  const quickBest = quickConfirmablePhotos();
+  const filters='<div class="batch-filters" role="group" aria-label="照片状态筛选">'+Object.entries({all:'全部',pending:'待确认',linked:'已关联',processing:'处理中',error:'失败',excluded:'已排除'}).map(([key,label])=>`<button type="button" class="btn small" data-photo-filter="${key}" aria-pressed="${selected===key}">${label}</button>`).join('')+(quickBest.length?`<button type="button" class="btn small primary" data-batch-confirm-all-best ${state.busy?'disabled':''}>一键确认唯一候选（${quickBest.length} 张）</button>`:'')+'</div>';
   const labels = {uploaded:'待识别',identifying:'处理中',identified:'待确认归属',error:'识别失败',confirmed:'已确认'};
-  target.innerHTML = classUI.batchPhotos.length ? `<div class="batch-grid">${classUI.batchPhotos.map(photo => {
+  target.innerHTML = filters+(visible.length ? `<div class="batch-grid">${visible.map(photo => {
     if (photo.excluded) return `<article class="batch-photo"><strong>照片 #${photo.id} · 已排除</strong><p class="tiny muted">不参与匹配、批改和异常统计，原图保留。</p><a href="${escapeHTML(photo.url)}" target="_blank" rel="noreferrer">查看原图</a> <button class="btn small" data-class-action="batch-restore" data-id="${photo.id}">恢复照片</button></article>`;
     if (photo.processing_identity) return `<article class="batch-photo" data-batch-photo="${photo.id}"><strong>照片 #${photo.id}</strong> <span class="badge blue">${photo.status === 'identified' ? '等待系统统一匹配' : photo.status === 'identifying' ? '正在识别' : photo.status === 'error' ? '等待本批处理结束' : '排队处理中'}</span><p class="tiny muted">系统会自动匹配学生，暂不需要老师选择。</p><a href="${escapeHTML(photo.url)}" target="_blank" rel="noreferrer">查看原图</a></article>`;
     const student = (photo.submission_id && classUI.data.students.find(s => s.submission_id === photo.submission_id)) || classUI.data.students.find(s => s.id === photo.suggested_student_id);
     const scoreHTML = photo.submission_id ? `<div class="batch-photo-score"><strong>${photo.score == null ? '尚未出成绩' : `${photo.is_final ? '最终成绩' : '暂定成绩'} ${numberText(photo.score)} / ${numberText(photo.total_points)}`}</strong>${photo.grading_source ? `<span class="muted tiny">${escapeHTML(photo.grading_source)}</span>` : ''}${recognitionHTML({...photo,id:photo.submission_id},'assignment')}</div>` : '';
     const evidence = `<a href="${escapeHTML(photo.url)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(photo.url)}" alt="照片 #${photo.id} 原图" loading="lazy"></a><p class="batch-text">${escapeHTML(photo.evidence_loaded===false ? '展开后读取已保存的识别文字。' : photo.identified_text || '尚无识别文字。')}</p>`;
-    return `<article class="batch-photo" data-batch-photo="${photo.id}"><div><strong>照片 #${photo.id}</strong> <span class="muted tiny">${photo.answer_layout === 'separate' ? '独立答题卡' : '原文作答'}</span> <span class="badge ${photo.submission_id ? 'green' : 'amber'}">${labels[photo.status] || '待处理'}</span></div>${photo.submission_id && student ? `<a class="batch-student" href="/students/${student.student_id}" data-nav><span>关联学生</span><strong>${escapeHTML(student.name)}</strong><span>学号 ${escapeHTML(student.student_code)}</span></a>` : ''}${scoreHTML}${identityMatchHTML(photo)}${!photo.submission_id?identityEvidenceHTML(photo):''}${photo.submission_id ? `<details><summary>查看照片与识别原文</summary>${evidence}</details>` : ''}${!photo.submission_id && student ? `<p class="tiny">建议核对：${escapeHTML(student.student_code)} ${escapeHTML(student.name)}</p>` : ''}${photo.error ? `<p class="notice error">${escapeHTML(photo.error)}</p>` : ''}<div class="button-row">${!photo.submission_id ? `<button class="btn small" data-class-action="batch-identify" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>${photo.status === "identified" ? "继续处理" : "重试识别"}</button><button class="btn small primary" data-class-action="batch-confirm" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>选择学生</button><button class="btn small" data-class-action="batch-exclude" data-id="${photo.id}">排除本张</button>` : classLink(`/submissions/${photo.submission_id}`,'查看成绩 / 改判 →')}${inferredPhoto(photo) ? `<button class="btn small" data-class-action="batch-reassign" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>更正机器归属</button>` : ''}</div></article>`;
-  }).join('')}</div>` : '<span class="muted">尚未上传照片。</span>';
+    return `<article class="batch-photo" data-batch-photo="${photo.id}"><div><strong>照片 #${photo.id}</strong> <span class="muted tiny">${photo.answer_layout === 'separate' ? '独立答题卡' : '原文作答'}</span> <span class="badge ${photo.submission_id ? 'green' : 'amber'}">${labels[photo.status] || '待处理'}</span></div>${photo.submission_id && student ? `<a class="batch-student" href="/students/${student.student_id}" data-nav><span>关联学生</span><strong>${escapeHTML(student.name)}</strong><span>学号 ${escapeHTML(student.student_code)}</span></a>` : ''}${scoreHTML}${photo.submission_id?identityMatchHTML(photo):''}${!photo.submission_id?identityEvidenceHTML(photo):''}${photo.submission_id ? `<details><summary>查看照片与识别原文</summary>${evidence}</details>` : ''}${!photo.submission_id && student ? `<p class="tiny">建议核对：${escapeHTML(student.student_code)} ${escapeHTML(student.name)}</p>` : ''}${photo.error ? `<p class="notice error">${escapeHTML(photo.error)}</p>` : ''}<div class="button-row">${!photo.submission_id ? `<button class="btn small" data-class-action="batch-identify" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>${photo.status === "identified" ? "继续处理" : "重试识别"}</button><button class="btn small primary" data-class-action="batch-confirm" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>选择学生</button><button class="btn small" data-class-action="batch-exclude" data-id="${photo.id}">排除本张</button>` : classLink(`/submissions/${photo.submission_id}`,'查看成绩 / 改判 →')}${inferredPhoto(photo) ? `<button class="btn small" data-class-action="batch-reassign" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>更正机器归属</button>` : ''}</div></article>`;
+  }).join('')}</div>` : '<span class="muted">没有符合筛选的照片。</span>');
 }
 
 function renderAttention(data) {classUI.workbenchReadError='';classUI.attention=data;if(!hasListInteraction()&&!document.activeElement?.closest('#attention-results')){Workspace.attention(data);Workspace.updateExceptionDetails(data.summary);}}
@@ -379,7 +449,10 @@ function renderGradingJob(job) {
   const layout = $('#batch-answer-layout'); if (layout) layout.disabled = !!unfinished||state.busy;
   const start = $('[data-class-action=batch-start]');
   if (start) { start.disabled = !!active; start.textContent = active ? '后台处理中' : job && ['interrupted','failed'].includes(job.state) ? '继续后台批改' : '处理已上传照片'; }
-  panel.innerHTML = !job ? '<p class="tiny muted">照片上传结束后可离开页面；本机服务需保持运行。</p>' : `<div class="notice ${job.ai_incomplete || job.errors?.length || job.state === 'interrupted' || job.state === 'failed' ? 'warn' : ''}"><strong>${escapeHTML(({queued:'本批等待处理',running:'本批处理中',interrupted:'本批处理已中断',failed:'本批任务失败',done:job.ai_incomplete?'AI 复核未完成，请查看原因':job.errors?.length?'本批处理结束，部分项目失败':'本批处理完成，查看成绩'})[job.state] || job.state)}</strong>${job.total ? ` · ${escapeHTML(({identifying:'识别学生',matching:'匹配名单',identity_review:'AI 复核归属（张）',grading:'自动计分',ai_review:'AI 检查答卷（份）'})[job.stage] || '')} ${numberText(job.completed)} / ${numberText(job.total)}` : ''}<br>${job.state==='done'&&!job.total?'本次没有新增待批改答卷。全班完成情况见上方汇总。':escapeHTML(job.message)}${active ? '<br>可以离开本页面，本机服务开启时继续处理。' : ''}${job.state === 'interrupted' || job.state === 'failed' ? '<br>请先继续本次任务，结束后再上传新照片。' : ''}${job.errors?.length ? `<br>${job.errors.length} 项处理失败，原图已保留；可在全班异常中核对。` : ''}</div>`;
+  let doneTitle = job?.errors?.length ? '本批处理结束，部分项目失败' : '本批处理完成，查看成绩';
+  if (job?.ai_incomplete) doneTitle = 'AI 复核未完成，请查看原因';
+  else if (job?.ai_failed_questions) doneTitle = `AI 复核已完成（有 ${numberText(job.ai_failed_questions)} 题复读异常，可重试或对照原图）`;
+  panel.innerHTML = !job ? '<p class="tiny muted">照片上传结束后可离开页面；本机服务需保持运行。</p>' : `<div class="notice ${job.ai_incomplete || job.ai_failed_questions || job.errors?.length || job.state === 'interrupted' || job.state === 'failed' ? 'warn' : ''}"><strong>${escapeHTML(({queued:'本批等待处理',running:'本批处理中',interrupted:'本批处理已中断',failed:'本批任务失败',done:doneTitle})[job.state] || job.state)}</strong>${job.total ? ` · ${escapeHTML(({identifying:'识别学生',matching:'匹配名单',identity_review:'AI 复核归属（张）',grading:'自动计分',ai_review:'AI 检查答卷（份）'})[job.stage] || '')} ${numberText(job.completed)} / ${numberText(job.total)}` : ''}<br>${job.state==='done'&&!job.total?'本次没有新增待批改答卷。全班完成情况见上方汇总。':escapeHTML(job.message)}${active ? '<br>可以离开本页面，本机服务开启时继续处理。' : ''}${job.state === 'interrupted' || job.state === 'failed' ? '<br>请先继续本次任务，结束后再上传新照片。' : ''}${job.errors?.length ? `<br>${job.errors.length} 项处理失败，原图已保留；可在全班异常中核对。` : ''}</div>`;
   if(job?.state==='done')panel.insertAdjacentHTML('beforeend',`<a class="btn" data-nav href="/assignments/${classUI.data.id}?tab=grades">查看成绩</a>`);
   if(classUI.refreshPending)panel.insertAdjacentHTML('beforeend','<p class="tiny muted" role="status">批改进度已更新，结束当前操作后自动刷新名单。</p>');
   if(classUI.photoReadError)panel.insertAdjacentHTML('beforeend',`<p class="notice warn">照片列表暂时无法获取，正在重新读取；不必重复上传。${escapeHTML(classUI.photoReadError)}</p>`);
@@ -540,9 +613,10 @@ document.addEventListener('change', async event => {
   const form = event.target.closest('[data-class-dirty]');
   if (form) { state.newTaskDirty = true; form.dataset.modified = '1'; }
   if (event.target.id === 'class-import-file') {
-    const sheet = $('#class-import-sheet');
-    sheet.innerHTML = '<option value="">预览后可选择工作表（默认首个可见工作表）</option>';
+    const sheet = $('#class-import-sheet'), sheetWrap = $('#class-import-sheet-wrap');
+    sheet.innerHTML = '<option value="">默认首个可见工作表</option>';
     sheet.disabled = true;
+    if (sheetWrap) sheetWrap.hidden = true;
   }
   if (event.target.id.startsWith('class-import-') && event.target.id !== 'class-import-preview') {
     classUI.importSource = null; classUI.importPreview = null;
@@ -573,7 +647,7 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.id.startsWith('class-')) return;
   event.preventDefault();
-  if (!['class-import','class-find-student','class-assignment-find'].includes(form.id) && !classBeforeReplace(form)) return;
+  if (!['class-import','class-find-student','class-assignment-find','class-global-find-student'].includes(form.id) && !classBeforeReplace(form)) return;
   await classAction($('button[type="submit"]',form),async () => {
     const value = name => form.elements[name]?.value.trim();
     if (form.id === 'class-batch-confirm' || form.id === 'class-batch-reassign') {
@@ -627,6 +701,14 @@ document.addEventListener('submit', async event => {
       if (form.elements.mapping.checked) classUI.importSource.mapping = {code_column:Number(value('code_column'))-1,name_column:Number(value('name_column'))-1};
       if (value('has_header') !== 'auto') classUI.importSource.has_header = value('has_header') === 'true';
       classPreview(await classImportRequest(false));
+    } else if (form.id === 'class-global-find-student') {
+      const path = location.pathname, results = await api(`/api/students?q=${encodeURIComponent(value('q'))}`);
+      if (path === location.pathname) {
+        const host = $('#class-global-student-results');
+        if (host) host.innerHTML = results.students?.length
+          ? `<div class="class-student-results">${results.students.map(s => `<div class="class-student-result"><div><strong>${escapeHTML(s.name)}</strong><span class="muted tiny">　档案 #${s.id}${s.school_code ? ` · 校级学号 ${escapeHTML(s.school_code)}` : ''}</span></div><div class="button-row">${classLink(`/students/${s.id}`,'查看历次作业 →','primary')}</div></div>`).join('')}</div>`
+          : '<div class="notice">没有找到匹配的学生档案。</div>';
+      }
     } else if (form.id === 'class-find-student' || form.id === 'class-assignment-find') {
       const path = location.pathname, results = await api(`/api/students?q=${encodeURIComponent(value('q'))}`);
       if (path === location.pathname) classStudentResults(results,form.id === 'class-assignment-find');
@@ -753,3 +835,19 @@ document.addEventListener('click', async event => {
   if ($('#batch-photo-queue')) renderBatchPhotos();
 });
 
+
+document.addEventListener('click',event=>{
+  const modeBtn=event.target.closest('[data-import-mode]');
+  if(modeBtn){
+    const mode=modeBtn.dataset.importMode;
+    $$('[data-import-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b===modeBtn)));
+    if($('#class-import-paste-box'))$('#class-import-paste-box').hidden=mode!=='paste';
+    if($('#class-import-file-box'))$('#class-import-file-box').hidden=mode!=='file';
+    if(mode==='paste'&&$('#class-import-file'))$('#class-import-file').value='';
+    if(mode==='file'&&$('#class-import-text'))$('#class-import-text').value='';
+    classUI.importSource=null;classUI.importPreview=null;
+    if($('#class-import-preview'))$('#class-import-preview').innerHTML='';
+    return;
+  }
+  const b=event.target.closest('[data-photo-filter]');if(b){classUI.photoFilter=b.dataset.photoFilter;renderBatchPhotos();}
+});

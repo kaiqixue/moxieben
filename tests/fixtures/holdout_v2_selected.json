@@ -1,0 +1,454 @@
+[
+  {
+    "case_id": 2,
+    "question": {
+      "answer": "",
+      "context": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+      "id": 2,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 2,
+      "translation_requirements": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "text": "Write a formal email to the director of the science centre."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "text": "Request a group tour on 8 April, state your group size, and ask whether the tour is available in English."
+          },
+          {
+            "requirement_id": "p3",
+            "role": "required",
+            "text": "Include a polite greeting and closing."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "I am writing to request a group tour of your science centre on 8 April. There will be 18 students in our group. Could you please tell us whether the tour is available in English?\n\nYours faithfully,\nLi Hua",
+    "raw_response": "{\"scores\":{\"language\":10.0,\"organization\":4.0},\"reasons\":{\"language\":\"未发现可指出的语法或词汇错误；句子结构完整，用词准确，符合正式邮件语体。\",\"organization\":\"正文请求、人数说明和询问条理清楚，结尾敬语及署名格式正确；但缺少收件人称呼（如Dear Director），属于明确的邮件格式缺失。\"},\"content_assessment\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0.0,\"evidence\":\"I am writing to request a group tour of your science centre on 8 April.\",\"reason\":\"以正式邮件形式向科学中心主任提出团体参观请求，目的和对象明确。\"},{\"requirement_id\":\"p2\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0.0,\"evidence\":\"I am writing to request a group tour of your science centre on 8 April. There will be 18 students in our group. Could you please tell us whether the tour is available in English?\",\"reason\":\"三项子任务全部完成：请求4月8日团体参观、说明人数18人、询问是否有英语导览。\"},{\"requirement_id\":\"p3\",\"verdict\":\"partial\",\"kind\":\"omission\",\"deduction\":1.0,\"evidence\":\"Yours faithfully, Li Hua\",\"reason\":\"结尾敬语和署名已完成，但缺少礼貌称呼（greeting），仅完成该项的一部分。\"}],\"feedback\":[{\"kind\":\"organization\",\"requirement_id\":\"p3\",\"quote\":\"I am writing to request a group tour of your science centre on 8 April.\",\"explanation\":\"正式邮件开头缺少对收件人的称呼，正文直接开始。\",\"suggestion\":\"在正文前加称呼，如Dear Director,。\"}],\"priority_action\":\"补充邮件称呼（如Dear Director,），使正式邮件的开头格式完整。\"}",
+    "raw_sha256": "fcf3299fb582508e025de581cca2b022bcd71b4b9bcc61a06f8f70f553c1dd8d"
+  },
+  {
+    "case_id": 3,
+    "question": {
+      "answer": "",
+      "context": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+      "id": 3,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 3,
+      "translation_requirements": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write a formal email to the director of the science centre. Request a group tour on 8 April, state your group size, and ask whether the tour is available in English. Include a polite greeting and closing.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "text": "Write a formal email to the director of the science centre."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "text": "Request a group tour on 8 April, state your group size, and ask whether the tour is available in English."
+          },
+          {
+            "requirement_id": "p3",
+            "role": "required",
+            "text": "Include a polite greeting and closing."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Dear Director,\n\nI am writing to request a group tour of your science centre on 8 April. There will be 18 students in our group. Could you please tell us whether the tour is available in English?\n\nYours faithfully,\nLi Hua",
+    "raw_response": "{\"scores\":{\"language\":10.0,\"organization\":5.0},\"reasons\":{\"language\":\"全文语法、用词和拼写均正确，句式与措辞符合正式邮件要求，未发现可指出的语言错误。\",\"organization\":\"邮件结构完整、顺序自然：开头有称呼，正文依次提出参观请求、说明人数、询问英语导览，结尾有正式落款；指代与衔接清楚，无独立篇章问题。\"},\"content_assessment\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0.0,\"evidence\":\"I am writing to request a group tour of your science centre on 8 April.\",\"reason\":\"明确以正式邮件形式写给science centre的主任（Dear Director），收件对象与文体均符合要求。\"},{\"requirement_id\":\"p2\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0.0,\"evidence\":\"request a group tour of your science centre on 8 April. There will be 18 students in our group. Could you please tell us whether the tour is available in English?\",\"reason\":\"三项信息均完整覆盖：请求4月8日的团体参观、说明人数18人、询问是否有英语导览。\"},{\"requirement_id\":\"p3\",\"verdict\":\"met\",\"kind\":\"none\",\"deduction\":0.0,\"evidence\":\"Dear Director, ... Yours faithfully, Li Hua\",\"reason\":\"有礼貌称呼Dear Director，结尾用正式邮件落款Yours faithfully并署名，符合要求。\"}],\"feedback\":\"邮件内容完整、语言准确、结构正式得体，三项任务要求均已达成，无需扣分。\",\"priority_action\":\"可保持现有写法；若想进一步提升，可在请求后补一句简短礼貌的期待回复语，如“I look forward to your reply.”，但这属于可选润色，不影响得分。\",\"comments\":[{\"kind\":\"suggestion\",\"requirement_id\":null,\"quote\":\"Could you please tell us whether the tour is available in English?\",\"explanation\":\"该句已礼貌且清楚地完成询问，属于可选润色范围。\",\"suggestion\":\"可保持不变；如需更充实，可在结尾前加一句“I look forward to your reply.”，但不作为错误。\"}]}",
+    "raw_sha256": "cc238e586702d4f9ad68ecba3bfd3e45ae2a4294ee857a81e9db25944fbcd3f8"
+  },
+  {
+    "case_id": 5,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 5,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。",
+      "task_id": 5,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-translation-meaning-points-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "Despite a whole night of heavy rain, the volunteers showed up on schedule the next day and went ahead with the cleanup as planned.",
+    "raw_response": "{\"scores\":{\"grammar\":1.0,\"expression\":1.0},\"reasons\":{\"grammar\":\"未发现时态、主谓一致、动词形式或词形错误；'showed up'、'went ahead' 与主语 the volunteers 一致，'a whole night of heavy rain' 结构正确。\",\"expression\":\"用词与搭配自然：'Despite' 引出让步、'showed up on schedule'、'went ahead with the cleanup as planned' 均为地道表达；无独立于语法之外的用词或习语问题。\"},\"semantic_points\":[{\"source_quote\":\"虽然大雨持续了一整夜\",\"max_score\":1.0,\"score\":0.9,\"reason\":\"'Despite a whole night of heavy rain' 译出'大雨持续一整夜'的背景与让步关系，'持续'以名词短语 of heavy rain 体现，意义基本准确；未用另写 still，符合不机械要求。\"},{\"source_quote\":\"志愿者们第二天仍按时到达\",\"max_score\":1.0,\"score\":1.0,\"reason\":\"'the volunteers showed up on schedule the next day' 准确译出对象'志愿者们'、时间'第二天'、动作'到达'及'按时'，'仍'由 Despite 让步结构承担，信息完整。\"},{\"source_quote\":\"并没有推迟清理工作\",\"max_score\":1.0,\"score\":1.0,\"reason\":\"'went ahead with the cleanup as planned' 表达未推迟、按计划进行清理，肯定与否定意义对应正确，动作'清理工作'译出。\"}],\"feedback\":\"译文整体忠实、通顺，语法与表达均无错误；语义上仅'持续了一整夜'以名词短语略作压缩，其余信息与逻辑关系完整。\",\"priority_action\":\"可将'虽然大雨持续了一整夜'更显性地表达为 'Although it rained heavily all night long'，以更直接对应'持续'的动词含义；现译已可接受。\"}",
+    "raw_sha256": "2292980717e1cf3bc86f04b6579feb279746cc74908ad3520123fa481987db7e"
+  },
+  {
+    "case_id": 6,
+    "question": {
+      "answer": "",
+      "context": "",
+      "id": 6,
+      "kind": "sentence",
+      "number": 1,
+      "points": 5.0,
+      "scoring_mode": "translation",
+      "source_text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。",
+      "task_id": 6,
+      "translation_requirements": "",
+      "variants": [],
+      "writing_config": {}
+    },
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 34,
+              "start": 0,
+              "text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "虽然大雨持续了一整夜，志愿者们第二天仍按时到达，并没有推迟清理工作。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-translation-meaning-points-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "student_answer": "Although it rained heavily all night, the volunteers arrived on time the next day and did not postponed the cleanup.",
+    "raw_response": "{\"scores\":{\"grammar\":0.5,\"expression\":1.0},\"reasons\":{\"grammar\":\"动词形式错误：'did not postponed'中助动词did后应使用动词原形，最小更正为'did not postpone'。其余主谓一致、时态和词形均正确。\",\"expression\":\"无独立用词或习语错误；'arrived on time'、'cleanup'等表达准确自然，不因上一处语法错误重复扣分。\"},\"semantic_points\":[{\"source_quote\":\"虽然大雨持续了一整夜\",\"max_score\":0.75,\"score\":0.75,\"reason\":\"让步背景'虽然大雨持续了一整夜'译为'Although it rained heavily all night'，意义和让步关系正确。\"},{\"source_quote\":\"志愿者们第二天仍按时到达\",\"max_score\":1.0,\"score\":1.0,\"reason\":\"'志愿者们第二天仍按时到达'译为'the volunteers arrived on time the next day'，动作、对象、时间和'仍'的转折意味均正确。\"},{\"source_quote\":\"并没有推迟清理工作\",\"max_score\":1.25,\"score\":1.0,\"reason\":\"'并没有推迟'译为'did not postponed'，否定意义正确，但postponed形式错误，虽不影响语义理解，仍按语言维度扣分，语义点不重复扣；'清理工作'译为'the cleanup'，对象正确。\"}],\"feedback\":\"整体意义完整，让步关系和否定均译出，逻辑清楚；主要问题是'did not postponed'的动词形式错误，应改为'did not postpone'。\",\"priority_action\":\"将'did not postponed'改为'did not postpone'，注意助动词后使用动词原形。\",\"comments\":[{\"quote\":\"did not postponed\",\"explanation\":\"助动词did后误用过去式，动词形式错误。\",\"suggestion\":\"改为did not postpone。\"}]}",
+    "raw_sha256": "6677e5e03806847d3e5038e22cbe3ae9eed86f76b7decc4da77722e08a3d15ca"
+  }
+]

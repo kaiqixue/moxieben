@@ -1,0 +1,12 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('static/practice.js','utf8'),start=source.indexOf('  function scoreRadar('),end=source.indexOf('  function corrections(',start),context={money:v=>v==null?'—':String(v/100),numberText:v=>String(v)};vm.createContext(context);vm.runInContext(source.slice(start,end),context);
+const p={applicability:'valid',suggested_score_cents:2100,component_scores_cents:{content:900,language:800,organization:400},scoring_dimensions:{content:1000,language:1000,organization:500}},r={prompt_version:'practice-essay-bands-v2',radar_indicators:{relevance:90,development:90,vocabulary:80,grammar:75,variety:80,coherence:85,structure:85}};
+const score=context.scoreRadar(p,r),diagnostic=context.scoreRadar(p,r,true);
+assert.match(score,/作文三维评分雷达图/);assert.match(score,/组织结构/);assert.match(score,/21 \/ 25/);assert.match(score,/data-ratio="90"/);assert.match(score,/data-ratio="80"/);assert.match(diagnostic,/作文七维诊断雷达图/);
+const ids=[... (score+diagnostic).matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
+assert.doesNotMatch(context.scoreRadar({...p,applicability:'stale'},r),/<svg/);
+assert.doesNotMatch(context.scoreRadar({...p,component_scores_cents:{...p.component_scores_cents,language:null}},r),/<svg/);
+assert.match(context.scoreRadar({...p,suggested_score_cents:0,component_scores_cents:{content:0,language:0,organization:0}},r),/data-ratio="0"/);
+assert.match(context.scoreRadar(p,{...r,radar_indicators:{}},false),/作文三维评分雷达图/);
+assert.doesNotMatch(context.scoreRadar(p,{prompt_version:'legacy'},true),/<svg/);
+console.log('Radar checks passed: three scoring axes + independent seven diagnostics; totals, IDs, zero, missing, stale');

@@ -1,5 +1,6 @@
 """PaddleOCR AI Studio Jobs adapter. Never sends reference answers or a roster."""
 import hashlib
+import io
 import json
 import math
 import time
@@ -13,8 +14,48 @@ JOB_URL = 'https://paddleocr.aistudio-app.com/api/v2/ocr/jobs'
 MODEL = 'PaddleOCR-VL-1.6'
 MAX_WAIT = 180
 RESULT_LIMIT = 8 * 1024 * 1024
+UPLOAD_MAX_EDGE = 2200
+UPLOAD_COMPRESS_THRESHOLD = 512 * 1024
 OPTIONS = {'useDocOrientationClassify': True, 'useDocUnwarping': False, 'useChartRecognition': False,
            'useOcrForImageBlock': True, 'markdownIgnoreLabels': []}
+
+
+def _prepare_upload(path):
+    """Compress large phone PNGs to crisp JPEG in memory while preserving aspect ratio for coordinate mapping."""
+    p = Path(path)
+    raw = p.read_bytes()
+    with Image.open(io.BytesIO(raw)) as img:
+        width, height = img.size
+        if len(raw) <= UPLOAD_COMPRESS_THRESHOLD and max(width, height) <= UPLOAD_MAX_EDGE:
+            return raw, 'photo.png', 'image/png', width, height, width, height
+        send_w, send_h = width, height
+        work = img.convert('RGB')
+        if max(width, height) > UPLOAD_MAX_EDGE:
+            scale = UPLOAD_MAX_EDGE / max(width, height)
+            send_w = max(1, round(width * scale))
+            send_h = max(1, round(height * scale))
+            resample = getattr(getattr(Image, 'Resampling', Image), 'LANCZOS', Image.LANCZOS)
+            work = work.resize((send_w, send_h), resample)
+        buf = io.BytesIO()
+        work.save(buf, format='JPEG', quality=86, optimize=True)
+        return buf.getvalue(), 'photo.jpg', 'image/jpeg', width, height, send_w, send_h
+
+
+class _EmptyResult(ValueError):
+    """A completed job returned no usable text."""
+
+
+def _get_with_retry(url, *, retries=2, **kwargs):
+    """Retry idempotent GET calls on transient network/SSL drops without duplicating POST jobs."""
+    for attempt in range(retries + 1):
+        try:
+            return requests.get(url, **kwargs)
+        except requests.Timeout:
+            raise  # ConnectTimeout also inherits ConnectionError. Use the shared retry below.
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            if attempt >= retries:
+                raise
+            time.sleep(1.5)
 
 
 def _check(response):
@@ -48,7 +89,9 @@ def _data(response):
         raise ValueError('PaddleOCR 返回的任务数据格式无效。') from None
 
 
-def _parse_result(raw, width, height):
+def _parse_result(raw, width, height, *, send_width=None, send_height=None):
+    sw = send_width or width
+    sh = send_height or height
     pages = []
     try:
         for line in raw.decode('utf-8-sig').splitlines():
@@ -57,6 +100,8 @@ def _parse_result(raw, width, height):
                 if not isinstance(parsed, list):
                     raise ValueError()
                 pages.extend(parsed)
+        if not pages:
+            raise _EmptyResult()
         if len(pages) != 1:
             raise ValueError()
         page = pages[0]
@@ -65,13 +110,16 @@ def _parse_result(raw, width, height):
             pruned = json.loads(pruned)
         regions = pruned.get('parsing_res_list') or []
         markdown = page.get('markdown', {}).get('text')
+        if markdown is None and not regions:
+            raise _EmptyResult()
         if not isinstance(markdown, str) and not regions:
             raise ValueError()
         angle = pruned.get('doc_preprocessor_res', {}).get('angle', 0)
         if angle == -1:
             angle = 0
         # Paddle rotates counterclockwise before layout detection. Display boxes on the unchanged input.
-        rotated_width, rotated_height = (height, width) if angle in (90, 270) else (width, height)
+        rotated_width, rotated_height = (sh, sw) if angle in (90, 270) else (sw, sh)
+        sx, sy = (width / sw), (height / sh)
         blocks = []
         # Keep non-body regions in place; order body regions by the provider's explicit reading sequence.
         ordered = sorted((r for r in regions if type(r.get('block_order')) is int), key=lambda r: r['block_order'])
@@ -86,12 +134,15 @@ def _parse_result(raw, width, height):
                      all(type(v) in (int, float) and math.isfinite(v) for v in box))
             if not valid or angle not in (0, 90, 180, 270) or not (0 <= box[0] < box[2] <= rotated_width and 0 <= box[1] < box[3] <= rotated_height):
                 box = [0, 0, width, height]
-            elif angle == 90:
-                box = [width-box[3], box[0], width-box[1], box[2]]
-            elif angle == 180:
-                box = [width-box[2], height-box[3], width-box[0], height-box[1]]
-            elif angle == 270:
-                box = [box[1], height-box[2], box[3], height-box[0]]
+            else:
+                if angle == 90:
+                    box = [sw - box[3], box[0], sw - box[1], box[2]]
+                elif angle == 180:
+                    box = [sw - box[2], sh - box[3], sw - box[0], sh - box[1]]
+                elif angle == 270:
+                    box = [box[1], sh - box[2], box[3], sh - box[0]]
+                if sw != width or sh != height:
+                    box = [round(box[0] * sx), round(box[1] * sy), round(box[2] * sx), round(box[3] * sy)]
             for line in text.splitlines():
                 if line.strip():
                     blocks.append({'id': len(blocks), 'text': line.strip(), 'box': box,
@@ -102,9 +153,13 @@ def _parse_result(raw, width, height):
                 if line.strip():
                     blocks.append({'id': len(blocks), 'text': line.strip(), 'box': [0, 0, width, height],
                                    'confidence': None, 'approximate': True, 'reading_order': len(blocks)})
+        if not blocks:
+            raise _EmptyResult()
         if len(blocks) > 2000:
             raise ValueError()
         return {'blocks': blocks, 'raw': {'pruned_result': pruned, 'markdown': markdown or ''}}
+    except _EmptyResult:
+        raise
     except (KeyError, TypeError, ValueError, AttributeError):
         raise ValueError('PaddleOCR 识别结果格式无效或不是单张照片结果，请重试；不能据此判定学生未作答。') from None
 
@@ -119,8 +174,7 @@ def recognize(path, config, *, db=None):
     if config.get('outbound_hosts'):
         from production import validate_outbound_url
         validate_outbound_url(endpoint, config['outbound_hosts'])
-    with Image.open(path) as image:
-        width, height = image.size
+    upload_bytes, upload_name, upload_mime, width, height, send_w, send_h = _prepare_upload(path)
     started = time.monotonic()
     headers = {'Authorization': 'bearer ' + token}
     options = dict(OPTIONS, useLayoutDetection=config.get('paddle_layout_detection', True))
@@ -137,12 +191,14 @@ def recognize(path, config, *, db=None):
         with db() as conn:
             saved = conn.execute('SELECT job_id FROM cloud_ocr_jobs WHERE request_key=?', (request_key,)).fetchone()
             job_id = saved['job_id'] if saved else None
-    try:
+    completed_response = None
+
+    def run():
+        nonlocal job_id, completed_response
         if not job_id:
-            with Path(path).open('rb') as file:
-                response = requests.post(endpoint, headers=headers,
-                    data={'model': model, 'optionalPayload': json.dumps(options)},
-                    files={'file': ('photo.png', file, 'image/png')}, timeout=(10, 30), allow_redirects=False)
+            response = requests.post(endpoint, headers=headers,
+                data={'model': model, 'optionalPayload': json.dumps(options)},
+                files={'file': (upload_name, io.BytesIO(upload_bytes), upload_mime)}, timeout=(15, 60), allow_redirects=False)
             job_id = _data(response).get('jobId')
             if not isinstance(job_id, str) or not job_id or len(job_id) > 240:
                 raise ValueError('PaddleOCR 未返回有效任务编号，请检查接口配置。')
@@ -154,8 +210,8 @@ def recognize(path, config, *, db=None):
             remaining = MAX_WAIT - (time.monotonic() - started)
             if remaining <= 0:
                 raise ValueError('PaddleOCR 等待任务超时，原图和复核记录保留。云端任务可能仍在运行，请勿连续重复提交。')
-            response = requests.get(endpoint + '/' + quote(job_id, safe=''), headers=headers,
-                                    timeout=(min(10, remaining), min(30, remaining)), allow_redirects=False)
+            response = completed_response or _get_with_retry(endpoint + '/' + quote(job_id, safe=''),
+                headers=headers, timeout=(min(15, remaining), min(30, remaining)), allow_redirects=False)
             if response.status_code in (404, 410):
                 forget()
                 raise ValueError('云端原任务已失效，本次未重新提交；再次点击重试将创建新任务。')
@@ -167,6 +223,7 @@ def recognize(path, config, *, db=None):
                 forget()
                 raise ValueError('PaddleOCR 云端任务失败，请检查照片清晰度、文件格式和控制台状态后重试。')
             if state == 'done':
+                completed_response = response  # On a download timeout, retry only the download.
                 result_url = data.get('resultUrl', {}).get('jsonUrl', '')
                 address = urlsplit(result_url)
                 if address.scheme != 'https' or not address.hostname or address.username or address.password:
@@ -175,7 +232,7 @@ def recognize(path, config, *, db=None):
                     from production import validate_outbound_url
                     validate_outbound_url(result_url, config['result_hosts'])
                 # A pre-signed object-store URL must never receive the teacher's API Token.
-                result_response = requests.get(result_url, timeout=(10, 30), allow_redirects=False, stream=True)
+                result_response = _get_with_retry(result_url, timeout=(15, 45), allow_redirects=False, stream=True)
                 try:
                     _check(result_response)
                     chunks, size = [], 0
@@ -185,7 +242,7 @@ def recognize(path, config, *, db=None):
                             raise ValueError('PaddleOCR 识别结果过大，请拆分照片。')
                         chunks.append(chunk)
                     try:
-                        result = _parse_result(b''.join(chunks), width, height)
+                        result = _parse_result(b''.join(chunks), width, height, send_width=send_w, send_height=send_h)
                     except ValueError:
                         forget()
                         raise
@@ -199,10 +256,22 @@ def recognize(path, config, *, db=None):
             if state not in ('pending', 'running'):
                 raise ValueError('PaddleOCR 返回未知任务状态，请检查服务后重试。')
             time.sleep(min(3, max(0, MAX_WAIT - (time.monotonic() - started))))
+    try:
+        try:
+            return run()
+        except (_EmptyResult, requests.Timeout) as exc:
+            if isinstance(exc, _EmptyResult):
+                job_id = completed_response = None  # A new job is needed for an empty result.
+            time.sleep(1.5)
+        return run()
+    except _EmptyResult:
+        raise ValueError('云端重试后仍未识别到文字，原图已保留，请核对照片后重试。') from None
     except requests.Timeout:
         raise ValueError('PaddleOCR 请求超时，原图保留；任务可能已提交，请稍后重试，避免重复计费。') from None
+    except requests.exceptions.SSLError:
+        raise ValueError('PaddleOCR 网络安全连接中断（SSL 异常），请稍后点击重试；原图已保留。') from None
     except requests.RequestException:
-        raise ValueError('无法连接 PaddleOCR 服务，请检查网络和接口地址。') from None
+        raise ValueError('无法连接 PaddleOCR 服务或网络中途断开，请检查网络后重试；原图已保留。') from None
 
 
 def test_connection(config):

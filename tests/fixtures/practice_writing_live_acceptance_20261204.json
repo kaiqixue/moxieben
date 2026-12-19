@@ -1,0 +1,156 @@
+{
+  "synthetic": true,
+  "question": {
+    "answer": "",
+    "context": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+    "id": 1,
+    "kind": "essay",
+    "number": 1,
+    "points": 25.0,
+    "scoring_mode": "strict",
+    "source_text": "",
+    "task_id": 1,
+    "translation_requirements": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+    "variants": [],
+    "writing_config": {
+      "key_points": [
+        {
+          "requirement_id": "p1",
+          "text": "介绍学校活动及具体行动"
+        },
+        {
+          "requirement_id": "p2",
+          "text": "解释为什么喜欢这次活动"
+        },
+        {
+          "requirement_id": "p3",
+          "text": "邀请Sam参加下一次活动"
+        }
+      ],
+      "profile": "custom",
+      "requirements": "Write an 80–100 word email to your friend Sam about a school activity. Describe what you did, explain why you enjoyed it, and invite Sam to join the next event.",
+      "source_passage": "",
+      "word_max": null,
+      "word_min": null
+    }
+  },
+  "standard": {
+    "dimensions": {
+      "content": 1000,
+      "language": 1000,
+      "organization": 500
+    },
+    "policy": {
+      "requirements": "本题为应用文写作，要求写一封80–100词的邮件给朋友Sam，介绍学校活动、描述具体行动、解释喜欢的原因并邀请参加下一次活动。评价应围绕任务完成、内容发展、语言运用、组织连贯、读者意识及邮件文体要求。接受合理不同表达，同一根因不重复扣分。只给建议，不修改教师最终成绩。",
+      "special_cases": []
+    },
+    "question_type": "essay",
+    "score_bands": {
+      "content": [
+        {
+          "description": "未完成任务：未提及学校活动，或未描述具体行动，或未解释喜欢原因，或未邀请Sam参加下一次活动；内容与任务无关或无法理解。",
+          "id": "b_a21acba017333433",
+          "max_score_cents": 249,
+          "min_score_cents": 0
+        },
+        {
+          "description": "部分完成任务：提及学校活动但描述具体行动不清晰；或解释了喜欢原因但较笼统；或发出邀请但缺少细节；三个要点中仅完成一个或两个，且内容较空洞。",
+          "id": "b_f35a4e5998c1d365",
+          "max_score_cents": 499,
+          "min_score_cents": 250
+        },
+        {
+          "description": "基本完成任务：三个要点均有涉及，但具体行动描述较简略，喜欢原因较表面，邀请较直接；内容基本相关但缺乏细节支撑，读者能理解主要信息。",
+          "id": "b_de3fa1814fec78da",
+          "max_score_cents": 749,
+          "min_score_cents": 500
+        },
+        {
+          "description": "较好完成任务：三个要点清晰完整，具体行动描述具体，喜欢原因有合理解释，邀请得体；内容较充实，细节与活动相关，能有效传达信息。",
+          "id": "b_511b0e12c1e8cf42",
+          "max_score_cents": 899,
+          "min_score_cents": 750
+        },
+        {
+          "description": "完全完成任务：三个要点全面且具体，行动描述生动，喜欢原因充分且有个人感受，邀请热情自然；内容充实，细节丰富，完全符合邮件交际目的，读者能获得清晰完整的信息。",
+          "id": "b_141767dd32f661c5",
+          "max_score_cents": 1000,
+          "min_score_cents": 900
+        }
+      ],
+      "language": [
+        {
+          "description": "语言错误严重，词汇贫乏，语法结构混乱，严重影响理解；无法有效传达邮件内容。",
+          "id": "b_89efc3463e29c7f0",
+          "max_score_cents": 249,
+          "min_score_cents": 0
+        },
+        {
+          "description": "语言错误较多，词汇有限，语法结构单一，部分内容难以理解；邮件文体用语不恰当。",
+          "id": "b_67907829a6575998",
+          "max_score_cents": 499,
+          "min_score_cents": 250
+        },
+        {
+          "description": "语言基本正确，词汇和语法结构能满足基本表达，但存在一些错误；邮件文体用语基本得体，不影响整体理解。",
+          "id": "b_3a5d821d07dc2dc2",
+          "max_score_cents": 749,
+          "min_score_cents": 500
+        },
+        {
+          "description": "语言较准确，词汇较丰富，语法结构多样，少量错误不影响理解；邮件文体用语恰当，语气友好。",
+          "id": "b_d9970c54c837ecdf",
+          "max_score_cents": 899,
+          "min_score_cents": 750
+        },
+        {
+          "description": "语言准确流畅，词汇丰富，语法结构多样且运用自如，几乎无错误；邮件文体用语得体自然，语气亲切，符合朋友间交流。",
+          "id": "b_c3782a16c963e36f",
+          "max_score_cents": 1000,
+          "min_score_cents": 900
+        }
+      ],
+      "organization": [
+        {
+          "description": "组织混乱，缺乏邮件格式（如称呼、结束语），内容无逻辑顺序，连贯性差。",
+          "id": "b_19f5f21ba5ec372e",
+          "max_score_cents": 124,
+          "min_score_cents": 0
+        },
+        {
+          "description": "组织较差，邮件格式不完整，内容顺序不合理，连贯性不足，指代不清。",
+          "id": "b_57717a144c4736b9",
+          "max_score_cents": 249,
+          "min_score_cents": 125
+        },
+        {
+          "description": "组织基本合理，有邮件称呼和结束语，内容按一定顺序排列，使用简单连接词，连贯性一般。",
+          "id": "b_3bee0bb36d7e1a89",
+          "max_score_cents": 374,
+          "min_score_cents": 250
+        },
+        {
+          "description": "组织较好，邮件格式完整，内容顺序合理，使用连接词使行文较连贯，段落划分基本合理。",
+          "id": "b_e60924d68fa1152b",
+          "max_score_cents": 449,
+          "min_score_cents": 375
+        },
+        {
+          "description": "组织优秀，邮件格式规范，内容层次清晰，衔接自然，段落划分合理，行文流畅连贯，读者易于理解。",
+          "id": "b_ebae291b46331337",
+          "max_score_cents": 500,
+          "min_score_cents": 450
+        }
+      ]
+    },
+    "source_metadata": {
+      "scope": "系统生成的课堂试批标准，未人工逐项审核，非官方考试标准",
+      "source_version": "practice-writing-instructions-v2-task-specific"
+    },
+    "standard_type": "teacher_custom",
+    "total_score_cents": 2500
+  },
+  "student_answer": "Dear Sam,\n\nLast Friday, I helped at our school book fair. My classmates and I arranged donated books and recommended stories to younger students. We was excited when our stall became busy. I enjoyed the activity because it let me share my love of reading and work closely with my friends. We also raised money for the school library, which made our efforts feel worthwhile. Our next fair is in March. Would you like to join us and bring a few books?\n\nBest,\nAlex",
+  "raw_response": "{\"components\":{\"content\":{\"score_cents\":820,\"band_id\":\"b_511b0e12c1e8cf42\",\"evidence\":[{\"quote\":\"Last Friday, I helped at our school book fair. My classmates and I arranged donated books and recommended stories to younger students.\",\"start\":0,\"end\":131},{\"quote\":\"I enjoyed the activity because it let me share my love of reading and work closely with my friends.\",\"start\":0,\"end\":0},{\"quote\":\"Our next fair is in March. Would you like to join us and bring a few books?\",\"start\":0,\"end\":0}],\"reason\":\"三个要点均有清晰涉及：具体行动（整理捐赠书籍、向低年级同学推荐故事）、喜欢原因（分享阅读热爱、与朋友合作、为图书馆筹款）、邀请（三月书展，邀请Sam带书参加），细节较充实，完成度较高；但活动描写和喜欢原因的个人感受还可更生动，属于较好完成而非全面生动。\"},\"language\":{\"score_cents\":620,\"band_id\":\"b_3a5d821d07dc2dc2\",\"evidence\":[{\"quote\":\"We was excited when our stall became busy.\",\"start\":0,\"end\":0}],\"reason\":\"整体语言基本正确、可理解，词汇能满足表达，句式有一定变化；但存在主谓一致错误（We was），语言丰富度和准确性未达较高档，定位为基本正确档。\"},\"organization\":{\"score_cents\":420,\"band_id\":\"b_e60924d68fa1152b\",\"evidence\":[{\"quote\":\"Dear Sam,\",\"start\":0,\"end\":0},{\"quote\":\"Best,\\nAlex\",\"start\":0,\"end\":0}],\"reason\":\"邮件格式完整，有称呼和结束语；内容按活动、感受、邀请顺序展开，使用because、when、which等连接手段，行文较连贯；段落划分和层次可再优化，定位较好组织。\"}},\"coverage\":[{\"requirement_id\":\"p1\",\"verdict\":\"met\",\"evidence\":\"Last Friday, I helped at our school book fair. My classmates and I arranged donated books and recommended stories to younger students.\"},{\"requirement_id\":\"p2\",\"verdict\":\"met\",\"evidence\":\"I enjoyed the activity because it let me share my love of reading and work closely with my friends.\"},{\"requirement_id\":\"p3\",\"verdict\":\"met\",\"evidence\":\"Our next fair is in March. Would you like to join us and bring a few books?\"}],\"errors\":[{\"error_id\":\"e1\",\"root_cause_id\":\"rc_subject_verb_agreement\",\"quote\":\"We was excited\",\"type\":\"grammar\",\"explanation\":\"主语We为复数，谓语应使用were，此处误用was。\",\"suggestion\":\"改为“We were excited”。\",\"start\":null,\"end\":null}],\"feedback\":\"本文完成了邮件写作任务：向Sam介绍了学校书展活动，描述了自己和同学整理捐赠书籍、向低年级同学推荐故事的具体行动，解释了喜欢活动的原因（分享阅读热爱、与朋友合作、为图书馆筹款），并邀请Sam参加三月的下一次书展。内容充实、结构清楚、语气友好。主要不足是个别语法错误（We was）以及个人感受可以写得更生动具体。\",\"strengths\":[\"三个内容要点全部覆盖，信息完整，读者能清楚了解活动、感受和邀请。\",\"具体行动描述较充实，如整理捐赠书籍、推荐故事、为图书馆筹款。\",\"邮件格式完整，有称呼和结束语，语气亲切，符合朋友间交流。\"],\"next_steps\":[\"修正主谓一致错误，如We were excited；写作后检查be动词与主语是否一致。\",\"丰富个人感受的细节，例如用一两句话具体说明哪个瞬间最令你开心。\",\"适当增加连接词和段落划分，使活动介绍、感受和邀请之间的过渡更自然。\"],\"observations\":[{\"kind\":\"格式\",\"student_evidence\":{\"quote\":\"Dear Sam,\",\"start\":null,\"end\":null},\"source_evidence\":null,\"explanation\":\"使用了恰当的邮件称呼。\"},{\"kind\":\"格式\",\"student_evidence\":{\"quote\":\"Best,\\nAlex\",\"start\":null,\"end\":null},\"source_evidence\":null,\"explanation\":\"使用了恰当的结束语和署名，符合邮件文体。\"},{\"kind\":\"内容对应\",\"student_evidence\":{\"quote\":\"Our next fair is in March. Would you like to join us and bring a few books?\",\"start\":null,\"end\":null},\"source_evidence\":null,\"explanation\":\"邀请明确指向下一次活动，并给出具体时间与参与方式。\"}],\"uncertainty\":[],\"needs_teacher_review\":false,\"sample_expressions\":[\"I enjoyed the activity because it let me share my love of reading and work closely with my friends.\",\"Would you like to join us and bring a few books?\"],\"penalty_handling\":{\"basis\":\"before_special_penalties\",\"model_applied\":[]}}",
+  "raw_sha256": "80ec9c4381602ee08953fd3d6f5bb68125c4518aca49a693a0443d4e64ec5420"
+}

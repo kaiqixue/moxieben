@@ -1,5 +1,6 @@
 """Teacher-owned local dictation workflow. Start with: python app.py"""
 import csv
+import ocr_anomaly
 import hashlib
 import io
 import json
@@ -22,7 +23,7 @@ from flask import Flask, abort, g, jsonify, render_template, request, send_file,
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.exceptions import HTTPException
 
-from grading import compare, normalize
+from grading import compare, normalize, normalize_for_kind
 from ocr_engine import recognize, status as ocr_status
 from class_management import migrate, register_class_routes
 from batch_photos import migrate as migrate_batch_photos, register_batch_routes
@@ -109,6 +110,13 @@ def local_tenant_dir():
 
 def create_app(config=None):
     app = Flask(__name__)
+    @app.url_defaults
+    def _static_asset_version(endpoint, values):
+        if endpoint == 'static' and 'filename' in values and not values.get('v'):
+            try:
+                values['v'] = str(int((Path(app.static_folder) / values['filename']).stat().st_mtime))
+            except OSError:
+                pass
     app.config.update(DATA_DIR=str(ROOT / 'data'), CSRF_TOKEN=secrets.token_hex(32),
                       MAX_CONTENT_LENGTH=IMAGE_LIMIT + 256 * 1024)
     if config:
@@ -365,15 +373,25 @@ def create_app(config=None):
 
         @app.before_request
         def tenant_route_guard():
-            if request.endpoint in ('static', 'teacher_login', 'teacher_register', 'teacher_logout', 'healthz'):
+            if request.endpoint in ('static', 'favicon', 'teacher_login', 'teacher_register', 'teacher_logout', 'healthz'):
                 return
+            if request.endpoint == 'change_my_password':
+                if not (getattr(g, 'teacher_id', None) or getattr(g, 'admin_id', None)):
+                    fail('请先登录账号。', 401)
+                return
+            admin_endpoints = app.extensions.get('admin_endpoints', set())
+            if request.endpoint in admin_endpoints:
+                if not getattr(g, 'admin_id', None):
+                    fail('此页面需要平台管理员权限。', 403)
+                return
+            if getattr(g, 'admin_id', None) and request.endpoint == 'index' and request.path == '/':
+                from flask import redirect
+                return redirect('/admin')
             if not getattr(g, 'teacher_id', None):
                 fail('此账号不能进入教学工作台。', 403)
-            if request.path == '/settings' and app.config.get('PRODUCTION_MODE'):
-                fail('识别服务由平台统一配置。', 403)
             enabled = {'index', 'list_classes', 'create_class', 'get_class', 'update_class',
-                       'list_tasks', 'import_word', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
-                       'get_writing','grade_writing','confirm_writing','undo_writing',
+                       'list_tasks', 'import_word', 'import_task_text', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
+                       'get_writing','save_writing_points','save_writing_anchors','grade_writing','confirm_writing','undo_writing',
                        'create_member', 'update_member', 'transfer_member', 'import_members',
                        'search_students', 'get_student', 'update_student', 'get_assignment',
                        'save_answer_card_format', 'set_assignment_archive', 'append_assignment_student',
@@ -387,14 +405,19 @@ def create_app(config=None):
                        'suggestions', 'extract_answers', 'acknowledge_page', 'report', 'history',
                        'get_grading_job', 'latest_grading_job', 'start_grading_job', 'process_photo',
                        'submission_job', 'start_submission_job', 'resume_grading_job', 'auto_grade', 'start_ai_review_job', 'start_identity_review_job',
-                       'run_ocr', 'visual_reread', 'visual_reread_page', 'visual_suggestion_image',
+                       'run_ocr', 'visual_reread', 'visual_reread_page', 'visual_suggestion_image', 'question_crop',
                        'deletion_preview', 'delete_task',
-                       'class_analysis_json', 'class_analysis_page', 'memories', 'candidates',
+                       'class_analysis_json', 'class_analysis_page', 'assignment_grades_print', 'memories', 'candidates',
                        'import_memory', 'update_memory'}
-            if not app.config.get('PRODUCTION_MODE'):
-                enabled.update(('get_settings', 'update_settings', 'test_settings',
-                                'get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
+            if app.config.get('PRODUCTION_MODE'):
+                if request.path in ('/settings', '/ai-settings'):
+                    fail('识别和批改服务由平台统一管理。', 403)
+            else:
+                enabled.update(('get_ai_review_settings', 'update_ai_review_settings', 'test_ai_review_settings'))
+                enabled.update(('get_settings', 'update_settings', 'test_settings'))
             enabled.update(app.extensions.get('translation_endpoints', ()))
+            enabled.update(app.extensions.get('scoring_endpoints', ()))
+            enabled.update(app.extensions.get('practice_endpoints', ()))
             if request.endpoint not in enabled:
                 fail('此功能的教师数据隔离尚未完成。', 403)
 
@@ -461,6 +484,8 @@ def create_app(config=None):
                 aids.update(r[0] for r in conn.execute(query, (args[key],) * query.count('?')) if r[0])
             if deleting_task:
                 aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=?', (args['tid'],)))
+            if request.endpoint in ('save_writing_points','save_writing_anchors'):
+                aids.update(r[0] for r in conn.execute('SELECT id FROM assignments WHERE task_id=(SELECT task_id FROM submissions WHERE id=?)',(sid,)))
             if target_rid is not None:
                 aids.update(r[0] for r in conn.execute('SELECT assignment_id FROM assignment_students WHERE id=?', (target_rid,)))
             cids = {row(conn, 'assignments', aid)['class_id'] for aid in aids}
@@ -537,7 +562,7 @@ def create_app(config=None):
         result['history_count'] = conn.execute('SELECT COUNT(*) FROM review_events WHERE submission_id=?', (sid,)).fetchone()[0]
         job = grading_jobs.active_submission_job(conn, sid, ('queued','running','interrupted'))
         result['processing_job'] = grading_jobs.GradingJobs.dto(job) if job else None
-        result = finish_submission(result,saved,questions(conn,result['task_id']))
+        result = finish_submission(result,saved,questions(conn,result['task_id']),assignment_peers(conn))
         records = conn.execute('''SELECT v.* FROM visual_suggestions v WHERE v.id IN (
             SELECT MAX(id) FROM visual_suggestions WHERE submission_id=? GROUP BY question_id)''', (sid,)).fetchall()
         if records:
@@ -549,43 +574,75 @@ def create_app(config=None):
                     result['visual_suggestions'][q['question_id']] = visual_suggestion_dto(record)
         return result
 
-    def finish_submission(result, saved, question_rows):
+    def assignment_peers(conn):
+        # Lazy, request-local cache. No per-student query for ordinary answers.
+        from collections import Counter, defaultdict
+        cache = {}
+        def counts(aid, qid):
+            if aid not in cache:
+                grouped = defaultdict(Counter)
+                for r in conn.execute("""SELECT r.question_id,r.transcript FROM assignment_students a
+                        JOIN submissions s ON s.assignment_student_id=a.id
+                        JOIN reviews r ON r.submission_id=s.id JOIN questions q ON q.id=r.question_id
+                        WHERE a.assignment_id=? AND a.exempt=0 AND q.kind='grammar'
+                        AND s.grading_state='final' AND r.transcript!=''""",(aid,)):
+                    grouped[r['question_id']][normalize_for_kind(r['transcript'],'grammar').lower()] += 1
+                cache[aid] = grouped
+            return cache[aid][qid]
+        return counts
+
+    def score_review(question, saved, aid, peer_counts):
+        q=dict(question)
+        review = dict(saved)
+        review['question_id'] = q.pop('id')
+        review.update(q)
+        review['regions'] = json.loads(review['regions'])
+        review['confirmed'] = bool(review['confirmed'])
+        review['confirmed_blank'] = bool(review['confirmed_blank'])
+        review['auto_result'] = json.loads(review['auto_result']) or None
+        review['teacher_edited'] = bool(review['teacher_edited'])
+        review['graded'] = bool(review['auto_result']) or review['confirmed']
+        review['uncertain'] = bool((review['auto_result'] or {}).get('uncertain')) and not review['confirmed']
+        if (q.get('paper_section') and not review['confirmed']
+                and (review['auto_result'] or {}).get('source') != 'worksheet_section'):
+            review['uncertain'] = True
+        if (not review['confirmed'] and q['kind'] != 'grammar'
+                and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
+            review['uncertain'] = True
+        review.update(compare(review['transcript'], review['answer'], review['variants'], kind=q['kind'] if q['kind'] == 'grammar' else None))
+        # Old machine decisions are projected safely without rewriting teacher history.
+        if review['auto_result'] and not review['uncertain'] and ocr_anomaly.machine_unmatched(review):
+            report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review)
+            if aid and 'possible_spelling' in report['reasons'] and not review['auto_result'].get('ai_review'):
+                report = ocr_anomaly.detect_ocr_anomaly(review['transcript'], review,
+                                                       peer_counts=peer_counts(aid,review['question_id']))
+            if report['is_ood']:
+                review['auto_result']['transcript'] = review['transcript']
+                ocr_anomaly.flag_decision(review['auto_result'], report)
+                review['uncertain'] = True
+        review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
+        review['needs_review'] = not review['graded'] or review['uncertain']
+        if not review['confirmed'] and (review['uncertain'] or not review['graded']):
+            review['graded'] = False
+            review['score'] = None
+        if review.get('scoring_mode') == 'translation':
+            review['graded'] = review['confirmed'] and review['score_override'] is not None
+            review['score'] = review['score_override'] if review['graded'] else None
+            review['needs_review'] = not review['graded']
+            review['translation_revision'] = review.get('translation_revision', 0)
+        if q['kind'] in writing_grading.KINDS:
+            review['graded'] = review['confirmed'] and review['score_override'] is not None
+            review['score'] = review['score_override'] if review['graded'] else None
+            review['needs_review'] = not review['graded']
+            review['uncertain'] = not review['graded']
+        return review
+
+    def finish_submission(result, saved, question_rows, peer_counts):
         """One scoring/state calculation shared by full reviews and list summaries."""
         reviews = []
         for question in question_rows:
-            q=dict(question)
-            review = dict(saved[q['id']])
-            review['question_id'] = q.pop('id')
-            review.update(q)
-            review['regions'] = json.loads(review['regions'])
-            review['confirmed'] = bool(review['confirmed'])
-            review['confirmed_blank'] = bool(review['confirmed_blank'])
-            review['auto_result'] = json.loads(review['auto_result']) or None
-            review['teacher_edited'] = bool(review['teacher_edited'])
-            review['graded'] = bool(review['auto_result']) or review['confirmed']
-            review['uncertain'] = bool((review['auto_result'] or {}).get('uncertain')) and not review['confirmed']
-            if (q.get('paper_section') and not review['confirmed']
-                    and (review['auto_result'] or {}).get('source') != 'worksheet_section'):
-                review['uncertain'] = True
-            if (not review['confirmed'] and q['kind'] != 'grammar'
-                    and re.search(r'[\u4e00-\u9fff]', review['transcript'])):
-                review['uncertain'] = True
-            review.update(compare(review['transcript'], review['answer'], review['variants']))
-            review['score'] = review['score_override'] if review['score_override'] is not None else (review['points'] if review['matched'] and not review['confirmed_blank'] else 0)
-            review['needs_review'] = not review['graded'] or review['uncertain']
-            if not review['confirmed'] and (review['uncertain'] or not review['graded']):
-                review['graded'] = False
-                review['score'] = None
-            if review.get('scoring_mode') == 'translation':
-                review['graded'] = review['confirmed'] and review['score_override'] is not None
-                review['score'] = review['score_override'] if review['graded'] else None
-                review['needs_review'] = not review['graded']
-                review['translation_revision'] = review.get('translation_revision', 0)
-            if q['kind'] in writing_grading.KINDS:
-                review['graded'] = review['confirmed'] and review['score_override'] is not None
-                review['score'] = review['score_override'] if review['graded'] else None
-                review['needs_review'] = not review['graded']
-                review['uncertain'] = not review['graded']
+            aid = (result.get('identity') or {}).get('assignment_id')
+            review = score_review(question, saved[question['id']], aid, peer_counts)
             reviews.append(review)
         result['reviews'] = reviews
         result['known_score'] = round(sum(r['score'] for r in reviews if r['score'] is not None), 2)
@@ -603,6 +660,9 @@ def create_app(config=None):
         result['correct_count'] = sum(r['graded'] and r['score'] == r['points'] for r in reviews)
         result['wrong_count'] = sum(r['graded'] and r['score'] is not None and r['score'] < r['points'] for r in reviews)
         result['grading_source'] = ('机器批改／教师改判' if result['confirmed_count'] else '机器自动批改') if result['machine_graded_count'] else ('教师复核' if result['confirmed_count'] else '未批改')
+        result['text_submission']=bool(app.config.get('SCORE_V2_ENABLED') and any(
+            r['teacher_edited'] and (r['transcript'].strip() or r['confirmed_blank'] or
+            json.loads(r.get('score_v2_input') or '{}').get('slots_verified')) for r in reviews))
         result['recognition'] = teacher_workbench.recognition_status(result)
         return result
 
@@ -628,7 +688,8 @@ def create_app(config=None):
         saved={sid:{} for sid in ids}
         for r in conn.execute(f'''SELECT submission_id,question_id,transcript,confirmed,confirmed_blank,score_override,teacher_edited,teacher_decision,
                 '[]' AS regions,CASE WHEN NOT json_valid(auto_result) THEN auto_result WHEN auto_result='{{}}' THEN '{{}}' ELSE json_object(
-                'uncertain',COALESCE(json_extract(auto_result,'$.uncertain'),0),'reason',json_extract(auto_result,'$.reason')) END AS auto_result
+                'uncertain',COALESCE(json_extract(auto_result,'$.uncertain'),0),'reason',json_extract(auto_result,'$.reason'),
+                'ai_review',json_extract(auto_result,'$.ai_review.suggestion_id')) END AS auto_result
                 FROM reviews WHERE submission_id IN ({marks})''',ids):
             saved[r['submission_id']][r['question_id']]=dict(r)
         tids=list({r['task_id'] for r in results.values()})
@@ -642,7 +703,8 @@ def create_app(config=None):
                 WHERE s.id IN ({marks}) ORDER BY j.id DESC''',ids):
             if results[r['sid']]['processing_job'] is None:
                 results[r['sid']]['processing_job']=grading_jobs.GradingJobs.dto(r)
-        return {sid:finish_submission(result,saved[sid],question_rows[result['task_id']]) for sid,result in results.items()}
+        peer_counts = assignment_peers(conn)
+        return {sid:finish_submission(result,saved[sid],question_rows[result['task_id']],peer_counts) for sid,result in results.items()}
 
     def task_detail(conn, tid, include_submissions=True):
         task = row(conn, 'tasks', tid)
@@ -674,12 +736,17 @@ def create_app(config=None):
     @app.get('/assignments/<int:record_id>')
     @app.get('/assignments/<int:record_id>/analysis')
     @app.get('/settings')
+    @app.get('/ai-settings')
+    @app.get('/practice')
     @app.get('/students/<int:record_id>')
     def index(record_id=None):
         return render_template('index.html', csrf_token=teacher_auth.csrf_token(app),
                                teacher_login_enabled=teacher_auth.auth_required(app),
                                settings_available=not app.config.get('PRODUCTION_MODE'),
-                               tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''))
+                               tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),
+                               scoring_v2_enabled=app.config.get('SCORE_V2_ENABLED',False),
+                               practice_enabled=app.config.get('PRACTICE_ENABLED',False),
+                               practice_mock=app.config.get('PRACTICE_MOCK',False))
 
     @app.get('/api/health')
     def health():
@@ -701,6 +768,8 @@ def create_app(config=None):
             records = (conn.execute('SELECT id FROM tasks WHERE owner_id=? ORDER BY id DESC', (g.teacher_id,))
                        if tenant_mode else conn.execute('SELECT id FROM tasks ORDER BY id DESC'))
             for record in records.fetchall():
+                if app.config.get('PRACTICE_ENABLED') and conn.execute('SELECT 1 FROM practice_sessions WHERE task_id=?',(record['id'],)).fetchone():
+                    continue
                 item = task_detail(conn, record['id'])
                 result.append({'id': item['id'], 'name': item['name'], 'created_at': item['created_at'],
                     'question_count': len(item['questions']), 'total_points': item['total_points'],
@@ -719,13 +788,39 @@ def create_app(config=None):
         try:
             raw=incoming.read(WORD_LIMIT+1)
             filename=Path(incoming.filename).name
+            selected_type = request.form.get('task_type')
+            if selected_type:
+                from task_import import check_type, preview_word, validate_task_type
+                check_type(selected_type)
             if request.form.get('mode') == 'ai':
+                if selected_type and request.files.get('answers_file'):
+                    raise ValueError('AI 辅助请将试题和答案放入同一 Word；分离答案请使用普通导入。')
                 from settings import read_ai_review
                 result=parse_task_word_ai(raw,filename,read_ai_review(db))
+                if selected_type:
+                    from task_import import adapt_ai_draft, heading
+                    from word_import import word_paragraphs
+                    result = adapt_ai_draft(result, selected_type, any(heading(p) == 'translation' or p == '翻译' for p in word_paragraphs(raw)))
+            elif selected_type and request.form.get('mode') != 'answers':
+                answers = request.files.get('answers_file')
+                if answers and Path(answers.filename or '').suffix.lower() != '.docx':
+                    raise ValueError('参考答案请上传 .docx 文件。')
+                result = preview_word(raw, filename, selected_type, answers.read(WORD_LIMIT+1) if answers else None)
             else:
                 parser = parse_answer_word if request.form.get('mode') == 'answers' else parse_task_word
                 result = parser(raw,filename)
         except ValueError as exc:
+            fail(str(exc))
+        return jsonify(result)
+
+    @app.post('/api/tasks/import-text')
+    def import_task_text():
+        from task_import import preview_text
+        payload = body()
+        try:
+            result = preview_text(payload.get('text'), payload.get('task_type'),
+                                  payload.get('answers_text', ''), payload.get('name', '粘贴题目'),default_points=payload.get('default_points',1))
+        except (ValueError, TypeError) as exc:
             fail(str(exc))
         return jsonify(result)
 
@@ -739,6 +834,14 @@ def create_app(config=None):
         items = payload.get('questions')
         if not isinstance(items, list) or not 1 <= len(items) <= 200:
             fail('每份任务须包含 1—200 道题。')
+        if 'task_type' in payload:
+            from task_import import validate_task_type
+            try:
+                validate_task_type(payload['task_type'], items)
+            except (ValueError, TypeError) as exc:
+                fail(str(exc))
+            if source_name and payload.get('material_reviewed') is not True:
+                fail('请先核对导入的题目、参考答案和分值，再确认创建。')
         validated, seen = [], set()
         for q in items:
             if not isinstance(q, dict):
@@ -750,7 +853,8 @@ def create_app(config=None):
             if q.get('kind') not in ('word', 'phrase', 'sentence', 'grammar', *writing_grading.KINDS):
                 fail('请选择支持的题型。')
             try:
-                writing_config=writing_grading.config(q.get('writing_config'),q['kind']) if q['kind'] in writing_grading.KINDS else {}
+                maximum=number(1 if q.get('points') in (None,'') else q['points'], 0.01)
+                writing_config=writing_grading.config(q.get('writing_config'),q['kind'],maximum) if q['kind'] in writing_grading.KINDS else {}
             except (ValueError,TypeError) as exc:fail(str(exc))
             q['writing_config']=writing_config
             mode = q.get('scoring_mode', 'strict')
@@ -765,7 +869,7 @@ def create_app(config=None):
             if not isinstance(variants, list) or len(variants) > 20:
                 fail('每题最多设置 20 个可接受变体。')
             validated.append((n, q['kind'], text(q.get('answer',''), '标准答案',required=q['kind'] not in writing_grading.KINDS),
-                              dumps([text(v, '可接受变体') for v in variants]), number(1 if q.get('points') in (None,'') else q['points'], 0.01),
+                              dumps([text(v, '可接受变体') for v in variants]), maximum,
                               text(q.get('context', ''), '题目上下文', 10000, required=False),
                               text(q.get('hint', ''), '提示词', 200, required=False),
                               text(q.get('paper_section', ''), '卷面分组', 40, required=False),
@@ -793,7 +897,7 @@ def create_app(config=None):
                     conn.execute('UPDATE questions SET scoring_mode=?,source_text=?,translation_requirements=? WHERE task_id=? AND number=?',
                         (item.get('scoring_mode', 'strict'), item.get('source_text', ''), item.get('translation_requirements', ''), tid, item['number']))
             result = task_detail(conn, tid)
-        if any(item.get('scoring_mode') == 'translation' for item in items):
+        if any(item.get('scoring_mode') == 'translation' for item in items) and not app.config.get('SCORE_V2_ENABLED'):
             runner = app.extensions['grading_jobs']
             runner.enqueue(task_id=tid, options={'rubric_only': True})
             runner.kick()
@@ -1025,17 +1129,54 @@ def create_app(config=None):
                       preview_url=f"/api/submissions/{record['submission_id']}/visual-suggestions/{record['id']}/image")
         return result
 
-    def visual_crop_png(image_name, box, angle):
+    def visual_crop_png(image_name, box, angle, *, thumbnail=False):
         turns = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180,
                  270: Image.Transpose.ROTATE_270}
         buffer = io.BytesIO()
         with Image.open(uploads / image_name) as source:
-            cropped = source.crop(tuple(box))
+            if thumbnail:
+                source.thumbnail((960, 960))
+                cropped = source
+            else:
+                cropped = source.crop(tuple(box))
             if angle in turns:
                 cropped = cropped.transpose(turns[angle])
             cropped.info.clear()
             cropped.save(buffer, 'PNG')
         return buffer.getvalue()
+
+    @app.get('/api/submissions/<int:sid>/questions/<int:qid>/crop')
+    def question_crop(sid, qid):
+        with db() as conn:
+            conn.execute('BEGIN')
+            submission = row(conn, 'submissions', sid)
+            review = conn.execute('''SELECT json_extract(r.auto_result,'$.regions') AS automatic,r.regions FROM reviews r
+                JOIN questions q ON q.id=r.question_id
+                WHERE r.submission_id=? AND q.id=? AND q.task_id=?''',
+                (sid, qid, submission['task_id'])).fetchone()
+            pages = {p['id']: p for p in conn.execute(
+                'SELECT id,image,width,height,blocks FROM pages WHERE submission_id=? ORDER BY id', (sid,))}
+            if not review or not pages:
+                abort(404)
+            suggestion = {}
+            latest = conn.execute('''SELECT json_extract(result,'$.scope') FROM visual_suggestions
+                WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1''', (sid, qid)).fetchone()
+            if latest and latest[0] != 'page':
+                suggestion = submission_detail(conn, sid).get('visual_suggestions', {}).get(qid, {})
+            page, boxes, rect, kind = teacher_workbench.question_region(pages, review, suggestion)
+            angle = teacher_workbench.preview_info(conn, page['id'])['display_rotation']
+            angle = teacher_workbench.quick_rotation(angle, json.loads(page['blocks']))
+        output = io.BytesIO()
+        try:
+            with Image.open(uploads / page['image']) as source:
+                image = teacher_workbench.quick_image(source, boxes, rect, angle, request.args.get('full') == '1')
+                image.save(output, 'PNG')
+        except (OSError, ValueError):
+            abort(404)
+        output.seek(0)
+        response = send_file(output, mimetype='image/png')
+        response.headers['X-Crop-Kind'] = kind
+        return response
 
     def visual_overlaps(box, other):
         return (box[0] < other[2] and box[2] > other[0]
@@ -1052,6 +1193,8 @@ def create_app(config=None):
                 or question['kind'] not in ('word', 'phrase', 'grammar')
                 or evidence.get('source') not in ('region_supplementary_ocr', 'localization_ocr') or not regions):
             return skip('缺少可靠的单题局部区域')
+        if evidence.get('shared_paragraph') and evidence.get('source') == 'region_supplementary_ocr':
+            return skip('同一段落包含多题，请重新定位单空')
         pid = regions[0]['page_id']
         page = next((p for p in detail['pages'] if p['id'] == pid), None)
         if not page or page['status'] != 'done' or any(r['page_id'] != pid for r in regions):
@@ -1119,6 +1262,8 @@ def create_app(config=None):
         decision = dict(evidence, uncertain=False, transcript=result['transcript'],
             ai_review=dict(model=result['model'],suggestion_id=suggestion_id,event_id=event_id,
                            original=evidence,crop=result['crop'],scope=result.get('scope','question')))
+        decision.pop('ocr_anomaly_reasons', None)
+        decision['reason'] = '视觉复读已核验，按复读原文计分。'
         conn.execute('UPDATE reviews SET transcript=?,auto_result=? WHERE submission_id=? AND question_id=?',
                      (result['transcript'],dumps(decision),sid,qid))
         after = dict(conn.execute('SELECT * FROM reviews WHERE submission_id=? AND question_id=?',(sid,qid)).fetchone())
@@ -1134,7 +1279,7 @@ def create_app(config=None):
             detail = submission_detail(conn, sid)
         used = resolved = 0
         skipped = {}
-        metrics = dict(requests=0, valid=0, suggestions=0, reused_suggestions=0, pending=0)
+        metrics = dict(requests=0, valid=0, suggestions=0, reused_suggestions=0, pending=0, failed_questions=0)
         for page in detail['pages']:
             if page['status'] != 'done':
                 continue
@@ -1148,7 +1293,8 @@ def create_app(config=None):
                 metrics[key] += result.get(key,0)
             if result.get('error_code'):
                 reason='整页接口失败：'+visual_error_message(result['error_code'])
-                skipped[reason] = skipped.get(reason,0)+result.get('considered',0)
+                affected = result.get('failed_questions', result.get('considered',0))
+                skipped[reason] = skipped.get(reason,0)+affected
                 metrics['failed_pages'] = metrics.get('failed_pages',0)+1
                 if result['error_code'] not in ('output_truncated','response_format','empty_response','image_too_large'):
                     metrics['stopped'] = 1
@@ -1166,6 +1312,86 @@ def create_app(config=None):
         return used, resolved, skipped, metrics
 
     app.extensions['automatic_ai_review'] = automatic_ai_review
+
+    def ocr_corroborates(evidence, transcript, kind):
+        if evidence.get('source') not in ('region_supplementary_ocr', 'localization_ocr'):
+            return False
+        target = normalize_for_kind(transcript, kind)
+        return bool(target and evidence.get('transcript') and normalize_for_kind(evidence['transcript'], kind) == target)
+
+    def _suspected_ocr_misread(q, *, allow_uncertain=False):
+        if not ocr_anomaly.machine_unmatched(q) or (q.get('uncertain') and not allow_uncertain):
+            return False
+        return (ocr_anomaly.detect_ocr_anomaly(q['transcript'], q)['is_ood']
+                or ocr_anomaly.single_spelling_edit(q['transcript'], q['answer'])
+                or ocr_anomaly.close_to_answer(q['transcript'], q))
+
+    def spelling_disagreement(q, score):
+        # A spelling warning (including a previous pass) isn't independent OCR uncertainty.
+        if (score == q['points'] and ocr_anomaly.machine_unmatched(q)
+                and (not q['uncertain'] or (q['auto_result'] or {}).get('spelling_review'))
+                and ocr_anomaly.single_spelling_edit(q['transcript'], q['answer'])):
+            return f"AI 复读命中标准答案，但原识别「{q['transcript']}」疑似单字拼写误差，请对照原图确认。"
+
+    def flag_reread(conn, sid, q, reason, *, spelling=False):
+        evidence = dict(q['auto_result'] or {}, uncertain=True, reason=reason)
+        if spelling:
+            evidence['spelling_review'] = True
+        conn.execute('UPDATE reviews SET auto_result=? WHERE submission_id=? AND question_id=?',
+                     (dumps(evidence), sid, q['question_id']))
+
+    @app.post('/api/questions/<int:qid>/variants')
+    def add_question_variant(qid):
+        payload = body()
+        variant = text(payload.get('variant', ''), '可接受答案', 200)
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            q = conn.execute('SELECT * FROM questions WHERE id=?', (qid,)).fetchone()
+            if q is None:
+                fail('未找到该题目。', 404)
+            row(conn, 'tasks', q['task_id'])
+            if q['kind'] not in ('word', 'phrase', 'grammar'):
+                fail('当前题型不支持添加精确匹配变体。', 400)
+            variants = json.loads(q['variants'] or '[]')
+            current = payload.get('assignment_id')
+            scope = {r['id']: dict(assignment_id=r['id'], class_id=r['class_id'],
+                                    class_name=r['class_name'], affected_count=0)
+                     for r in conn.execute('SELECT * FROM assignments WHERE task_id=? ORDER BY id', (q['task_id'],))}
+            if current is not None and integer(current, '作业编号') not in scope:
+                fail('该作业不属于当前任务。', 400)
+            kind = 'grammar' if q['kind'] == 'grammar' else None
+            if not normalize_for_kind(variant, kind):
+                fail('可接受答案不能为空。', 400)
+            exists = compare(variant, q['answer'], variants, kind=kind)['matched']
+            unassigned = 0
+            if not exists:
+                if len(variants) >= 20:
+                    fail('每题最多保存 20 个可接受写法。', 400)
+                question = dict(q, variants=[*variants, variant])
+                peers = assignment_peers(conn)
+                for r in conn.execute("""SELECT r.*, a.assignment_id FROM reviews r
+                        JOIN submissions s ON s.id=r.submission_id
+                        LEFT JOIN assignment_students a ON a.id=s.assignment_student_id
+                        WHERE r.question_id=? AND r.score_override IS NULL AND r.confirmed_blank=0""", (qid,)):
+                    if compare(r['transcript'], q['answer'], variants, kind=kind)['matched']:
+                        continue
+                    aid = r['assignment_id']
+                    after = score_review(question, r, aid, peers)
+                    if after['matched'] and after['score'] == q['points'] and q['points'] > 0:
+                        if aid in scope:
+                            scope[aid]['affected_count'] += 1
+                        else:
+                            unassigned += 1
+                variants = question['variants']
+                conn.execute('UPDATE questions SET variants=? WHERE id=?', (dumps(variants), qid))
+        assigned = sum(item['affected_count'] for item in scope.values())
+        classes = len({item['class_id'] for item in scope.values()})
+        here = scope[current]['affected_count'] if current else None
+        return jsonify(question_id=qid, variants=variants, already_exists=exists,
+                       affected_count=assigned + unassigned, affected_assignments=list(scope.values()),
+                       assignment_count=len(scope), class_count=classes, shared_across_classes=classes > 1,
+                       current_assignment_count=here, other_assignments_count=assigned-here if current else None,
+                       unassigned_count=unassigned)
 
     @app.post('/api/submissions/<int:sid>/visual-reread-page')
     def visual_reread_page(sid):
@@ -1206,7 +1432,9 @@ def create_app(config=None):
         from answer_extraction import number_occurrences
         candidates = []
         for q in detail['reviews']:
-            if not q['uncertain'] or q['teacher_edited'] or q['confirmed'] or q['kind'] not in ('word','phrase','grammar'):
+            if (not q['uncertain'] and not _suspected_ocr_misread(q)) or q['teacher_edited'] or q['confirmed'] or q['kind'] not in ('word','phrase','grammar'):
+                continue
+            if q.get('matched') and (q.get('auto_result') or {}).get('source') == 'region_supplementary_ocr':
                 continue
             previous = detail.get('visual_suggestions', {}).get(q['question_id'])
             if previous and not previous.get('error_code') and (
@@ -1235,12 +1463,40 @@ def create_app(config=None):
         if not visual_reread_lock.acquire(blocking=False):
             fail('已有视觉复读正在进行，请稍后重试。', 409)
         try:
-            png = visual_crop_png(image_name, [0,0,page['width'],page['height']], page['display_rotation'])
-            with Image.open(io.BytesIO(png)) as image:
-                image.thumbnail((2400,2400))
-                encoded = io.BytesIO()
-                image.convert('RGB').save(encoded,'PNG')
-                png = encoded.getvalue()
+            from image_preprocess import preprocess_worksheet, build_strip_collage
+            uncached_qs = [q for q in candidates if q['number'] in numbers]
+            pw, ph = page['width'], page['height']
+            strip_boxes = []
+            for q in uncached_qs:
+                q_regs = [r.get('box') for r in ((q.get('auto_result') or {}).get('regions') or q.get('regions') or [])
+                          if r.get('page_id') == pid and isinstance(r.get('box'), list) and len(r['box']) == 4]
+                if not q_regs:
+                    strip_boxes = []
+                    break
+                bx1 = max(0, int(min(b[0] for b in q_regs)) - max(60, int(pw * 0.05)))
+                bx2 = min(pw, max(int(max(b[2] for b in q_regs)) + max(80, int(pw * 0.08)), int(pw * 0.96)))
+                bh = max(36, int(max(b[3] for b in q_regs) - min(b[1] for b in q_regs)))
+                pad_y = max(70, min(int(ph * 0.07), int(bh * 1.4)))
+                by1 = max(0, int(min(b[1] for b in q_regs)) - pad_y)
+                by2 = min(ph, int(max(b[3] for b in q_regs)) + pad_y)
+                if (bx2 - bx1) >= 120 and (by2 - by1) >= 60:
+                    strip_boxes.append([bx1, by1, bx2, by2])
+                else:
+                    strip_boxes = []
+                    break
+            if strip_boxes and 1 <= len(strip_boxes) <= 6 and sum(b[3] - b[1] for b in strip_boxes) <= ph * 0.85:
+                enhanced_strips = []
+                for sbox in strip_boxes:
+                    raw_strip = visual_crop_png(image_name, sbox, page['display_rotation'])
+                    enh_strip, _ = preprocess_worksheet(
+                        raw_strip, crop_paper=False, enhance_ink=True, boost_colored_ink=True, max_dim=1800
+                    )
+                    enhanced_strips.append(enh_strip)
+                png = build_strip_collage(enhanced_strips, max_width=1800)
+            else:
+                crop_box = [0, 0, pw, ph]
+                png = visual_crop_png(image_name, crop_box, page['display_rotation'])
+                png, _ = preprocess_worksheet(png, crop_paper=True, enhance_ink=True, boost_colored_ink=True, max_dim=2200)
             # Full-page transmission is intentional; do not apply the single-question area guard.
             release_archive_write_locks()
             started = time.monotonic()
@@ -1258,14 +1514,17 @@ def create_app(config=None):
                 saved = reused = resolved = 0
                 records = []
                 decisions = []
+                flagged_uncertain = False
                 for q in candidates:
                     current_q = latest_q[q['question_id']]
                     if visual_revision(detail,q,revisions) != visual_revision(latest,current_q,review_page_revision(conn,sid)):
                         continue
                     item = mapped.get(q['number'], dict(status='ambiguous',transcript=''))
-                    readable = item['status'] == 'readable'
-                    score = (q['points'] if compare(item['transcript'],q['answer'],q['variants'])['matched'] else 0) if readable else None
-                    result = dict(item, scope='page', can_adopt=readable,
+                    failure = ocr_anomaly.reread_blocker(current_q, item, error_code=error_code,
+                                                         missing=q['number'] not in mapped)
+                    readable = item['status'] == 'readable' and error_code is None and item.get('error_code') is None
+                    score = (q['points'] if compare(item['transcript'],q['answer'],q['variants'],kind=q['kind'])['matched'] else 0) if readable else None
+                    result = dict(item, scope='page', can_adopt=readable and not failure,
                         suggested_score=score, max_score=q['points'], trigger='automatic' if automatic else 'manual',
                         model=config['model'], elapsed_ms=round((time.monotonic()-started)*1000), error_code=error_code,
                         crop=dict(page_id=pid,box=[0,0,page['width'],page['height']],rotation=page['display_rotation']))
@@ -1281,24 +1540,49 @@ def create_app(config=None):
                     evidence = current_q['auto_result'] or {}
                     unique_number = sum(number_occurrences(p).count(q['number']) for p in latest['pages']) == 1
                     corroborated = (readable and unique_number
-                        and evidence.get('source') in ('region_supplementary_ocr','localization_ocr')
-                        and bool(evidence.get('transcript'))
-                        and normalize(evidence['transcript']) == normalize(item['transcript'])
+                        and ocr_corroborates(evidence, item['transcript'], q['kind'])
                         and bool(evidence.get('regions'))
                         and all(r['page_id']==pid for r in evidence['regions']))
-                    if automatic and corroborated:
-                        decisions.append((current_q,result,vid))
+                    near_miss_resolved = (readable and unique_number
+                        and _suspected_ocr_misread(current_q, allow_uncertain=True)
+                        and score == q['points']
+                        and normalize_for_kind(item['transcript'], q['kind']) != normalize_for_kind(current_q['transcript'], q['kind']))
+                    missing_marker_corroborated = False
+                    if readable and score == q['points'] and not (current_q.get('transcript') or '').strip() and q['kind'] == 'grammar':
+                        from answer_extraction import plain_ocr
+                        blank_m = re.search(rf'[（(]\s*{q["number"]}\s*[)）]\s*[_＿]{{2,}}', q.get('context') or '')
+                        after_words = re.findall(r'[A-Za-z]{2,}', (q.get('context') or '')[blank_m.end():])[:5] if blank_m else []
+                        target_norm = normalize_for_kind(item['transcript'], q['kind'])
+                        if target_norm and len(after_words) >= 2:
+                            for blk in page.get('blocks') or []:
+                                btxt = plain_ocr(blk.get('text') or '')
+                                if (re.search(rf'(?<![A-Za-z]){re.escape(target_norm)}(?![A-Za-z])', btxt)
+                                        and sum(w.lower() in btxt.lower() for w in after_words) >= 2):
+                                    missing_marker_corroborated = True
+                                    break
+                    clean_wrong = (readable and unique_number and score == 0
+                                   and ocr_anomaly.machine_unmatched(current_q)
+                                   and bool(evidence.get('ocr_anomaly_reasons')))
+                    spelling = spelling_disagreement(current_q, score)
+                    if failure or spelling:
+                        flag_reread(conn, sid, current_q, failure or spelling, spelling=bool(spelling))
+                        flagged_uncertain = True
+                    elif (automatic and corroborated) or near_miss_resolved or missing_marker_corroborated or clean_wrong:
+                        decisions.append((current_q, result, vid))
+                    elif current_q['uncertain'] and not unique_number:
+                        flag_reread(conn, sid, current_q, '视觉复读无法唯一定位题号，请对照原图确认。')
+                        flagged_uncertain = True
                 for question, result, vid in decisions:
                     apply_ai_review(conn,sid,question,result,vid)
                     resolved += 1
-                if decisions:
+                if decisions or flagged_uncertain:
                     # All suggestions came from the same unchanged snapshot; our audit events must not invalidate siblings.
                     fresh = submission_detail(conn,sid)
                     fresh_q = {q['question_id']:q for q in fresh['reviews']}
                     for vid,qid in records:
                         conn.execute('UPDATE visual_suggestions SET revision=? WHERE id=?',
                             (visual_revision(fresh,fresh_q[qid],review_page_revision(conn,sid)),vid))
-                remaining = fresh if decisions else latest
+                remaining = fresh if (decisions or flagged_uncertain) else latest
                 candidate_ids = {q['question_id'] for q in candidates}
                 pending = sum(q['question_id'] in candidate_ids and q['uncertain'] and not q['confirmed']
                               and not q['teacher_edited'] for q in remaining['reviews'])
@@ -1306,6 +1590,7 @@ def create_app(config=None):
                             suggestions=saved, reused_suggestions=reused, pending=pending,
                             resolved=resolved, considered=len(candidates), error_code=error_code)
             if error_code:
+                response['failed_questions'] = len(numbers)
                 response['error'] = visual_error_message(error_code) + '；原记录保留，请检查设置后主动重试。'
             return jsonify(response), 502 if error_code else 200
         finally:
@@ -1411,7 +1696,7 @@ def create_app(config=None):
                                            (sid,qid,pid)).rowcount
                 if not claimed:
                     fail('本题原图已尝试自动复读。', 409)
-            # The request only returns a suggestion. Unlock during the network call so manual review can continue.
+            # Release the lock during I/O. Check the revision again before writing.
             release_archive_write_locks()
             started = time.monotonic()
             try:
@@ -1419,15 +1704,20 @@ def create_app(config=None):
             except (ValueError, OSError) as exc:
                 if automatic:
                     app.logger.warning('Automatic visual reread failed for submission %s question %s', sid, qid)
+                if (question['auto_result'] or {}).get('ocr_anomaly_reasons'):
+                    with db() as conn:
+                        conn.execute('BEGIN IMMEDIATE')
+                        fresh_q, _, fresh_revision, _ = current(conn)
+                        if fresh_revision == revision:
+                            flag_reread(conn, sid, fresh_q, '视觉复读失败或超时，请对照原图确认。')
                 return jsonify(error='视觉复读未取得有效结果，可继续人工核对。',error_code=visual_error_code(exc)),502
             elapsed_ms = round((time.monotonic() - started) * 1000)
             score = None
             if result['status'] == 'readable':
-                match = compare(result['transcript'], question['answer'], question['variants'])
+                match = compare(result['transcript'], question['answer'], question['variants'], kind=question['kind'])
                 score = question['points'] if match['matched'] else 0
             evidence = question['auto_result'] or {}
-            same_reading = (score is not None and evidence.get('source') in ('region_supplementary_ocr', 'localization_ocr')
-                            and normalize(evidence['transcript']) == normalize(result['transcript']))
+            same_reading = (score is not None and ocr_corroborates(evidence, result['transcript'], question['kind']))
             regions = evidence.get('regions', [])
             # Broad boxes or another page cannot corroborate the teacher's selected crop.
             same_region = bool(regions) and all(
@@ -1437,9 +1727,13 @@ def create_app(config=None):
                 r['page_id'] == pid and x0 < r['box'][2] and x1 > r['box'][0]
                 and y0 < r['box'][3] and y1 > r['box'][1]
                 for other in reviews if other['question_id'] != qid for r in other['regions'])
+            spelling = spelling_disagreement(question, score)
+            failure = ocr_anomaly.reread_blocker(question, result) or spelling
+            safe_crop = same_region and not overlaps_neighbor
+            resolved_ood = bool(evidence.get('ocr_anomaly_reasons') and safe_crop and not failure)
             saved = dict(result, suggested_score=score, max_score=question['points'], elapsed_ms=elapsed_ms,
                          crop={'page_id': pid, 'box': box, 'rotation': angle},
-                         can_adopt=bool(same_reading and same_region and not overlaps_neighbor),
+                         can_adopt=bool(not failure and safe_crop and (same_reading or resolved_ood)),
                          trigger='automatic' if automatic else 'manual',
                          model=config['model'], rules_version=RULES['version'],
                          ocr_evidence=evidence.get('recognition_evidence', []),
@@ -1452,7 +1746,13 @@ def create_app(config=None):
                 vid = conn.execute('''INSERT INTO visual_suggestions
                     (submission_id,question_id,page_id,revision,created_at,result) VALUES (?,?,?,?,?,?)''',
                     (sid,qid,pid,revision,now(),dumps(saved))).lastrowid
-                if ai_job and saved['can_adopt']:
+                if spelling or (failure and evidence.get('ocr_anomaly_reasons')):
+                    flag_reread(conn, sid, question, failure, spelling=bool(spelling))
+                    updated = submission_detail(conn, sid)
+                    changed = next(q for q in updated['reviews'] if q['question_id']==qid)
+                    conn.execute('UPDATE visual_suggestions SET revision=? WHERE id=?',
+                                 (visual_revision(updated, changed, review_page_revision(conn,sid)),vid))
+                if (ai_job or resolved_ood) and saved['can_adopt']:
                     apply_ai_review(conn,sid,question,saved,vid,evidence)
                     return jsonify(applied=True)
                 return jsonify(visual_suggestion_dto(row(conn, 'visual_suggestions', vid)))
@@ -1468,8 +1768,10 @@ def create_app(config=None):
             if set(payload) != {'visual_suggestion_id'}:
                 fail('采纳复读只接受建议编号。')
             visual_id = integer(payload['visual_suggestion_id'], '建议编号')
-        if 'quick_decision' in payload and (not isinstance(quick, str) or quick not in ('correct', 'incorrect', 'blank') or len(payload) != 1):
-            fail('快捷判定仅接受正确、错误或未作答，请勿同时提交转录或分数。')
+        parallel_review = 'quick_decision' in payload and len(payload) > 1
+        if 'quick_decision' in payload and (quick not in ('correct', 'incorrect', 'blank') or
+                parallel_review and set(payload) != {'quick_decision', 'confirmed', 'confirmed_blank', 'score_override'}):
+            fail('快捷判定仅接受正确、错误或未作答，请核对后重试。')
         transcript = text(payload.get('transcript', ''), '学生转录', 8000, required=False)
         reason = text(payload.get('reason', ''), '改分原因', 1000, required=False)
         confirmed = payload.get('confirmed', False)
@@ -1478,7 +1780,7 @@ def create_app(config=None):
             fail('确认状态须为布尔值。')
         if blank and normalize(transcript):
             fail('已确认未作答时，转录文字必须为空。')
-        if confirmed and not normalize(transcript) and not blank:
+        if confirmed and not quick and not normalize(transcript) and not blank:
             fail('识别为空不代表未作答，请确认空白或输入实际笔迹。')
         with db() as conn:
             # Serialize review writes so audit snapshots reflect the actual edit chain.
@@ -1510,10 +1812,16 @@ def create_app(config=None):
             elif quick:
                 if not conn.execute('SELECT 1 FROM pages WHERE submission_id=?', (sid,)).fetchone():
                     fail('请先上传作业原图，再进行教师判定。')
+                override = q['points'] if quick == 'correct' else 0
+                if parallel_review:
+                    if old['confirmed']:
+                        fail('本题已核对，请刷新后查看。', 409)
+                    if (not confirmed or blank != (quick == 'blank')
+                            or number(payload['score_override'], 0, q['points']) != override):
+                        fail('判定与所选分值不一致，请刷新后重试。')
                 transcript = '' if quick == 'blank' else old['transcript']
                 blank = quick == 'blank'
                 regions, machine = json.loads(old['regions']), old['machine_text']
-                override = q['points'] if quick == 'correct' else 0
                 reason = {'correct':'教师判定正确（已核对原图）', 'incorrect':'教师判定错误（已核对原图）', 'blank':'教师确认未作答（已核对原图）'}[quick]
                 confirmed = True
             else:
@@ -1683,7 +1991,7 @@ def create_app(config=None):
                 conn.execute('UPDATE submissions SET updated_at=? WHERE id=?',(now(),sid))
                 for page in detail['pages']:
                     if page['id'] in used_pages and page['status'] == 'uploaded' and page['blocks']:
-                        conn.execute("UPDATE pages SET status='done',needs_review=0 WHERE id=?",(page['id'],))
+                        conn.execute("UPDATE pages SET status='done',needs_review=0,error='' WHERE id=?",(page['id'],))
                         conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,1,?)',
                                      (page['id'],now(),dumps({'source':'reused_existing_identity_ocr','blocks':page['blocks']})))
             result = submission_detail(conn,sid)
@@ -1770,6 +2078,11 @@ def create_app(config=None):
     teacher_workbench.register(app, db, row, submission_detail, uploads, submission_summaries)
     class_analysis.register(app, db, row, submission_summaries)
     grading_jobs.register(app, db, row, now)
+    if app.config.get('SCORE_V2_ENABLED'):
+        if not tenant_mode:
+            raise ValueError('V2评分标准需要独立的教师账号数据库。')
+        import scoring_standards
+        scoring_standards.register(app,db,row,now)
     import translation_review
     if app.testing or translation_new_database:
         translation_review.migrate(database)
@@ -1781,6 +2094,28 @@ def create_app(config=None):
     task_deletion.register(app, db, row, database.resolve(), uploads)
     import writing_review
     writing_review.register(app,db,row,submission_detail,now)
+    if app.config.get('SCORE_V2_ENABLED'):
+        import scoring_workflow
+        scoring_workflow.register(app,db,row,now,uploads=uploads)
+    if app.config.get('PRACTICE_ENABLED'):
+        if not app.config.get('SCORE_V2_ENABLED'):raise ValueError('试批需要在隔离库显式启用 V2 评分')
+        import practice_workspace
+        practice_workspace.register(app,db,row,now,uploads,decode_photo)
+    @app.get('/favicon.ico')
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            '<rect width="64" height="64" rx="14" fill="#5643CC"/>'
+            '<text x="32" y="42" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#FFFFFF">M✓</text>'
+            '</svg>'
+        )
+        resp = Response(svg, mimetype='image/svg+xml')
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
+        return resp
+
+    if tenant_mode:
+        import platform_admin
+        platform_admin.register(app, db, now)
     return app
 
 

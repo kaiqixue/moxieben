@@ -192,9 +192,10 @@ class IdentityReviewTests(unittest.TestCase):
         pid=self.photo()
         empty=dict(name='',student_code='',class_name='',confidence='unreadable')
         signature=dict(name='张同学',student_code='',class_name='',confidence='low')
-        with patch('settings._chat',side_effect=[json.dumps(empty),json.dumps(signature)]) as provider:
+        uncertain=dict(name='',decision='uncertain',confidence='low',evidence='字迹模糊无法确认')
+        with patch('settings._chat',side_effect=[json.dumps(empty),json.dumps(signature),json.dumps(uncertain)]) as provider:
             response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
-        self.assertEqual(provider.call_count,2)
+        self.assertEqual(provider.call_count,3)
         self.assertEqual(response.status_code,200,response.json)
         review=response.json['identity_review']
         self.assertEqual(review['read_name'],'张同学')
@@ -209,9 +210,10 @@ class IdentityReviewTests(unittest.TestCase):
         pid=self.photo()
         whole=dict(name='张同字',student_code='',class_name='',confidence='low')
         detail=dict(name='张同学',student_code='',class_name='',confidence='high')
-        with patch('settings._chat',side_effect=[json.dumps(whole),json.dumps(detail)]) as provider:
+        uncertain=dict(name='',decision='uncertain',confidence='low',evidence='字迹仍不确定')
+        with patch('settings._chat',side_effect=[json.dumps(whole),json.dumps(detail),json.dumps(uncertain)]) as provider:
             response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
-        self.assertEqual(provider.call_count,2)
+        self.assertEqual(provider.call_count,3)
         review=response.json['identity_review']
         self.assertEqual(review['read_name'],'张同学')
         self.assertEqual(review['confidence'],'low')
@@ -357,10 +359,13 @@ class IdentityReviewTests(unittest.TestCase):
 
     def test_repeated_low_name_without_visual_match_never_auto_links(self):
         pid=self.photo('未知')
-        response,model=self.review(pid,name='张同学',student_code='',confidence='low')
+        low=json.dumps(dict(name='张同学',student_code='',class_name='',confidence='low'))
+        uncertain=json.dumps(dict(name='',decision='uncertain',confidence='low',evidence='字迹不足以确认'))
+        with patch('settings._chat',side_effect=[low,low,uncertain]) as model:
+            response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
         self.assertIsNone(response.json['submission_id'])
-        self.assertEqual(model.call_count,2)
-        self.assertNotIn('verification',response.json['identity_review'])
+        self.assertEqual(model.call_count,3)
+        self.assertEqual(response.json['identity_review']['verification']['mode'],'roster')
 
     def test_candidate_verification_cannot_override_teacher_confirmation(self):
         pid=self.photo('张同字')
@@ -404,10 +409,13 @@ class IdentityReviewTests(unittest.TestCase):
         with sqlite3.connect(self.db_path) as conn:
             conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('张同宇',self.students[1]['id']))
         pid=self.photo('张同字')
-        response,model=self.review(pid,name='张同字',student_code='',confidence='low')
+        low=json.dumps(dict(name='张同字',student_code='',class_name='',confidence='low'))
+        uncertain=json.dumps(dict(name='',decision='uncertain',confidence='low',evidence='末字模糊难以区分学与宇'))
+        with patch('settings._chat',side_effect=[low,low,uncertain]) as model:
+            response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
         self.assertIsNone(response.json['submission_id'])
-        self.assertEqual(model.call_count,2)
-        self.assertNotIn('verification',response.json['identity_review'])
+        self.assertEqual(model.call_count,3)
+        self.assertEqual(response.json['identity_review']['verification']['result']['decision'],'uncertain')
 
     def test_standalone_auto_link_drains_existing_queue_without_repeating_cloud_ocr(self):
         pid=self.photo('未识别身份')
@@ -424,13 +432,12 @@ class IdentityReviewTests(unittest.TestCase):
         pid=self.photo('未知')
         first=dict(name='王同字',student_code='',class_name='',confidence='low')
         second=dict(first,name='张同字')
-        with patch('settings._chat',side_effect=[json.dumps(first),json.dumps(second)]) as model:
+        uncertain=dict(name='',decision='uncertain',confidence='low',evidence='无法确认')
+        with patch('settings._chat',side_effect=[json.dumps(first),json.dumps(second),json.dumps(uncertain)]) as model:
             response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
         self.assertEqual(response.status_code,200,response.json)
-        self.assertEqual(model.call_count,2)
-        self.assertNotIn('verification',response.json['identity_review'])
+        self.assertEqual(model.call_count,3)
         self.assertIsNone(response.json['submission_id'])
-        self.assertIn('读法不一致',response.json['match_details']['reason'])
 
     def test_one_free_reading_cannot_change_previous_best_candidate_and_auto_link(self):
         pid=self.photo('张同字')
@@ -440,11 +447,12 @@ class IdentityReviewTests(unittest.TestCase):
             conn.execute('UPDATE batch_photos SET ocr_result=? WHERE id=?',(json.dumps(original),pid))
         first=dict(name='李同字',student_code='',class_name='',confidence='low')
         second=dict(first)
-        with patch('settings._chat',side_effect=[json.dumps(first),json.dumps(second)]) as model:
+        # Even if roster verification picks 李同学, original/history strong candidate 张同学 still conflicts.
+        verified=dict(name='李同学',decision='match',confidence='high',evidence='尝试核验')
+        with patch('settings._chat',side_effect=[json.dumps(first),json.dumps(second),json.dumps(verified)]) as model:
             response=self.post(f'/api/batch-photos/{pid}/identity-review/retry',{})
         self.assertEqual(response.status_code,200,response.json)
-        self.assertEqual(model.call_count,2)
-        self.assertNotIn('verification',response.json['identity_review'])
+        self.assertEqual(model.call_count,3)
         self.assertIsNone(response.json['submission_id'])
 
     def test_high_exact_name_still_respects_contrary_saved_primary_candidate(self):
@@ -454,6 +462,116 @@ class IdentityReviewTests(unittest.TestCase):
         response,_=self.review(pid,name='王同宇',student_code='',confidence='high')
         self.assertIsNone(response.json['submission_id'])
         self.assertIn('冲突',response.json['match_details']['reason'])
+
+    def test_weak_ocr_gibberish_does_not_block_exact_high_ai_name(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈晓航',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈煜',self.students[1]['id']))
+        # OCR splits "煜" into "火星" (distance 2 from both 沈晓航 and 沈煜); AI cleanly reads "沈煜"
+        pid=self.photo('沈火星')
+        response,_=self.review(pid,name='沈煜',student_code='',confidence='high')
+        self.assertIsNotNone(response.json['submission_id'])
+        self.assertEqual(response.json['suggested_student_id'],self.students[1]['id'])
+
+    def test_remaining_roster_exclusion_unlocks_candidate_verification(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('张同学',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('张同宇',self.students[1]['id']))
+        # Student 0 (张同学) already submitted and linked
+        p0=self.photo('张同学')
+        self.assertEqual(self.post(f'/api/batch-photos/{p0}/confirm',dict(confirmed=True,assignment_student_id=self.students[0]['id'])).status_code,200)
+        # Now photo for 张同宇 has AI free-read "张同字"; excluding already-linked 张同学 leaves unique candidate 张同宇
+        pid=self.photo('未知')
+        free=json.dumps(dict(name='张同字',student_code='',class_name='',confidence='low'))
+        verified=json.dumps(dict(name='张同宇',decision='match',confidence='high',evidence='末字为宇字宝盖头清晰'))
+        with patch('settings._chat',side_effect=[free,free,verified]) as model:
+            response=self.post(f'/api/batch-photos/{pid}/identity-review',{})
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertEqual(model.call_count,3)
+        self.assertIsNotNone(response.json['submission_id'])
+        self.assertEqual(response.json['suggested_student_id'],self.students[1]['id'])
+
+    def test_roster_verification_confirms_low_exact_and_garbled_free_reads(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('费一山',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈煜',self.students[1]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('於偌瑜',self.students[2]['id']))
+        # Case 1: low-confidence exact read (费一山) -> confirmed by remaining-roster verification
+        p1=self.photo('未读到')
+        low=json.dumps(dict(name='费一山',student_code='',class_name='',confidence='low'))
+        v1=json.dumps(dict(name='费一山',decision='match',confidence='high',evidence='右侧手写费一山三字清晰'))
+        with patch('settings._chat',side_effect=[low,low,v1]) as m1:
+            r1=self.post(f'/api/batch-photos/{p1}/identity-review',{})
+        self.assertEqual(r1.status_code,200,r1.json)
+        self.assertIsNotNone(r1.json['submission_id'])
+        self.assertEqual(r1.json['suggested_student_id'],self.students[0]['id'])
+        self.assertIn('费一山',m1.call_args.args[2])
+        # Case 2: split-radical high read (沈火昱 -> 沈煜), excluding already-linked 费一山
+        p2=self.photo('沈火星')
+        split=json.dumps(dict(name='沈火昱',student_code='',class_name='',confidence='high'))
+        v2=json.dumps(dict(name='沈煜',decision='match',confidence='high',evidence='火与昱合并为煜，与剩余名单沈煜一致'))
+        with patch('settings._chat',side_effect=[split,v2]) as m2:
+            r2=self.post(f'/api/batch-photos/{p2}/identity-review',{})
+        self.assertEqual(r2.status_code,200,r2.json)
+        self.assertIsNotNone(r2.json['submission_id'])
+        self.assertEqual(r2.json['suggested_student_id'],self.students[1]['id'])
+        self.assertNotIn('费一山',m2.call_args.args[2])
+        self.assertIn('沈煜',m2.call_args.args[2])
+        # Case 3: garbled free read (方玲瑶 -> 於偌瑜)
+        p3=self.photo('方令若珍')
+        g1=json.dumps(dict(name='方含珞琦',student_code='',class_name='',confidence='low'))
+        g2=json.dumps(dict(name='方玲瑶',student_code='',class_name='',confidence='high'))
+        v3=json.dumps(dict(name='於偌瑜',decision='match',confidence='high',evidence='手写笔画对应於偌瑜'))
+        with patch('settings._chat',side_effect=[g1,g2,v3]) as m3:
+            r3=self.post(f'/api/batch-photos/{p3}/identity-review',{})
+        self.assertEqual(r3.status_code,200,r3.json)
+        self.assertIsNotNone(r3.json['submission_id'])
+        self.assertEqual(r3.json['suggested_student_id'],self.students[2]['id'])
+        self.assertIn('於偌瑜',m3.call_args.args[2])
+
+    def test_roster_verification_rejects_foreign_name(self):
+        from identity_review import verify_from_roster
+        from settings import VisualReviewError
+        bad=json.dumps(dict(name='不存在的人',decision='match',confidence='high',evidence='猜的'))
+        with patch('settings._chat',return_value=bad):
+            with self.assertRaises(VisualReviewError):
+                verify_from_roster({},b'fake',['张同学','李同学'])
+
+    def test_rover_complementary_ocr_and_ai_auto_matches_and_skips_second_verify(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('沈铂豪',self.students[0]['id']))
+            conn.execute('UPDATE assignment_students SET name=? WHERE id=?',('陈思远',self.students[1]['id']))
+        # OCR reads 汝铂豪 (misses pos 0), AI reads 沈锦豪 (misses pos 1) -> 100% complementary coverage of 沈铂豪
+        pid=self.photo('汝铂豪')
+        ai_low=json.dumps(dict(name='沈锦豪',student_code='',class_name='',confidence='low'))
+        with patch('settings._chat',side_effect=[ai_low,ai_low]) as model:
+            res=self.post(f'/api/batch-photos/{pid}/identity-review',{})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(model.call_count,2)  # No 3rd verification call needed!
+        self.assertIsNotNone(res.json['submission_id'])
+        self.assertEqual(res.json['suggested_student_id'],self.students[0]['id'])
+
+    def test_rover_complementary_guards_short_names_same_pos_errors_and_competing_students(self):
+        from identity_matching import identity_evidence
+        from identity_review import reconcile, _response_object
+        # 1. Two-char name must NOT auto-match
+        students2=[dict(id=1,student_code='01',name='张伟')]
+        orig2=identity_evidence([{'text':'姓名：章伟'}],students2)
+        res2=reconcile(orig2,dict(status='inconclusive',read_name='张纬',read_code='',confidence='low'),students2)
+        self.assertIsNone(res2['exact_id'])
+        # 2. Same-position error (both miss pos 0: 汝铂豪 & 沐铂豪) must NOT auto-match
+        students3=[dict(id=1,student_code='01',name='沈铂豪')]
+        orig3=identity_evidence([{'text':'姓名：汝铂豪'}],students3)
+        res3=reconcile(orig3,dict(status='inconclusive',read_name='沐铂豪',read_code='',confidence='low'),students3)
+        self.assertIsNone(res3['exact_id'])
+        # 3. Competing student matching AI read (沈锦豪 exists in class!) must NOT auto-match
+        students_comp=[dict(id=1,student_code='01',name='沈铂豪'),dict(id=2,student_code='02',name='沈锦豪')]
+        orig_c=identity_evidence([{'text':'姓名：汝铂豪'}],students_comp)
+        res_c=reconcile(orig_c,dict(status='inconclusive',read_name='沈锦豪',read_code='',confidence='low'),students_comp)
+        self.assertIsNone(res_c['exact_id'])
+        # 4. Tolerant JSON parsing handles prose around JSON object
+        parsed=_response_object('核验结果如下：\n{"name":"费一山","decision":"match","confidence":"high","evidence":"清晰"}\n以上。')
+        self.assertEqual(parsed['name'],'费一山')
 
 
 if __name__ == '__main__':

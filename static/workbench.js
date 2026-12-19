@@ -1,7 +1,9 @@
 'use strict';
 
 const Workbench = (()=>{
-  let rows=[],order=[],latest=null,timer,stale=false;
+  let rows=[],order=[],latest=null,timer,stale=false,practiceSessions=null;
+  const kindTags={word:'默写',phrase:'默写',sentence:'默写',translation:'中译英',summary:'概要写作',essay:'作文',summary_cloze:'概要填空'};
+  const kindBadges=kinds=>[...new Set((kinds||[]).map(k=>kindTags[k]||k))].map(label=>badge(label)).join(' ');
   const sorted=data=>[...data].sort((a,b)=>(a.status==='unavailable')-(b.status==='unavailable')||(b.attention_items||0)-(a.attention_items||0)||String(b.created_at).localeCompare(String(a.created_at))||b.id-a.id);
   const isArchived = row => row.archived || row.class_archived;
   const visibleTodoCount = 4;
@@ -26,6 +28,7 @@ const Workbench = (()=>{
     ['upload-unknown','响应待确认','张','核对上传记录','amber'],
     ['upload-failed','上传失败','张','处理上传失败','red'],
     ['grading_failed','批改失败','份','查看失败答卷','red'],
+    ['ai_confirm','待确认 AI 建议','份','集中复核','blue'],
     ['identity','待归属照片','张','确认归属','amber'],
     ['question','识别不确定','题','核对题目','blue'],
     ['ungraded','待批改答卷','份','查看待批改','amber'],
@@ -42,11 +45,13 @@ const Workbench = (()=>{
       const issues=localIssues.get(r.id);
       const first=r.first_uncertain;
       const count={'upload-unknown':issues.unknown,'upload-failed':issues.failed,grading_failed:r.failed,
+        ai_confirm:r.pending_ai_confirmations||0,
         identity:r.pending_identity_photos,question:r.uncertain_questions,ungraded:r.ungraded,missing:r.expected-r.submitted}[kind];
       const local=kind.startsWith('upload-');
       if(!Number.isFinite(count)||count<=0||(!local&&(stale||r.status==='unavailable')))return [];
       let href=`${assignment}?tab=attention&a.kind=${kind}`;
       if(local)href=`${assignment}?tab=upload#batch-progress`;
+      else if(kind==='ai_confirm')href=`${assignment}?tab=grades#scoring-overview`;
       else if(kind==='missing')href=`${assignment}?tab=grades&g.view=not_uploaded`;
       else if(kind==='question'&&first?.submission_id&&first.question_id){
         const params=new URLSearchParams({question:first.question_id,filter:'uncertain',attention:'1',queue:'assignment'});
@@ -71,7 +76,7 @@ const Workbench = (()=>{
   function table() {
     const p=new URLSearchParams(location.search),matching=matchingRows();
     const shown=p.get('all')==='1'?matching:matching.slice(0,20),body=$('#workbench-results');if(!body)return;
-    body.innerHTML=shown.length?`<div class="workbench-cards">${shown.map(r=>`<article class="workbench-assignment" data-workbench-row="${r.id}"><span class="class-monogram" aria-hidden="true">${escapeHTML([...r.class_name].slice(0,2).join(''))}</span><div class="workbench-assignment-title"><a data-nav data-workbench-title id="assignment-title-${r.id}" href="/assignments/${r.id}?tab=grades"><strong>${escapeHTML(r.task_name)}</strong></a><p class="muted">${escapeHTML(r.class_name)} · ${escapeHTML(r.term||'本次作业')} · ${dateText(r.created_at)}${r.class_archived?' · 班级已归档':r.archived?' · 已归档':''}</p><div data-workbench-status>${status(r)}</div></div><div class="workbench-submitted" data-workbench-submitted>${progress(r)}</div><div data-workbench-actions>${actions(r)}</div></article>`).join('')}</div>`:empty(rows.length?'没有符合条件的作业':'还没有班级作业',rows.length?'试试清空筛选或查看全部作业。':'新建作业并布置给班级后，就会出现在这里。',rows.length?'<button class="btn" data-workbench-reset>清空筛选</button>':'<a class="btn primary" href="/tasks/new?workflow=1" data-nav>新建并布置作业</a>');
+    body.innerHTML=shown.length?`<div class="workbench-cards">${shown.map(r=>`<article class="workbench-assignment" data-workbench-row="${r.id}"><span class="class-monogram" aria-hidden="true">${escapeHTML([...r.class_name].slice(0,2).join(''))}</span><div class="workbench-assignment-title"><a data-nav data-workbench-title id="assignment-title-${r.id}" href="/assignments/${r.id}?tab=grades"><strong>${escapeHTML(r.task_name)}</strong></a> ${kindBadges(r.task_kinds)}<p class="muted">${escapeHTML(r.class_name)} · ${escapeHTML(r.term||'本次作业')} · ${dateText(r.created_at)}${r.class_archived?' · 班级已归档':r.archived?' · 已归档':''}</p><div data-workbench-status>${status(r)}</div></div><div class="workbench-submitted" data-workbench-submitted>${progress(r)}</div><div data-workbench-actions>${actions(r)}</div></article>`).join('')}</div>`:empty(rows.length?'没有符合条件的作业':'还没有班级作业',rows.length?'试试清空筛选或查看全部作业。':'新建作业并布置给班级后，就会出现在这里。',rows.length?'<button class="btn" data-workbench-reset>清空筛选</button>':'<a class="btn primary" href="/tasks/new?workflow=1" data-nav>新建并布置作业</a>');
     $('#workbench-count').textContent=`显示 ${shown.length} / ${matching.length} 次班级作业${p.get('all')==='1'?'':' · 默认最多20条'}`;
     $('#workbench-all').hidden=matching.length<=20&&p.get('all')!=='1';
     $('#workbench-all').textContent=p.get('all')==='1'?'收起为最近20条':'全部作业';
@@ -103,7 +108,7 @@ const Workbench = (()=>{
       toast(archived?'本次作业已归档，可在「历史作业」中查看和恢复。':'作业已恢复。');
     });
   }
-  function status(r){return stale||r.status==='unavailable'?badge('状态暂不可用','amber'):`<div class="recognition-status">${badge(`已计分 ${numberText(r.completed)} 份`)}${r.attention_items?badge(`${r.attention_items} 项待核对`,'amber'):r.processing?'':`<span class="tiny muted">${r.submitted===0?'尚未收到答卷':'未发现识别异常'}</span>`}${r.processing?badge(`处理中 ${r.processing} 项`,'blue','data-processing'):''}</div>`;}
+  function status(r){return stale||r.status==='unavailable'?badge('状态暂不可用','amber'):`<div class="recognition-status">${badge(`已计分 ${numberText(r.completed)} 份`)}${r.pending_ai_confirmations?badge(`AI 建议待确认 ${numberText(r.pending_ai_confirmations)} 份`,'blue'):''}${r.attention_items?badge(`${r.attention_items} 项待核对`,'amber'):r.processing?'':`<span class="tiny muted">${r.submitted===0?'尚未收到答卷':r.pending_ai_confirmations?'请核对后采纳建议分':'未发现识别异常'}</span>`}${r.processing?badge(`处理中 ${r.processing} 项`,'blue','data-processing'):''}</div>`;}
   function overview(active){
     const panel=$('#workbench-overview');
     if(stale){
@@ -111,7 +116,7 @@ const Workbench = (()=>{
       return;
     }
     let partial=false;
-    const metrics=[['question','识别不确定','题','uncertain_questions'],['identity','待确认归属','张','pending_identity_photos']];
+    const metrics=[['ai_confirm','待确认 AI 建议','份','pending_ai_confirmations'],['question','识别不确定','题','uncertain_questions'],['identity','待确认归属','张','pending_identity_photos']];
     const html=metrics.map(([kind,label,unit,field])=>{
       const known=active.filter(r=>r.status==='ok'&&Number.isFinite(r[field]));
       const missing=known.length<active.length;
@@ -127,28 +132,41 @@ const Workbench = (()=>{
     const html=recentRows.map(r=>`<li class="workbench-recent-row"><div><strong>${escapeHTML(r.task_name)}</strong><small>${escapeHTML(r.class_name)} · ${stale||r.status!=='ok'?'提交状态暂不可用':`${numberText(r.submitted)} / ${numberText(r.expected)} 人已交`}</small></div><div class="button-row"><a class="btn small" id="recent-grades-${r.id}" href="/assignments/${r.id}?tab=grades" data-nav>成绩</a><a class="btn small" id="recent-analysis-${r.id}" href="/assignments/${r.id}/analysis" data-nav>讲评</a></div></li>`).join('');
     replaceVisualContent($('#workbench-recent'),html?`<ul>${html}</ul>`:`<p class="workbench-todo-message">${stale?'近期作业暂不可用。':'暂无近期作业。'}</p>`);
   }
+  function recentPractice(){
+    const host=$('#workbench-practice');if(!host)return;
+    if(!practiceSessions){replaceVisualContent(host,'<p class="workbench-todo-message">正在读取近期单独批改…</p>');return;}
+    const items=practiceSessions.slice(0,3);
+    const html=items.map(s=>{
+      const score=s.teacher_final_score_cents!=null?`教师分 ${numberText(s.teacher_final_score_cents/100)}/${numberText(s.points)}`:s.suggested_score_cents!=null?`AI ${numberText(s.suggested_score_cents/100)}/${numberText(s.points)}`:'待评分';
+      return `<li class="workbench-recent-row"><div><strong>${escapeHTML(kindTags[s.kind]||s.kind)}</strong> · ${badge(score,s.teacher_final_score_cents!=null?'green':s.suggested_score_cents!=null?'blue':'')}<small>${escapeHTML((s.title||'未填写原题').slice(0,36))} · ${dateText(s.created_at)}</small></div><div class="button-row"><a class="btn small" href="/practice?id=${s.id}" data-nav>查看</a></div></li>`;
+    }).join('');
+    replaceVisualContent(host,html?`<ul>${html}</ul>`:'<p class="workbench-todo-message">还没有单独批改记录，可直接粘贴文本或拍照试批作文、上海概要与中译英。</p>');
+  }
   function homeShell(){
-    $('#breadcrumb').textContent='工作台';
-    $('#main').innerHTML=heading('教师工作台','')+
+    $('#breadcrumb').textContent='工作台 / 英语智能批改';
+    const hasPractice=!!$('meta[name=practice-enabled]');
+    $('#main').innerHTML=heading('教师工作台','支持班级全班批改（作文、上海概要、中译英、默写）与单份文字 / 拍照速批。')+
       `<nav class="workbench-quick" aria-label="快捷操作">
         <a class="btn primary" href="/tasks/new?workflow=1" data-nav>新建作业</a>
-        <button class="btn" id="workbench-upload" type="button" data-workbench-upload>上传答卷</button>
+        ${hasPractice?'<a class="btn" href="/practice" data-nav>单独文字批改</a><a class="btn" href="/practice/image" data-nav>拍照图片批改</a>':''}
+        <button class="btn" id="workbench-upload" type="button" data-workbench-upload>上传班级答卷</button>
         <a class="btn" href="/classes" data-nav>管理班级</a>
       </nav>
       <div id="workbench-overview" class="workbench-overview" role="region" aria-label="工作概览"></div>
       <p id="workbench-update" class="notice" role="status" hidden></p>
       <div class="workbench-home-grid">
         <section class="card workbench-tasks" aria-labelledby="workbench-todo-title"><div class="card-header"><h2 id="workbench-todo-title">待处理任务</h2></div><div id="workbench-todos"></div></section>
-        <section class="card workbench-recent" aria-labelledby="workbench-recent-title"><div class="card-header"><h2 id="workbench-recent-title">近期创建</h2></div><div id="workbench-recent"></div><div class="workbench-library-footer"><a class="btn small" href="/assignments" data-nav>查看全部作业</a></div></section>
-      </div>`;
-    todoList();recent();
+        <section class="card workbench-recent" aria-labelledby="workbench-recent-title"><div class="card-header"><h2 id="workbench-recent-title">近期班级作业</h2></div><div id="workbench-recent"></div><div class="workbench-library-footer"><a class="btn small" href="/assignments" data-nav>查看全部作业</a></div></section>
+      </div>
+      ${hasPractice?'<section class="card workbench-recent" style="margin-top:16px" aria-labelledby="workbench-practice-title"><div class="card-header"><h2 id="workbench-practice-title">最近单独批改</h2><div class="button-row"><a class="btn small" href="/practice" data-nav>进入单独批改</a><a class="btn small" href="/practice/image" data-nav>图片批改</a></div></div><div id="workbench-practice"></div></section>':''}`;
+    todoList();recent();if(hasPractice)recentPractice();
   }
   function libraryShell(){
     const p=new URLSearchParams(location.search),classes=[...new Map(rows.map(r=>[r.class_id,r.class_name])).entries()];
     const history=p.get('view')==='history';
     $('#breadcrumb').textContent='作业管理';
     $('#main').innerHTML=heading('作业管理','','<a class="btn primary" href="/tasks/new?workflow=1" data-nav>新建作业</a>')+
-      `<nav class="workspace-nav" aria-label="作业视图"><a data-nav href="/assignments" data-workbench-view="all" ${history?'':'aria-current="page"'}>全部作业</a><a data-nav href="/assignments?view=history" data-workbench-view="history" ${history?'aria-current="page"':''}>历史作业</a><a href="/tasks" data-nav>标准答案与布置 / 临时答卷</a></nav>
+      `<nav class="workspace-nav" aria-label="作业视图"><a data-nav href="/assignments" data-workbench-view="all" ${history?'':'aria-current="page"'}>全部作业</a><a data-nav href="/assignments?view=history" data-workbench-view="history" ${history?'aria-current="page"':''}>历史作业</a><a href="/tasks" data-nav>试题模板与复用</a></nav>
       <p id="workbench-update" class="notice" role="status" hidden></p>
       <section class="card workbench-library" id="workbench-library"><div class="card-header"><div><h2>班级作业列表</h2><p id="workbench-count" role="status" aria-live="polite"></p></div><a class="btn small" id="workbench-all" href="/assignments?all=1" data-nav>全部作业</a></div>
       <div class="workbench-filters"><label class="field">班级<select id="workbench-class" data-home-param="class"><option value="">全部班级</option>${classes.map(([id,name])=>`<option value="${id}" ${String(id)===p.get('class')?'selected':''}>${escapeHTML(name)}</option>`).join('')}</select></label><label class="field recognition-search">搜索作业<input id="workbench-search" data-home-param="q" type="search" maxlength="120" value="${escapeHTML(p.get('q')||'')}" placeholder="班级、作业名称或学期"></label>
@@ -240,16 +258,80 @@ const Workbench = (()=>{
       rows=data.assignments;latest=rows;stale=false;order=sorted(rows).map(r=>r.id);
     }catch(error){if(version!==state.routeVersion)return;stale=true;}
     if(isHome())homeShell();else libraryShell();
+    if(isHome()&&$('meta[name=practice-enabled]')){
+      api('/api/practice').then(d=>{if(version===state.routeVersion&&isHome()){practiceSessions=d.sessions||[];recentPractice();}}).catch(()=>{if(version===state.routeVersion&&isHome()){practiceSessions=[];recentPractice();}});
+    }
     if(stale)showReadError();
     schedule(version);
   }
-  async function mountCreation(){
-    if(new URLSearchParams(location.search).get('workflow')!=='1')return;
+  function openQuickCreateClass(){
+    let dlg=$('#quick-create-class-dialog');
+    if(!dlg){
+      dlg=document.createElement('dialog');dlg.id='quick-create-class-dialog';dlg.className='practice-feedback-dialog';
+      dlg.innerHTML=`<div class="practice-feedback-head"><strong>快速新建班级并导入学生</strong><button type="button" class="btn small" data-qcc-close>关闭</button></div>
+        <form class="practice-feedback-body" id="quick-create-class-form">
+          <label class="field">班级名称（必填）<input name="name" required maxlength="120" placeholder="例如：高三(1)班 或 批量测试班"></label>
+          <label class="field">学年 / 学期（选填）<input name="term" maxlength="120" placeholder="例如：2026秋"></label>
+          <label class="field">学生名单（每行一位：学号 姓名，或仅填姓名）
+            <textarea name="roster" rows="5" placeholder="01 张三&#10;02 李四&#10;03 王五"></textarea>
+          </label>
+          <div class="button-row">
+            <button type="button" class="btn small soft" data-qcc-sample>填入 3 名示例学生</button>
+            <button type="submit" class="btn primary small">创建班级并勾选</button>
+            <span id="qcc-status" class="tiny muted" role="status"></span>
+          </div>
+        </form>`;
+      document.body.append(dlg);
+      dlg.addEventListener('click',e=>{if(e.target.closest('[data-qcc-close]')||e.target===dlg)dlg.close();});
+      dlg.querySelector('[data-qcc-sample]').addEventListener('click',()=>{
+        const f=dlg.querySelector('#quick-create-class-form');
+        if(!f.elements.name.value.trim())f.elements.name.value='批量测试班';
+        f.elements.roster.value='01 张明\n02 李华\n03 王芳';
+      });
+      dlg.querySelector('#quick-create-class-form').addEventListener('submit',async e=>{
+        e.preventDefault();
+        const f=e.target,st=dlg.querySelector('#qcc-status'),btn=f.querySelector('[type=submit]');
+        const name=f.elements.name.value.trim(),term=f.elements.term.value.trim(),raw=f.elements.roster.value.trim();
+        if(!name){st.textContent='请填写班级名称。';return;}
+        btn.disabled=true;st.textContent='正在创建班级…';
+        try{
+          const created=await api('/api/classes',{method:'POST',body:{name,term}});
+          const lines=raw?raw.split(/\r?\n/).map(l=>l.trim()).filter(Boolean):[];
+          let added=0;
+          for(let i=0;i<lines.length;i++){
+            const parts=lines[i].split(/[\s,，\t]+/).filter(Boolean);
+            const student_code=parts.length>=2?parts[0]:String(i+1).padStart(2,'0');
+            const student_name=parts.length>=2?parts.slice(1).join(' '):parts[0];
+            await api(`/api/classes/${created.id}/members`,{method:'POST',body:{student_code,name:student_name}});
+            added++;
+          }
+          toast(added?`已创建「${name}」并导入 ${added} 名学生。`:`已创建「${name}」。`);
+          f.reset();dlg.close();
+          await mountCreation(String(created.id));
+        }catch(err){st.textContent=err.message;}
+        finally{btn.disabled=false;}
+      });
+    }
+    dlg.querySelector('#qcc-status').textContent='';
+    if(typeof dlg.showModal==='function'){if(!dlg.open)dlg.showModal();}else dlg.setAttribute('open','');
+  }
+  async function mountCreation(forceClassId=''){
+    const params=new URLSearchParams(location.search);
+    const workflow=params.get('workflow')==='1',presetClass=forceClassId||params.get('class')||'';
     const version=state.routeVersion;
-    $('h1').textContent='新建并布置作业';
-    const form=$('#new-task-form');form.insertAdjacentHTML('afterbegin','<fieldset class="class-choice-list" id="new-task-classes"><legend>布置班级</legend><span class="muted">正在读取班级…</span></fieldset>');
-    try{const data=await api('/api/classes');if(version!==state.routeVersion)return;const classes=data.classes.filter(c=>!c.archived);$('#new-task-classes').innerHTML='<legend>布置班级（至少选择一个）</legend>'+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}">${escapeHTML(c.name)}</label>`).join('')+(classes.length?'':'<p>请先<a href="/classes" data-nav>建立班级并录入名单</a>。</p>');}
-    catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn" type="button" data-workbench-classes-retry>重新读取</button>`;}
+    const slot=$('#task-create-classes-slot')||$('#new-task-form');
+    if(!slot)return;
+    slot.innerHTML='<fieldset class="tc-class-box" id="new-task-classes"><legend>布置到班级</legend><span class="muted tiny">正在读取班级…</span></fieldset>';
+    try{
+      const data=await api('/api/classes');if(version!==state.routeVersion)return;
+      const classes=data.classes.filter(c=>!c.archived);
+      const legend=workflow?'布置到班级（至少选择一个）':'同时布置到班级（选填；不勾选则仅保存为试题模板）';
+      const emptyGuide='<div class="notice" style="margin:0;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>还没有班级，无法直接批量布置。可直接在此快速建班并导入测试学生，无需离开本页。</span><span class="button-row"><button type="button" class="btn small primary" data-workbench-quick-class>＋ 快速新建班级并导入学生</button><a class="btn small" href="/classes" data-nav>前往班级管理</a></span></div>';
+      const addMoreBtn=classes.length?'<button type="button" class="btn small soft" data-workbench-quick-class>＋ 新建班级</button>':'';
+      $('#new-task-classes').innerHTML=`<legend>${legend}</legend><div class="tc-class-choices">`+classes.map(c=>`<label class="inline-check"><input name="workflow_classes" type="checkbox" value="${c.id}" ${(presetClass?String(c.id)===presetClass:classes.length===1)?'checked':''}>${escapeHTML(c.name)}</label>`).join('')+(classes.length?addMoreBtn:emptyGuide)+'</div>';
+      if(typeof TaskCreate!=='undefined'&&TaskCreate.updateSummary)TaskCreate.updateSummary();
+    }
+    catch(error){if(version===state.routeVersion)$('#new-task-classes').innerHTML=`<legend>班级读取失败</legend><p role="alert">${escapeHTML(error.message)}</p><button class="btn small" type="button" data-workbench-classes-retry>重新读取</button>`;}
   }
   document.addEventListener('input',e=>{const el=e.target;if(el.dataset.homeParam&&el.type==='search'&&!e.isComposing){const p=new URLSearchParams(location.search);el.value?p.set(el.dataset.homeParam,el.value):p.delete(el.dataset.homeParam);Nav.patchURL(p);table();}});
   document.addEventListener('compositionend',e=>{if(e.target.dataset.homeParam)e.target.dispatchEvent(new Event('input',{bubbles:true}));});
@@ -273,6 +355,7 @@ const Workbench = (()=>{
       Nav.patchURL(p);todoList();$('#workbench-toggle-todos')?.focus();
     }else if(b.hasAttribute('data-workbench-retry'))render();
     else if(b.hasAttribute('data-workbench-classes-retry')){$('#new-task-classes')?.remove();mountCreation();}
+    else if(b.hasAttribute('data-workbench-quick-class')){openQuickCreateClass();}
     else if(b.hasAttribute('data-workbench-reset'))navigate(location.pathname,true);
     else if(b.hasAttribute('data-workbench-refresh')){rows=latest||rows;order=sorted(rows).map(r=>r.id);table();$('#workbench-update').hidden=true;}
   });

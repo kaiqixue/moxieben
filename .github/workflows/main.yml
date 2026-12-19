@@ -35,6 +35,12 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --tag moxieben-ci:runtime .
+          docker run --rm --network none -i moxieben-ci:runtime python - <<'PY'
+          import practice_direct, practice_image
+          q = dict(kind='essay', points=25, context='Describe your school.', answer='', writing_config={})
+          assert practice_direct.prompt(q, practice_direct.definition(q), 'My school is small.')
+          assert practice_image.page_prompt('essay', 25, q['context'])
+          PY
           docker build --file Dockerfile.ci --tag moxieben-ci:tests .
       - name: Validate Compose with synthetic paths only
         env:

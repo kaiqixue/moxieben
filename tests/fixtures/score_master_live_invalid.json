@@ -1,0 +1,197 @@
+{
+  "provenance": "real_deepseek_flash_responses_to_synthetic_text_2026-12-01",
+  "teacher_quality": "not_validated",
+  "cases": [
+    {
+      "kind": "translation",
+      "question": {
+        "answer": "Although it was very cold, he decided to walk to school.",
+        "context": "",
+        "id": 2,
+        "kind": "sentence",
+        "number": 1,
+        "points": 5.0,
+        "scoring_mode": "translation",
+        "source_text": "尽管天气很冷，他还是决定步行去学校。",
+        "task_id": 2,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "writing_config": {},
+      "standard": {
+        "dimensions": {
+          "completeness": 0,
+          "expression": 0,
+          "grammar": 100,
+          "semantic": 400
+        },
+        "policy": {
+          "criteria": [
+            {
+              "allowed_levels": {
+                "full": 200,
+                "none": 0,
+                "partial": 100
+              },
+              "description": "保留天气冷与仍去学校的让步关系",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "Although it was cold",
+                "Despite the cold weather"
+              ],
+              "id": "concession",
+              "max_points_cents": 200
+            },
+            {
+              "allowed_levels": {
+                "full": 200,
+                "none": 0,
+                "partial": 100
+              },
+              "description": "决定步行去学校的完整含义",
+              "dimension": "semantic",
+              "equivalent_expressions": [
+                "decided to walk to school",
+                "chose to go to school on foot"
+              ],
+              "id": "decision",
+              "max_points_cents": 200
+            },
+            {
+              "allowed_levels": {
+                "full": 100,
+                "none": 0,
+                "partial": 50
+              },
+              "description": "句法与时态",
+              "dimension": "grammar",
+              "id": "sentence",
+              "max_points_cents": 100
+            }
+          ],
+          "requirements": "",
+          "source_text": "尽管天气很冷，他还是决定步行去学校。",
+          "special_cases": []
+        },
+        "question_type": "translation",
+        "score_bands": {
+          "completeness": [
+            {
+              "description": "本题课堂预算；具体给分档位见criteria.allowed_levels，不是官方统一档位。",
+              "id": "teacher_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "expression": [
+            {
+              "description": "本题课堂预算；具体给分档位见criteria.allowed_levels，不是官方统一档位。",
+              "id": "teacher_range",
+              "max_score_cents": 0,
+              "min_score_cents": 0
+            }
+          ],
+          "grammar": [
+            {
+              "description": "本题课堂预算；具体给分档位见criteria.allowed_levels，不是官方统一档位。",
+              "id": "teacher_range",
+              "max_score_cents": 100,
+              "min_score_cents": 0
+            }
+          ],
+          "semantic": [
+            {
+              "description": "本题课堂预算；具体给分档位见criteria.allowed_levels，不是官方统一档位。",
+              "id": "teacher_range",
+              "max_score_cents": 400,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {},
+        "standard_type": "classroom",
+        "total_score_cents": 500
+      },
+      "student_answer": "Despite the cold weather, he chose to go to school on foot.",
+      "raw_response": "{\"semantic_units\":[{\"unit_id\":\"concession\",\"verdict\":\"correct\",\"level\":\"full\",\"root_cause_id\":null,\"evidence\":\"Despite the cold weather\",\"start\":null,\"end\":null,\"explanation\":\"用Despite the cold weather准确表达让步关系，符合等效表达，保留天气冷与仍去学校的让步逻辑。\"},{\"unit_id\":\"decision\",\"verdict\":\"correct\",\"level\":\"full\",\"root_cause_id\":null,\"evidence\":\"he chose to go to school on foot\",\"start\":null,\"end\":null,\"explanation\":\"chose to go to school on foot完整表达决定步行去学校，意义准确。\"},{\"unit_id\":\"sentence\",\"verdict\":\"correct\",\"level\":\"full\",\"root_cause_id\":null,\"evidence\":\"Despite the cold weather, he chose to go to school on foot.\",\"start\":null,\"end\":null,\"explanation\":\"句法结构正确，使用介词短语作让步状语，主句时态为一般过去时，整体通顺无误。\"}],\"language_errors\":[],\"acceptable_variants\":[\"Despite the cold weather, he decided to walk to school.\",\"Although it was very cold, he decided to walk to school.\",\"Even though the weather was cold, he chose to go to school on foot.\"],\"overall_feedback\":\"译文准确传达了让步关系和“决定步行去学校”的完整含义，句法与用词自然，无语法错误。\",\"uncertainty\":[],\"needs_teacher_review\":false}",
+      "expected": "reject_shape_without_guessing_or_default_score"
+    },
+    {
+      "kind": "writing",
+      "question": {
+        "answer": "",
+        "context": "Write an email to your friend about a school activity you enjoyed and explain why.",
+        "id": 3,
+        "kind": "essay",
+        "number": 1,
+        "points": 25.0,
+        "scoring_mode": "strict",
+        "source_text": "",
+        "task_id": 3,
+        "translation_requirements": "",
+        "variants": []
+      },
+      "writing_config": {
+        "key_points": [
+          {
+            "requirement_id": "activity",
+            "text": "Describe a school activity you enjoyed."
+          },
+          {
+            "requirement_id": "reason",
+            "text": "Explain why you enjoyed the activity."
+          }
+        ],
+        "profile": "custom",
+        "requirements": "邮件；介绍活动并解释喜欢原因。",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      },
+      "standard": {
+        "dimensions": {
+          "content": 1000,
+          "language": 1000,
+          "organization": 500
+        },
+        "policy": {
+          "requirements": "",
+          "special_cases": []
+        },
+        "question_type": "essay",
+        "score_bands": {
+          "content": [
+            {
+              "description": "课堂练习草稿，请教师填写并审核具体档位",
+              "id": "teacher_range",
+              "max_score_cents": 1000,
+              "min_score_cents": 0
+            }
+          ],
+          "language": [
+            {
+              "description": "课堂练习草稿，请教师填写并审核具体档位",
+              "id": "teacher_range",
+              "max_score_cents": 1000,
+              "min_score_cents": 0
+            }
+          ],
+          "organization": [
+            {
+              "description": "课堂练习草稿，请教师填写并审核具体档位",
+              "id": "teacher_range",
+              "max_score_cents": 500,
+              "min_score_cents": 0
+            }
+          ]
+        },
+        "source_metadata": {},
+        "standard_type": "classroom",
+        "total_score_cents": 2500
+      },
+      "student_answer": "Dear Alex,\nLast Friday, our class joined a school gardening activity. We was excited to plant flowers near the library. I worked with two classmates, and we helped each other carry water. I enjoyed the activity because it made our school greener and taught me how teamwork can solve problems. Would you like to join us next time?\nBest,\nSam",
+      "raw_response": "{\n  \"components\": [\n    {\n      \"score_cents\": 850,\n      \"band_id\": \"teacher_range\",\n      \"evidence\": [\n        {\n          \"quote\": \"Last Friday, our class joined a school gardening activity.\",\n          \"start\": null,\n          \"end\": null\n        },\n        {\n          \"quote\": \"I enjoyed the activity because it made our school greener and taught me how teamwork can solve problems.\",\n          \"start\": null,\n          \"end\": null\n        }\n      ],\n      \"reason\": \"学生明确描述了学校园艺活动，并解释了喜欢的原因（让学校更绿、学会团队合作解决问题），内容完整切题。\"\n    },\n    {\n      \"score_cents\": 750,\n      \"band_id\": \"teacher_range\",\n      \"evidence\": [\n        {\n          \"quote\": \"We was excited to plant flowers near the library.\",\n          \"start\": null,\n          \"end\": null\n        }\n      ],\n      \"reason\": \"语言基本可读，有简单句和复合句，但存在主谓一致错误（We was），词汇和句式丰富度一般，不影响整体理解。\"\n    },\n    {\n      \"score_cents\": 400,\n      \"band_id\": \"teacher_range\",\n      \"evidence\": [\n        {\n          \"quote\": \"Dear Alex,\",\n          \"start\": null,\n          \"end\": null\n        },\n        {\n          \"quote\": \"Would you like to join us next time?\",\n          \"start\": null,\n          \"end\": null\n        }\n      ],\n      \"reason\": \"邮件格式完整，有称呼和结尾；内容按时间顺序和因果逻辑展开，连贯性较好，但段落仅一段，结构简单。\"\n    }\n  ],\n  \"coverage\": [\n    {\n      \"requirement_id\": \"activity\",\n      \"verdict\": \"met\",\n      \"evidence\": \"Last Friday, our class joined a school gardening activity.\"\n    },\n    {\n      \"requirement_id\": \"reason\",\n      \"verdict\": \"met\",\n      \"evidence\": \"I enjoyed the activity because it made our school greener and taught me how teamwork can solve problems.\"\n    }\n  ],\n  \"errors\": [\n    {\n      \"error_id\": \"err_subject_verb_agreement\",\n      \"root_cause_id\": \"rc_subject_verb_agreement\",\n      \"quote\": \"We was excited\",\n      \"start\": null,\n      \"end\": null,\n      \"type\": \"grammar\",\n      \"explanation\": \"主语 We 是复数，谓语应使用 were，而非 was。\",\n      \"suggestion\": \"改为 We were excited。\"\n    }\n  ],\n  \"feedback\": \"作文内容切题，清楚介绍了学校园艺活动并解释了喜欢的原因，邮件格式完整。语言上存在一处主谓一致错误，整体表达清晰但句式较简单，可适当增加细节和连接词使内容更丰富。\",\n  \"strengths\": [\n    \"内容完整，活动描述和喜欢原因均明确\",\n    \"邮件格式正确，有称呼和结尾\",\n    \"原因解释具体，涉及环保和团队合作\"\n  ],\n  \"next_steps\": [\n    \"复习主谓一致规则，注意复数主语搭配 were\",\n    \"尝试使用更多连接词（如 First, Besides, Moreover）增强连贯性\",\n    \"补充活动中的具体细节（如种了什么花、遇到什么困难）使内容更生动\"\n  ],\n  \"observations\": [\n    {\n      \"kind\": \"language\",\n      \"student_evidence\": {\n        \"quote\": \"We was excited\",\n        \"start\": null,\n        \"end\": null\n      },\n      \"source_evidence\": null,\n      \"explanation\": \"主谓一致错误，不影响理解但需纠正。\"\n    }\n  ],\n  \"uncertainty\": [\n    \"评分档位为教师自定义范围，无法依据标准档位精确判定，分数为参考值。\"\n  ],\n  \"needs_teacher_review\": true,\n  \"sample_expressions\": [\n    \"We were excited to plant flowers near the library.\",\n    \"I enjoyed the activity because it not only made our school greener but also taught me how teamwork can solve problems.\"\n  ]\n}",
+      "expected": "reject_shape_without_guessing_or_default_score"
+    }
+  ]
+}

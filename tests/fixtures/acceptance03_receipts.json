@@ -1,0 +1,1044 @@
+[
+  {
+    "case_id": "T01",
+    "raw_response": "{\"scores\":{\"expression\":1.0,\"grammar\":1.0,\"semantic\":3.0},\"reasons\":{\"expression\":\"表达自然，Although让步结构与参考的Despite均准确，无表达扣分。\",\"grammar\":\"无语法或用词错误，句式正确。\",\"semantic\":\"准确传达让步关系、合作、建花园及为社区等全部意义，无遗漏或反译。\"},\"feedback\":\"译文准确完整，让步结构使用正确，语言表达自然，与参考意思一致，可给满分。\",\"priority_action\":\"无需修改；如需润色，可将build替换为create以更贴近参考，但非必要。\"}",
+    "raw_response_sha256": "a2a883f14f81b707f752ab1b675b74ad0db129f900eeb4306c1a9d8de709ed04",
+    "student_answer": "Although their budget was limited, the students decided to work together to build a small garden for the community.",
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "question": {
+      "answer": "Despite the limited budget, the students decided to work together to create a small garden for the community.",
+      "context": "",
+      "hint": "",
+      "id": 11,
+      "kind": "sentence",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 5,
+      "scoring_mode": "translation",
+      "scoring_standard_id": "std_e133522c9b6a4c949805d610184f13d2",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+      "task_id": 11,
+      "translation_requirements": "",
+      "variants": "[]",
+      "writing_config": "{}"
+    },
+    "original_prompt_hash": "fc958e0f920108f92fbb62ac7280fba37da8de93e30222484be6e89f83959824",
+    "component_reviews": {
+      "expression": {
+        "reason": "表达自然，Although让步结构与参考的Despite均准确，无表达扣分。",
+        "score_cents": 100
+      },
+      "grammar": {
+        "reason": "无语法或用词错误，句式正确。",
+        "score_cents": 100
+      },
+      "semantic": {
+        "reason": "准确传达让步关系、合作、建花园及为社区等全部意义，无遗漏或反译。",
+        "score_cents": 300
+      }
+    }
+  },
+  {
+    "case_id": "T02",
+    "raw_response": "{\"scores\":{\"expression\":1.0,\"grammar\":1.0,\"semantic\":3.0},\"reasons\":{\"expression\":\"表达自然，句式与用词合理，无表达问题。\",\"grammar\":\"语法正确，无拼写或结构错误。\",\"semantic\":\"让步关系、有限预算、学生合作、为社区建小花园等核心意义均完整准确传达，逻辑正确。\"},\"feedback\":\"译文准确完整，让步结构使用恰当，语言表达自然流畅，符合普通英语课堂要求。\",\"priority_action\":\"保持现有表达即可；如需提升，可尝试更正式的搭配，如“pool their efforts”，但非必要。\"}",
+    "raw_response_sha256": "52631546105124cae49ecf393ba5a39a7de630653f664aadb33ea22431cc0f71",
+    "student_answer": "In spite of having little money, the students chose to team up and create a small community garden.",
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "question": {
+      "answer": "Despite the limited budget, the students decided to work together to create a small garden for the community.",
+      "context": "",
+      "hint": "",
+      "id": 12,
+      "kind": "sentence",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 5,
+      "scoring_mode": "translation",
+      "scoring_standard_id": "std_e133522c9b6a4c949805d610184f13d2",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+      "task_id": 12,
+      "translation_requirements": "",
+      "variants": "[]",
+      "writing_config": "{}"
+    },
+    "original_prompt_hash": "4e73cf33043ba6cce969c96180c26434d19313547a32ec5243e65a487f1c4073",
+    "component_reviews": {
+      "expression": {
+        "reason": "表达自然，句式与用词合理，无表达问题。",
+        "score_cents": 100
+      },
+      "grammar": {
+        "reason": "语法正确，无拼写或结构错误。",
+        "score_cents": 100
+      },
+      "semantic": {
+        "reason": "让步关系、有限预算、学生合作、为社区建小花园等核心意义均完整准确传达，逻辑正确。",
+        "score_cents": 300
+      }
+    }
+  },
+  {
+    "case_id": "T03",
+    "raw_response": "{\"scores\":{\"expression\":1.0,\"grammar\":1.0,\"semantic\":2.5},\"reasons\":{\"expression\":\"表达自然，句式与参考不同但合法同义，无表达问题。\",\"grammar\":\"语法正确，使用Despite+名词短语清晰表达让步，无语法错误。\",\"semantic\":\"中文原意“为社区建”含目的对象；学生译文遗漏“for the community”，信息缺失一处，扣0.5分。\"},\"feedback\":\"整体翻译准确流畅，语法与表达均佳；唯一问题是遗漏“为社区”，未完整传达花园的受益对象，建议补上。\",\"priority_action\":\"在句末补上“for the community”，以完整表达“为社区建花园”的目的对象。\",\"comments\":[{\"quote\":\"to build a small garden.\",\"explanation\":\"遗漏“为社区”，只说明建花园，未交代服务对象。\",\"suggestion\":\"改为“to build a small garden for the community.”\"}]}",
+    "raw_response_sha256": "b3f0d580f10b880f0d19b5e85078074e907edbf5f4d08ba7dfb9c0957f973c30",
+    "student_answer": "Despite the limited budget, the students decided to work together to build a small garden.",
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "question": {
+      "answer": "Despite the limited budget, the students decided to work together to create a small garden for the community.",
+      "context": "",
+      "hint": "",
+      "id": 13,
+      "kind": "sentence",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 5,
+      "scoring_mode": "translation",
+      "scoring_standard_id": "std_e133522c9b6a4c949805d610184f13d2",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+      "task_id": 13,
+      "translation_requirements": "",
+      "variants": "[]",
+      "writing_config": "{}"
+    },
+    "original_prompt_hash": "0085151542eb028eb657ec5814e2751aa02171115cdf8c360b51540b83d6331f",
+    "component_reviews": {
+      "expression": {
+        "reason": "表达自然，句式与参考不同但合法同义，无表达问题。",
+        "score_cents": 100
+      },
+      "grammar": {
+        "reason": "语法正确，使用Despite+名词短语清晰表达让步，无语法错误。",
+        "score_cents": 100
+      },
+      "semantic": {
+        "reason": "中文原意“为社区建”含目的对象；学生译文遗漏“for the community”，信息缺失一处，扣0.5分。",
+        "score_cents": 250
+      }
+    }
+  },
+  {
+    "case_id": "T04",
+    "raw_response": "{\"scores\":{\"expression\":1.0,\"grammar\":1.0,\"semantic\":1.5},\"reasons\":{\"expression\":\"句式合法，用Although引导让步从句可承担“尽管…还是”，无需另加still；无表达层面的独立错误。\",\"grammar\":\"无可指出的语法或用词错误：their budget was limited、decided against working together、to build a small garden for the community均正确。\",\"semantic\":\"核心意义被破坏：原文“决定合作”译成decided against working together（决定不合作），与“决定合作”相反，属反译，扣意义分；其余“尽管预算有限”“建社区小花园”意思保留。此项只做意义扣分，不在语言或表达重复扣分。\"},\"feedback\":\"译文让步结构处理得当，语言正确，但把“决定合作”译成decided against working together，形成反译，改变了原意，导致意义未达满分。\",\"priority_action\":\"将decided against working together改为decided to work together，恢复“决定合作”的原意。\",\"comments\":[{\"quote\":\"decided against working together\",\"explanation\":\"反译：against使意义变为“决定不合作”，与原文“决定合作”相反。\",\"suggestion\":\"decided to work together\"}]}",
+    "raw_response_sha256": "ad526c1e61fe9347cc4eaaa8257e1d7b924938db85c9244bc44fa863e5c60ab6",
+    "student_answer": "Although their budget was limited, the students decided against working together to build a small garden for the community.",
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "question": {
+      "answer": "Despite the limited budget, the students decided to work together to create a small garden for the community.",
+      "context": "",
+      "hint": "",
+      "id": 14,
+      "kind": "sentence",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 5,
+      "scoring_mode": "translation",
+      "scoring_standard_id": "std_e133522c9b6a4c949805d610184f13d2",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+      "task_id": 14,
+      "translation_requirements": "",
+      "variants": "[]",
+      "writing_config": "{}"
+    },
+    "original_prompt_hash": "d580a49f6f031e555e5675a7a9010554fb7c6e3c572747b1423bb56d384006cd",
+    "component_reviews": {
+      "expression": {
+        "reason": "句式合法，用Although引导让步从句可承担“尽管…还是”，无需另加still；无表达层面的独立错误。",
+        "score_cents": 100
+      },
+      "grammar": {
+        "reason": "无可指出的语法或用词错误：their budget was limited、decided against working together、to build a small garden for the community均正确。",
+        "score_cents": 100
+      },
+      "semantic": {
+        "reason": "核心意义被破坏：原文“决定合作”译成decided against working together（决定不合作），与“决定合作”相反，属反译，扣意义分；其余“尽管预算有限”“建社区小花园”意思保留。此项只做意义扣分，不在语言或表达重复扣分。",
+        "score_cents": 150
+      }
+    }
+  },
+  {
+    "case_id": "T05",
+    "raw_response": "{\"scores\":{\"expression\":0.75,\"grammar\":0.75,\"semantic\":3.0},\"reasons\":{\"expression\":\"Although引导的让步状语从句承担“尽管……还是”，句式合法；整体表达可理解，但decided to works存在动词形式错误，影响表达准确性。\",\"grammar\":\"具体错误：原句“decided to works”中to后误用第三人称单数works，最小更正为work；其余语法正确。\",\"semantic\":\"中文意义完整：预算有限、学生决定合作、为社区建小花园均已译出，逻辑关系用Although正确表达，无遗漏或反译。\"},\"feedback\":\"译文准确传达了原文意义和让步逻辑，整体可读。主要问题是不定式后动词形式错误：decided to works应改为decided to work。\",\"priority_action\":\"将“decided to works”改为“decided to work”，确保to后使用动词原形。\",\"comments\":[{\"quote\":\"decided to works\",\"explanation\":\"不定式to后误用第三人称单数形式works。\",\"suggestion\":\"改为decided to work。\"}]}",
+    "raw_response_sha256": "01b76367942dbb1db3653dbd823a7c06f3705866098e8ff34513a79a66a2fd20",
+    "student_answer": "Although their budget was limited, the students decided to works together to build a small garden for the community.",
+    "standard": {
+      "dimensions": {
+        "completeness": 0,
+        "expression": 100,
+        "grammar": 100,
+        "semantic": 300
+      },
+      "policy": {
+        "criteria": [
+          {
+            "allowed_levels": {
+              "full": 300,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "意义建议分预算",
+            "dimension": "semantic",
+            "equivalent_expressions": [],
+            "id": "semantic",
+            "knowledge_points": [],
+            "max_points_cents": 300,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "语言准确性建议分预算",
+            "dimension": "grammar",
+            "equivalent_expressions": [],
+            "id": "grammar",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          },
+          {
+            "allowed_levels": {
+              "full": 100,
+              "none": 0
+            },
+            "dedup_notes": "只评价本维度独立问题。",
+            "description": "用词与表达建议分预算",
+            "dimension": "expression",
+            "equivalent_expressions": [],
+            "id": "expression",
+            "knowledge_points": [],
+            "max_points_cents": 100,
+            "source_span": {
+              "end": 26,
+              "start": 0,
+              "text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。"
+            }
+          }
+        ],
+        "requirements": "",
+        "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "translation",
+      "score_bands": {
+        "completeness": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 0,
+            "min_score_cents": 0
+          }
+        ],
+        "expression": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "grammar": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 100,
+            "min_score_cents": 0
+          }
+        ],
+        "semantic": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 300,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 500
+    },
+    "question": {
+      "answer": "Despite the limited budget, the students decided to work together to create a small garden for the community.",
+      "context": "",
+      "hint": "",
+      "id": 15,
+      "kind": "sentence",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 5,
+      "scoring_mode": "translation",
+      "scoring_standard_id": "std_e133522c9b6a4c949805d610184f13d2",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "尽管预算有限，学生们还是决定合作为社区建一座小花园。",
+      "task_id": 15,
+      "translation_requirements": "",
+      "variants": "[]",
+      "writing_config": "{}"
+    },
+    "original_prompt_hash": "d794727f97ecbbd5d4f14fdc9186f174ef6de2ceba94d3a975759d871e9fc983",
+    "component_reviews": {
+      "expression": {
+        "reason": "Although引导的让步状语从句承担“尽管……还是”，句式合法；整体表达可理解，但decided to works存在动词形式错误，影响表达准确性。",
+        "score_cents": 75
+      },
+      "grammar": {
+        "reason": "具体错误：原句“decided to works”中to后误用第三人称单数works，最小更正为work；其余语法正确。",
+        "score_cents": 75
+      },
+      "semantic": {
+        "reason": "中文意义完整：预算有限、学生决定合作、为社区建小花园均已译出，逻辑关系用Although正确表达，无遗漏或反译。",
+        "score_cents": 300
+      }
+    }
+  },
+  {
+    "case_id": "E01",
+    "raw_response": "{\"scores\":{\"content\":10.0,\"language\":10.0,\"organization\":5.0},\"reasons\":{\"content\":\"完整覆盖三个并列要求：描述活动内容（整理书籍、制作标牌、帮助参观者、推荐故事）、解释喜欢原因（旧书新生、分享兴趣、感到有用）、邀请参加类似活动（下次换书活动并提议一起带书帮忙）。理由具体且与活动直接相关，无遗漏。\",\"language\":\"语法、用词、拼写均准确，时态使用恰当（joined/sorted/made/helped/recommended/enjoyed/gave/let/made/could），无需要更正的错误。\",\"organization\":\"邮件结构完整：称呼、分段清晰（活动描述—原因—邀请）、结束语与署名齐备；段间衔接自然（because、Seeing that），顺序合理，文体得体。\"},\"feedback\":\"这是一篇高质量的邮件作文。内容上完整回应了描述活动、说明喜欢原因和发出邀请三项要求，理由具体可信；语言准确流畅，句式有变化；结构清楚，符合邮件文体。无需扣分。\",\"priority_action\":\"可作为范文保持；若想进一步提升，可在邀请段补充具体时间或地点等细节，使邀请更具操作性，但这属于润色而非纠错。\",\"comments\":[]}",
+    "raw_response_sha256": "06381f1183f4f263e2c0d5963ea1f43893953075e4f046312700b288f50e8b96",
+    "student_answer": "Dear Jamie,\n\nLast Friday I joined our school's book swap. My classmates and I sorted the books by topic, made signs and helped visitors find something to read. I also recommended a favourite story to a younger student.\n\nI enjoyed the activity because it gave old books a new life and let me share my interests with others. Seeing that student leave with a book made me feel useful.\n\nWould you like to join our next book swap? I think we could bring a few books and help at a stall together.\n\nBest wishes,\nAlex",
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "hint": "",
+      "id": 16,
+      "kind": "essay",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 25,
+      "scoring_mode": "strict",
+      "scoring_standard_id": "std_da817620708d46aaae438ca029918075",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "",
+      "task_id": 16,
+      "translation_requirements": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "variants": "[]",
+      "writing_config": "{\"profile\": \"custom\", \"word_min\": null, \"word_max\": null, \"requirements\": \"Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.\", \"source_passage\": \"\", \"key_points\": []}"
+    },
+    "original_prompt_hash": "c37266ce12fa86f367a2b83f33e9c3932a56fed415f1d8aff94bd5f98e9bdead",
+    "component_reviews": {
+      "content": {
+        "reason": "完整覆盖三个并列要求：描述活动内容（整理书籍、制作标牌、帮助参观者、推荐故事）、解释喜欢原因（旧书新生、分享兴趣、感到有用）、邀请参加类似活动（下次换书活动并提议一起带书帮忙）。理由具体且与活动直接相关，无遗漏。",
+        "score_cents": 1000
+      },
+      "language": {
+        "reason": "语法、用词、拼写均准确，时态使用恰当（joined/sorted/made/helped/recommended/enjoyed/gave/let/made/could），无需要更正的错误。",
+        "score_cents": 1000
+      },
+      "organization": {
+        "reason": "邮件结构完整：称呼、分段清晰（活动描述—原因—邀请）、结束语与署名齐备；段间衔接自然（because、Seeing that），顺序合理，文体得体。",
+        "score_cents": 500
+      }
+    }
+  },
+  {
+    "case_id": "E02",
+    "raw_response": "{\"scores\":{\"content\":7.5,\"language\":10.0,\"organization\":5.0},\"reasons\":{\"content\":\"活动介绍具体充分，邀请也明确；但未解释“为什么喜欢”这个并列要求，只写了活动事实和邀请，缺少喜好原因，内容按遗漏扣分。\",\"language\":\"没有可指出的语法或用词错误；句式与拼写均正确，语言给满分。\",\"organization\":\"邮件称呼、正文、结尾得体，活动—邀请顺序清楚，衔接自然，无独立组织问题。\"},\"feedback\":\"内容清楚、语言准确、邮件结构得体。活动描述和邀请都完成得很好，唯一不足是没有说明你喜欢这次活动的具体原因，比如为什么觉得换书活动有趣或有意义。\",\"priority_action\":\"在第二段后补一句解释喜欢的原因，如“I enjoyed it because I loved helping others find books they liked.”，使内容要点完整。\",\"comments\":[]}",
+    "raw_response_sha256": "dddeb933096cc2bb7609c403edbdf3ee73ccb3ae01ff31ad7cdfb68f91e97a66",
+    "student_answer": "Dear Jamie,\n\nLast Friday I joined our school's book swap. My classmates and I sorted the books by topic, made signs and helped visitors find something to read. I also recommended a favourite story to a younger student.\n\nWould you like to join our next book swap? I think we could bring a few books and help at a stall together.\n\nBest wishes,\nAlex",
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "hint": "",
+      "id": 17,
+      "kind": "essay",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 25,
+      "scoring_mode": "strict",
+      "scoring_standard_id": "std_da817620708d46aaae438ca029918075",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "",
+      "task_id": 17,
+      "translation_requirements": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "variants": "[]",
+      "writing_config": "{\"profile\": \"custom\", \"word_min\": null, \"word_max\": null, \"requirements\": \"Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.\", \"source_passage\": \"\", \"key_points\": []}"
+    },
+    "original_prompt_hash": "f668c9876c0f8ec17c7977652320fb988df9be1fc2bf4561eef6fb4fa3c9249a",
+    "component_reviews": {
+      "content": {
+        "reason": "活动介绍具体充分，邀请也明确；但未解释“为什么喜欢”这个并列要求，只写了活动事实和邀请，缺少喜好原因，内容按遗漏扣分。",
+        "score_cents": 750
+      },
+      "language": {
+        "reason": "没有可指出的语法或用词错误；句式与拼写均正确，语言给满分。",
+        "score_cents": 1000
+      },
+      "organization": {
+        "reason": "邮件称呼、正文、结尾得体，活动—邀请顺序清楚，衔接自然，无独立组织问题。",
+        "score_cents": 500
+      }
+    }
+  },
+  {
+    "case_id": "E03",
+    "raw_response": "{\"scores\":{\"content\":6,\"language\":4,\"organization\":4},\"reasons\":{\"content\":\"介绍了图书交换活动和邀请，但未清楚解释喜欢的原因，'I happy because books is interesting'只是空泛的喜好陈述，缺少具体原因。\",\"language\":\"多处动词形式错误：'I go'应为'I went'，'We was sort'应为'We were sorting'或'We sorted'，'I help'应为'I helped'，'I happy'应为'I was happy'，'You comes'应为'Will you come'。\",\"organization\":\"邮件开头和结尾完整，但正文句子排列随意，'I happy because books is interesting'与邀请之间的衔接不自然。\"},\"feedback\":\"整体完成了活动介绍和邀请，但喜欢的原因写得太笼统，动词时态和形式错误较多，邮件正文的句子衔接也需要理顺。\",\"priority_action\":\"把'原因'写具体：例如'I enjoyed it because I found some interesting books and met new classmates.'，并改正所有动词时态。\",\"comments\":[{\"quote\":\"Last Friday I go book swap at school.\",\"explanation\":\"时态错误，上周五应使用过去式。\",\"suggestion\":\"Last Friday I went to a book swap at school.\"},{\"quote\":\"We was sort books and I help visitor.\",\"explanation\":\"主谓一致和动词形式错误。\",\"suggestion\":\"We sorted books and I helped a visitor.\"},{\"quote\":\"I happy because books is interesting.\",\"explanation\":\"缺少be动词，且books后的is主谓不一致。\",\"suggestion\":\"I was happy because the books were interesting.\"},{\"quote\":\"You comes next time?\",\"explanation\":\"疑问句语序和动词形式错误。\",\"suggestion\":\"Will you come next time?\"}]}",
+    "raw_response_sha256": "4fe4415cc11c4ccff41fb08c2118da460c72b86e02749db07ba2f3d8c35f2946",
+    "student_answer": "Dear Jamie,\n\nLast Friday I go book swap at school. We was sort books and I help visitor. I happy because books is interesting. You comes next time?\n\nBest,\nAlex",
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-direct-classroom-v1"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "question": {
+      "answer": "",
+      "context": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "hint": "",
+      "id": 18,
+      "kind": "essay",
+      "number": 1,
+      "paper_number": "",
+      "paper_section": "",
+      "points": 25,
+      "scoring_mode": "strict",
+      "scoring_standard_id": "std_da817620708d46aaae438ca029918075",
+      "scoring_standard_revision": 1,
+      "scoring_standard_version": 1,
+      "source_text": "",
+      "task_id": 18,
+      "translation_requirements": "Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.",
+      "variants": "[]",
+      "writing_config": "{\"profile\": \"custom\", \"word_min\": null, \"word_max\": null, \"requirements\": \"Write an email to your friend Jamie about a school activity you enjoyed. Describe what you did and explain why you enjoyed it. Invite Jamie to a similar activity next time.\", \"source_passage\": \"\", \"key_points\": []}"
+    },
+    "original_prompt_hash": "2af25b63b67b5fa40615c61cb667267e904708923c6b0ed8aed9165466c008be",
+    "component_reviews": {
+      "content": {
+        "reason": "介绍了图书交换活动和邀请，但未清楚解释喜欢的原因，'I happy because books is interesting'只是空泛的喜好陈述，缺少具体原因。",
+        "score_cents": 600
+      },
+      "language": {
+        "reason": "多处动词形式错误：'I go'应为'I went'，'We was sort'应为'We were sorting'或'We sorted'，'I help'应为'I helped'，'I happy'应为'I was happy'，'You comes'应为'Will you come'。",
+        "score_cents": 400
+      },
+      "organization": {
+        "reason": "邮件开头和结尾完整，但正文句子排列随意，'I happy because books is interesting'与邀请之间的衔接不自然。",
+        "score_cents": 400
+      }
+    }
+  }
+]

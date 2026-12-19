@@ -125,6 +125,21 @@ class AutoGradeTests(unittest.TestCase):
         self.assertEqual(result['uncertain_count'],2)
         self.assertFalse(any(q['confirmed_blank'] for q in result['reviews']))
 
+    def test_supplement_failure_and_regrading_leave_done_page_without_errors(self):
+        sid=self.submission(self.create_task())
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks('1. receive'),'done')
+        with patch('settings.recognize_selected',side_effect=TimeoutError()), self.assertLogs(self.app.logger,level='WARNING'):
+            result=self.grade(sid)
+        self.assertEqual(result['grading_state'],'final')
+        self.assertEqual(result['uncertain_count'],1)
+        self.assertEqual(result['pages'][0]['error'],'')
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn,conn:
+            conn.execute("UPDATE pages SET error='旧补识别失败' WHERE id=?",(page['id'],))
+        result=self.post(f'/api/submissions/{sid}/auto-grade',{'reextract':True}).json
+        self.assertEqual(result['pages'][0]['error'],'')
+        self.assertFalse(result['recognition']['failed'])
+
     def test_service_failure_retry_retains_image_history_and_hides_secret(self):
         task=self.create_task();sid=self.submission(task);page=self.image(sid).json
         with patch('settings.recognize_selected',side_effect=RuntimeError('secret-token-do-not-log')):
@@ -234,6 +249,316 @@ class AutoGradeTests(unittest.TestCase):
             result=self.post(f"/api/pages/{page['id']}/ocr",{}).json
         self.assertTrue(result['reviews'][0]['confirmed'])
         self.assertEqual(result['reviews'][0]['regions'],[])
+
+    def test_trailing_punct_and_one_click_variant_rescore_and_near_miss_vlm_flag(self):
+        task=self.post('/api/tasks',{'name':'Grammar Test','questions':[
+            {'number':1,'kind':'grammar','answer':'have adopted','points':1},
+            {'number':2,'kind':'grammar','answer':'until','points':1},
+            {'number':3,'kind':'grammar','answer':'incorporated','points':1},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        blocks=self.blocks('1. have adopted.','2. till','3. uncorporated')
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        # Q1: trailing period stripped for grammar -> full score 1!
+        self.assertEqual(graded['reviews'][0]['score'],1)
+        # Q2: acceptable variant 'till' initially 0 -> add variant rescales automatically!
+        self.assertEqual(graded['reviews'][1]['score'],0)
+        q2_id=graded['reviews'][1]['question_id']
+        added=self.post(f'/api/questions/{q2_id}/variants',{'variant':'till'})
+        self.assertEqual(added.status_code,200,added.json)
+        self.assertEqual(added.json['affected_count'],1)
+        after_variant=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual(after_variant['reviews'][1]['score'],1)
+        # Q3: suspected OCR near-miss (uncorporated vs incorporated) gets picked up by visual-reread-page!
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=[{'number':3,'status':'readable','transcript':'incorporated'}]):
+            reread=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(reread.status_code,200,reread.json)
+        self.assertEqual(reread.json['considered'],1)
+        self.assertEqual(reread.json['resolved'],1)
+        after_vlm=self.client.get(f'/api/submissions/{sid}').json
+        self.assertFalse(after_vlm['reviews'][2]['uncertain'])
+        self.assertEqual(after_vlm['reviews'][2]['transcript'],'incorporated')
+        self.assertEqual(after_vlm['reviews'][2]['score'],1)
+
+    def test_spelling_disagreement_stays_pending_even_when_reusing_ai(self):
+        pairs = [('incoporated', 'incorporated'), ('unti', 'until'), ('untill', 'until'),
+                 ('recieve', 'receive'), ('receeve', 'receive'), ('teh', 'the')]
+        task = self.post('/api/tasks', dict(name='拼写', questions=[
+            dict(number=n, kind='grammar' if n <= 3 else 'word', answer=answer, points=1)
+            for n, (_, answer) in enumerate(pairs, 1)])).json
+        sid = self.submission(task)
+        pid = self.image(sid).json['id']
+        self.seed(sid, pid, [dict(id=n, text=f'{n}. {text}', box=[0,n*30,600,n*30+25], confidence=.95)
+                             for n, (text, _) in enumerate(pairs, 1)])
+        self.grade(sid)
+        items = [dict(number=n, status='readable', transcript=answer)
+                 for n, (_, answer) in enumerate(pairs, 1)]
+        config = dict(enabled=True, model='mock', api_key='synthetic', base_url='https://mock.invalid', limit=20)
+        with patch.dict(self.app.extensions, {'read_ai_review': lambda: config}), \
+                patch('settings.reread_page', return_value=items) as model:
+            result = self.post(f'/api/submissions/{sid}/visual-reread-page', dict(page_id=pid))
+            self.assertEqual(result.status_code, 200, result.json)
+            self.assertEqual((result.json['resolved'], result.json['pending']), (0, len(pairs)))
+            runner = self.app.extensions['grading_jobs']
+            job = runner.enqueue(submission_id=sid)
+            runner.drain()
+            model.assert_called_once()
+            completed = self.client.get(f"/api/grading-jobs/{job['id']}").json['job']
+            self.assertEqual(completed['state'], 'done')
+            self.assertIn(f'复用已有建议 {len(pairs)} 题', completed['message'])
+        detail = self.client.get(f'/api/submissions/{sid}').json
+        for q, (text, answer) in zip(detail['reviews'], pairs):
+            with self.subTest(text=text):
+                self.assertTrue(q['uncertain'])
+                self.assertIsNone(q['score'])
+                self.assertFalse(q['confirmed'])
+                self.assertEqual(q['transcript'], text)
+                self.assertIn('拼写', q['auto_result']['reason'])
+                self.assertEqual(detail['visual_suggestions'][str(q['question_id'])]['transcript'], answer)
+
+    def test_preexisting_ocr_uncertainty_can_still_resolve(self):
+        task = self.post('/api/tasks', dict(name='字迹难辨', questions=[
+            dict(number=1, kind='word', answer='receive', points=1)])).json
+        sid = self.submission(task)
+        pid = self.image(sid).json['id']
+        self.seed(sid, pid, self.blocks('1. recieve'), 'done')
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn, conn:
+            conn.execute("UPDATE submissions SET grading_state='final' WHERE id=?", (sid,))
+            conn.execute("UPDATE reviews SET transcript='recieve',auto_result=? WHERE submission_id=?",
+                         (json.dumps(dict(uncertain=True, reason='字迹难辨')), sid))
+        with patch.dict(self.app.extensions, {'read_ai_review': lambda: dict(enabled=True, model='mock')}), \
+                patch('settings.reread_page', return_value=[dict(number=1,status='readable',transcript='receive')]):
+            result = self.post(f'/api/submissions/{sid}/visual-reread-page', dict(page_id=pid))
+        self.assertEqual(result.json['resolved'], 1)
+        q = self.client.get(f'/api/submissions/{sid}').json['reviews'][0]
+        self.assertEqual((q['uncertain'], q['score'], q['confirmed']), (False, 1, False))
+
+    def test_both_reject_auto_resolves_clear_wrong_but_keeps_one_char_borderline_uncertain(self):
+        task=self.post('/api/tasks',{'name':'Both Reject Test','questions':[
+            {'number':1,'kind':'grammar','answer':'incorporated','points':1,'context':'The artists would over time become (1) ______ into Chinese culture.'},
+            {'number':2,'kind':'grammar','answer':'is favored','points':1,'context':'The group (2) ______ over the individual as a result.'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        blocks=self.blocks(
+            'The artists would over time become (1) more in\ufffd\u03a6erate into Chinese culture.',
+            'The group (2) (fav\ufffdred) over the individual as a result.',
+        )
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        self.assertTrue(graded['reviews'][0]['uncertain'])
+        self.assertTrue(graded['reviews'][1]['uncertain'])
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'to incorporate'},  # clearly wrong (dist>=2) -> auto-resolve 0
+            {'number':2,'status':'readable','transcript':'is favered'},      # 1-char borderline -> keep uncertain!
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items):
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(res.json['resolved'],1)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][0]['transcript'],'to incorporate')
+        self.assertEqual(after['reviews'][0]['score'],0)
+        self.assertTrue(after['reviews'][1]['uncertain'])
+
+    def test_local_crop_guard_after_timeout_and_repeated_anomaly(self):
+        task=self.post('/api/tasks',dict(name='Crop',questions=[
+            dict(number=1,kind='grammar',answer='have adopted',points=1,hint='adopt')])).json
+        sid=self.submission(task)
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks('1. maxed opted'))
+        question=self.grade(sid)['reviews'][0]
+        route=f"/api/submissions/{sid}/reviews/{question['question_id']}/visual-reread"
+        crop=dict(page_id=page['id'],box=[0,0,620,60])
+        with patch('settings.visual_review_config',return_value=dict(model='mock')):
+            with patch('settings.reread_handwriting',side_effect=TimeoutError()):
+                self.assertEqual(self.post(route,crop).status_code,502)
+            q=self.client.get(f'/api/submissions/{sid}').json['reviews'][0]
+            self.assertIn('失败',q['auto_result']['reason'])
+            with patch('settings.reread_handwriting',return_value=dict(status='readable',transcript='maxed opted')):
+                self.assertFalse(self.post(route,crop).json['can_adopt'])
+            self.assertTrue(self.client.get(f'/api/submissions/{sid}').json['reviews'][0]['uncertain'])
+            with patch('settings.reread_handwriting',return_value=dict(status='readable',transcript='have adopted')):
+                response=self.post(route,crop)
+                self.assertTrue(response.json.get('applied'),response.json)
+            self.assertEqual(self.client.get(f'/api/submissions/{sid}').json['score'],1)
+
+    def test_ood_persisted_before_reread_then_only_safe_readings_resolve(self):
+        initial=['maxed opted','ad adop']*5
+        task=self.post('/api/tasks',dict(name='OCR guard',questions=[
+            dict(number=n,kind='grammar',answer='have adopted',points=1,hint='adopt')
+            for n in range(1,len(initial)+1)])).json
+        sid=self.submission(task)
+        page=self.image(sid).json
+        self.seed(sid,page['id'],self.blocks(*(f'{i}. {t}' for i,t in enumerate(initial,1))))
+        with patch('settings.reread_page') as model:
+            graded=self.grade(sid)
+            model.assert_not_called()
+        self.assertEqual(graded['uncertain_count'],len(initial))
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn:
+            decisions=[json.loads(r[0]) for r in conn.execute('SELECT auto_result FROM reviews WHERE submission_id=?',(sid,))]
+        self.assertEqual(len(decisions),len(initial))
+        for decision in decisions:
+            self.assertTrue(decision['uncertain'])
+            self.assertIn('OCR',decision['reason'])
+            self.assertTrue(decision['ocr_anomaly_reasons'])
+        cfg=dict(enabled=True,model='mock',api_key='synthetic',base_url='https://mock.invalid')
+        path=f'/api/submissions/{sid}/visual-reread-page'
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:cfg}):
+            with patch('settings.reread_page',side_effect=TimeoutError()):
+                failed=self.post(path,dict(page_id=page['id']))
+            self.assertEqual(failed.status_code,502)
+            self.assertTrue(failed.json['error_code'])
+            self.assertEqual(failed.json['pending'],len(initial))
+            for r in self.client.get(f'/api/submissions/{sid}').json['reviews']:
+                self.assertTrue(r['uncertain'])
+                self.assertIn('失败',r['auto_result']['reason'])
+            replies=[('ambiguous',''),('unreadable',''),('readable','maxed opted'),('readable','ad adop'),
+                     ('readable','adopted'),('readable','have adopted'),('readable','haveadopted'),
+                     ('readable','have adopteD'),('readable','have adopte')]
+            items=[dict(number=i,status=status,transcript=t) for i,(status,t) in enumerate(replies,1)]
+            with patch('settings.reread_page',return_value=items):
+                res=self.post(path,dict(page_id=page['id']))
+        self.assertEqual(res.json['resolved'],2,res.json)
+        self.assertEqual(res.json['pending'],8)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual([r['score'] for r in after['reviews']],[None]*4+[0,1]+[None]*4)
+        self.assertEqual(after['reviews'][4]['transcript'],'adopted')
+        self.assertIn('未返回',after['reviews'][-1]['auto_result']['reason'])
+        for r in after['reviews'][4:6]:
+            self.assertFalse(r['uncertain'])
+            self.assertNotIn('ocr_anomaly_reasons',r['auto_result'])
+            self.assertTrue(r['auto_result']['ai_review']['original']['ocr_anomaly_reasons'])
+
+    def test_grammar_ood_anomaly_catches_implausible_ocr_reads_and_ignores_normal_wrong_answers(self):
+        task=self.post('/api/tasks',{'name':'Grammar OOD','questions':[
+            {'number':1,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':2,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+            {'number':4,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: 'lunch' (OOD non-function word on hintless blank -> caught!)
+        # Q2: 'before' (normal wrong function word -> NOT sent to VLM!)
+        # Q3: 'maxed opted' (missing 'adopt' stem on prompted blank -> caught!)
+        # Q4: 'adopted' (normal wrong tense containing 'adopt' stem -> NOT sent to VLM!)
+        blocks=self.blocks('1. lunch','2. before','3. maxed opted','4. adopted')
+        self.seed(sid,page['id'],blocks)
+        self.grade(sid)
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'until'},
+            {'number':3,'status':'readable','transcript':'have adopted'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items) as reread_mock:
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(reread_mock.call_args.args[2],[1,3])
+        self.assertEqual(res.json['resolved'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertEqual([r['score'] for r in after['reviews']],[1,0,1,0])
+
+    def test_ood_vlm_ambiguous_or_still_ood_flags_uncertain_instead_of_silent_zero(self):
+        task=self.post('/api/tasks',{'name':'Grammar OOD Uncertain Fallback','questions':[
+            {'number':1,'kind':'grammar','answer':'is favored','points':1,'hint':'favor'},
+            {'number':2,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'until','points':1,'hint':''},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: 'favored is a kind of code' (OOD) -> VLM returns 'ambiguous' -> must become uncertain!
+        # Q2: 'lunch' (OOD) -> VLM returns 'learn' (still OOD on hintless blank) -> must become uncertain!
+        # Q3: 'before' (normal wrong) -> NOT sent to VLM, stays 0 pts & certain.
+        blocks=self.blocks('1. favored is a kind of code','2. lunch','3. before')
+        self.seed(sid,page['id'],blocks)
+        graded=self.grade(sid)
+        self.assertTrue(graded['reviews'][0]['uncertain'])
+        self.assertTrue(graded['reviews'][1]['uncertain'])
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'ambiguous','transcript':''},
+            {'number':2,'status':'readable','transcript':'learn'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items) as reread_mock:
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(reread_mock.call_args.args[2],[1,2])
+        self.assertEqual(res.json['resolved'],0)
+        self.assertEqual(res.json['pending'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        self.assertTrue(after['reviews'][0]['uncertain'])
+        self.assertIsNone(after['reviews'][0]['score'])
+        self.assertIn('涂改或字迹难辨',after['reviews'][0]['auto_result']['reason'])
+        self.assertTrue(after['reviews'][1]['uncertain'])
+        self.assertIsNone(after['reviews'][1]['score'])
+        self.assertIn('learn',after['reviews'][1]['auto_result']['reason'])
+        self.assertFalse(after['reviews'][2]['uncertain'])
+        self.assertEqual(after['reviews'][2]['score'],0)
+        self.assertFalse(after['is_final'])
+
+    def test_uk_us_spelling_equivalence_in_grammar_only(self):
+        from grading import compare
+        self.assertTrue(compare('is favoured', 'is favored', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Colour', 'Color', [], kind='grammar')['matched'])
+        self.assertTrue(compare('realised', 'realized', [], kind='grammar')['matched'])
+        self.assertTrue(compare('travelled', 'traveled', [], kind='grammar')['matched'])
+        # Dictation (word) remains strict
+        self.assertFalse(compare('favoured', 'favored', [], kind='word')['matched'])
+        # Mid-sentence lowercase grammar answers tolerate leading uppercase; sentence-initial uppercase and mid-word caps stay strict
+        self.assertTrue(compare('When', 'when', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Why', 'why', [], kind='grammar')['matched'])
+        self.assertTrue(compare('Is favoured', 'is favored', [], kind='grammar')['matched'])
+        self.assertFalse(compare('have adopteD', 'have adopted', [], kind='grammar')['matched'])
+        self.assertFalse(compare('what', 'What', [], kind='grammar')['matched'])
+        self.assertFalse(compare('When', 'when', [], kind='word')['matched'])
+
+    def test_ood_clean_wrong_replaces_garbled_ocr_and_borderline_vlm_flags_uncertain(self):
+        task=self.post('/api/tasks',{'name':'Clean Wrong + Borderline','questions':[
+            {'number':1,'kind':'grammar','answer':'is favored','points':1,'hint':'favor'},
+            {'number':2,'kind':'grammar','answer':'why','points':1,'hint':''},
+            {'number':3,'kind':'grammar','answer':'until','points':1,'hint':''},
+            {'number':4,'kind':'grammar','answer':'have adopted','points':1,'hint':'adopt'},
+        ]}).json
+        sid=self.submission(task);page=self.image(sid).json
+        # Q1: OCR='towards' (OOD) -> VLM='favors' (clean wrong, has stem, dist>=2) -> auto-replace transcript to 'favors', 0 pts!
+        # Q2: OCR='Nice' (OOD) -> VLM='like' (clean wrong function word, dist>=2) -> auto-replace transcript to 'like', 0 pts!
+        # Q3: OCR='anti' (OOD) -> VLM='unti' (1-edit borderline from 'until') -> flag uncertain=True!
+        # Q4: OCR='maxed opted' (OOD) -> VLM='havedopted' (space-collapsed 1-edit from 'have adopted') -> flag uncertain=True!
+        blocks=self.blocks('1. towards','2. Nice','3. anti','4. maxed opted')
+        self.seed(sid,page['id'],blocks)
+        self.grade(sid)
+        fake_cfg={'enabled':True,'base_url':'https://fake.invalid','model':'fake','api_key':'fake','limit':20}
+        vlm_items=[
+            {'number':1,'status':'readable','transcript':'favors'},
+            {'number':2,'status':'readable','transcript':'like'},
+            {'number':3,'status':'readable','transcript':'unti'},
+            {'number':4,'status':'readable','transcript':'havedopted'},
+        ]
+        with patch.dict(self.app.extensions,{'read_ai_review':lambda:fake_cfg}), \
+             patch('settings.reread_page',return_value=vlm_items):
+            res=self.post(f'/api/submissions/{sid}/visual-reread-page',{'page_id':page['id']})
+        self.assertEqual(res.status_code,200,res.json)
+        self.assertEqual(res.json['resolved'],2)
+        self.assertEqual(res.json['pending'],2)
+        after=self.client.get(f'/api/submissions/{sid}').json
+        # Q1 & Q2: garbled OCR replaced by clean real wrong answer, 0 pts, not uncertain
+        self.assertEqual(after['reviews'][0]['transcript'],'favors')
+        self.assertEqual(after['reviews'][0]['score'],0)
+        self.assertFalse(after['reviews'][0]['uncertain'])
+        self.assertEqual(after['reviews'][1]['transcript'],'like')
+        self.assertEqual(after['reviews'][1]['score'],0)
+        self.assertFalse(after['reviews'][1]['uncertain'])
+        # Q3 & Q4: 1-edit borderline VLM reads flagged uncertain for teacher review
+        self.assertTrue(after['reviews'][2]['uncertain'])
+        self.assertIn('仅差 1 字或空格',after['reviews'][2]['auto_result']['reason'])
+        self.assertTrue(after['reviews'][3]['uncertain'])
+        self.assertIn('仅差 1 字或空格',after['reviews'][3]['auto_result']['reason'])
 
 
 class AutoIdentityTests(unittest.TestCase):

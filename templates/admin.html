@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="theme-color" content="#F3F5F8">
+  <title>平台管理台 · 批改台</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+  <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+</head>
+<body class="admin-body">
+  <header class="admin-topbar">
+    <div class="admin-brand">
+      <span class="admin-logo" aria-hidden="true">M✓</span>
+      <div>
+        <h1>批改台 · 平台管理台</h1>
+        <p>多教师运行监控 · 反馈闭环 · 试卷只读抽查 · 账号管理</p>
+      </div>
+    </div>
+    <div class="admin-user-bar">
+      <span class="admin-badge">{{ admin_name }} · 平台管理员</span>
+      <button type="button" class="adm-btn" id="admin-change-pwd-btn">修改密码</button>
+      <form method="post" action="{{ url_for('teacher_logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="adm-btn">退出登录</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <section id="admin-kpi-grid" class="admin-kpi-grid" aria-label="平台运行总览">
+      <article class="kpi-card"><span>加载中…</span><strong>—</strong></article>
+    </section>
+
+    <nav class="admin-tabs" role="tablist" aria-label="管理模块">
+      <button type="button" role="tab" class="admin-tab is-active" data-tab="feedback" aria-selected="true">
+        教师反馈收件箱 <span id="tab-open-badge" class="tab-pill" hidden>0</span>
+      </button>
+      <button type="button" role="tab" class="admin-tab" data-tab="teachers" aria-selected="false">
+        老师使用情况与抽查
+      </button>
+      <button type="button" role="tab" class="admin-tab" data-tab="failures" aria-selected="false">
+        异常与失败排查 <span id="tab-fail-badge" class="tab-pill is-warn" hidden>0</span>
+      </button>
+      <button type="button" role="tab" class="admin-tab" data-tab="ai-settings" aria-selected="false">
+        AI 服务配置
+      </button>
+    </nav>
+
+    <p id="admin-toast" class="admin-toast" role="status" aria-live="polite" hidden></p>
+
+    <section id="panel-feedback" class="admin-panel" role="tabpanel">
+      <div class="admin-toolbar">
+        <select id="fb-filter-status" aria-label="按状态筛选">
+          <option value="">全部状态</option>
+          <option value="open" selected>待处理</option>
+          <option value="in_progress">处理中</option>
+          <option value="resolved">已解决</option>
+        </select>
+        <select id="fb-filter-category" aria-label="按问题类型筛选">
+          <option value="">全部问题类型</option>
+          <option value="score_bias">评分偏高/偏低</option>
+          <option value="missing_or_copy">要点遗漏或抄写误判</option>
+          <option value="ocr_error">OCR 识别问题</option>
+          <option value="ui_or_feature">界面或功能建议</option>
+          <option value="other">其他问题</option>
+        </select>
+        <select id="fb-filter-kind" aria-label="按题型筛选">
+          <option value="">全部题型</option>
+          <option value="summary">概要写作</option>
+          <option value="essay">作文</option>
+          <option value="translation">中译英</option>
+          <option value="summary_cloze">概要填空</option>
+        </select>
+        <select id="fb-filter-teacher" aria-label="按老师筛选">
+          <option value="">全部老师</option>
+        </select>
+        <input id="fb-filter-q" type="search" placeholder="搜索反馈说明、学生作答或老师…" aria-label="搜索反馈">
+        <button type="button" class="adm-btn" id="fb-refresh-btn">刷新</button>
+        <a class="adm-btn primary" id="fb-export-json" href="/api/admin/feedback/export?format=json">导出 JSON 校准集</a>
+        <a class="adm-btn" id="fb-export-csv" href="/api/admin/feedback/export?format=csv">导出 CSV</a>
+      </div>
+      <div id="admin-feedback-list" class="admin-feedback-list">
+        <p class="muted">正在读取反馈列表…</p>
+      </div>
+    </section>
+
+    <section id="panel-teachers" class="admin-panel" role="tabpanel" hidden>
+      <div class="admin-toolbar">
+        <input id="teacher-search" type="search" placeholder="按姓名或邮箱筛选老师…" aria-label="筛选老师">
+        <button type="button" class="adm-btn" id="teachers-refresh-btn">刷新</button>
+        <button type="button" class="adm-btn primary" id="open-create-teacher-btn">+ 新建老师账号</button>
+        <button type="button" class="adm-btn" id="open-invitations-btn">邀请码管理</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>教师账号</th>
+              <th>最近活跃</th>
+              <th>批改量（总 / 近7日）</th>
+              <th>成功 / 失败</th>
+              <th>教师改分均差</th>
+              <th>估算费用 / Token</th>
+              <th>AI / OCR 配置</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="admin-teachers-tbody">
+            <tr><td colspan="8" class="muted">正在读取教师数据…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="admin-footnote">安全提示：管理台仅展示模型/服务配置状态，不展示任何教师明文 API Key 或密码；抽查试卷为只读审计，不修改教师原始评分。费用按 DeepSeek 官方分时牌价（含缓存命中与高峰/空闲时段）估算，含文字与图片直批回执，实际账单以服务商为准。</p>
+    </section>
+
+    <section id="panel-failures" class="admin-panel" role="tabpanel" hidden>
+      <div class="admin-toolbar">
+        <span class="muted">展示最近 20 条失败或结果未知的评分任务，辅助排查协议错误与接口异常。</span>
+        <button type="button" class="adm-btn" id="failures-refresh-btn">刷新</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>教师</th>
+              <th>题型</th>
+              <th>状态</th>
+              <th>错误码</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="admin-failures-tbody">
+            <tr><td colspan="6" class="muted">正在读取异常记录…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-ai-settings" class="admin-panel" role="tabpanel" hidden>
+      <form id="admin-ai-settings-form" class="form-stack" style="max-width:640px">
+        <p class="muted">在此配置平台共享 AI 服务后，未单独配置的教师账号将自动沿用此配置；教师仍可在自己账号下按需覆盖。</p>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:600">
+          <input type="checkbox" name="enabled"> 启用平台共享 AI 批改服务
+        </label>
+        <label class="field">接口地址（Base URL）
+          <input name="base_url" type="url" maxlength="500" placeholder="例如：https://api.deepseek.com/v1">
+        </label>
+        <label class="field">默认模型名称（Model）
+          <input name="model" maxlength="120" placeholder="例如：deepseek-flash 或 deepseek-v4-pro">
+        </label>
+        <label class="field">API Key <span id="admin-ai-key-status" class="muted small-text"></span>
+          <input name="api_key" type="password" maxlength="500" autocomplete="new-password" placeholder="留空则保持已保存密钥不变">
+        </label>
+        <label style="display:flex;align-items:center;gap:8px" class="small-text muted">
+          <input type="checkbox" name="clear_key"> 清除已保存的共享 API Key
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" class="adm-btn primary">保存共享配置</button>
+          <button type="button" class="adm-btn" id="admin-ai-test-btn">测试连通性</button>
+          <span id="admin-ai-status" class="muted small-text" role="status"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="admin-invitations-dialog" class="admin-dialog is-wide">
+    <div class="dialog-head"><strong>教师注册邀请码</strong><button type="button" class="adm-btn small" data-close-dialog>关闭</button></div>
+    <div class="dialog-body form-stack">
+      <p class="muted">每码仅供一位教师注册，7 天有效。完整邀请码只在生成时显示，请复制后发给老师。最多显示最近 100 条。</p>
+      <button type="button" class="adm-btn primary" id="generate-invitation-btn">生成一个邀请码</button>
+      <div id="invitation-result" hidden>
+        <label class="field">新生成的邀请码<input id="invitation-code" readonly autocomplete="off"></label>
+        <button type="button" class="adm-btn" id="copy-invitation-btn">复制邀请码和注册链接</button>
+      </div>
+      <p id="invitation-status" role="status" class="muted small-text"></p>
+      <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>编号 / 尾号</th><th>状态</th><th>到期时间</th><th>操作</th></tr></thead><tbody id="invitations-tbody"></tbody></table></div>
+    </div>
+  </dialog>
+  <dialog id="admin-create-teacher-dialog" class="admin-dialog">
+    <div class="dialog-head">
+      <strong>新建老师账号</strong>
+      <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+    </div>
+    <form id="admin-create-teacher-form" class="dialog-body form-stack">
+      <label class="field">老师姓名<input name="name" maxlength="80" required placeholder="例如：张老师"></label>
+      <label class="field">登录邮箱<input name="email" type="email" maxlength="254" required placeholder="teacher@school.edu.cn"></label>
+      <label class="field">初始密码（8–128 位）<input name="password" type="password" minlength="8" maxlength="128" required></label>
+      <div class="dialog-actions">
+        <button type="submit" class="adm-btn primary">创建账号</button>
+        <span id="create-teacher-status" class="muted small-text"></span>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="admin-reset-password-dialog" class="admin-dialog">
+    <div class="dialog-head">
+      <strong id="reset-pwd-title">重置老师密码</strong>
+      <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+    </div>
+    <form id="admin-reset-password-form" class="dialog-body form-stack">
+      <input type="hidden" name="uid">
+      <label class="field">新密码（8–128 位，保存后将强制原会话退出）<input name="password" type="password" minlength="8" maxlength="128" required></label>
+      <div class="dialog-actions">
+        <button type="submit" class="adm-btn primary">确认重置</button>
+        <span id="reset-pwd-status" class="muted small-text"></span>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="admin-teacher-sessions-dialog" class="admin-dialog is-wide">
+    <div class="dialog-head">
+      <strong id="sessions-dialog-title">抽查教师试批记录（只读）</strong>
+      <div class="dialog-head-actions">
+        <select id="sessions-kind-filter" aria-label="按题型筛选抽查记录">
+          <option value="">全部题型</option>
+          <option value="summary">概要写作</option>
+          <option value="essay">作文</option>
+          <option value="translation">中译英</option>
+          <option value="summary_cloze">概要填空</option>
+        </select>
+        <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+      </div>
+    </div>
+    <div id="admin-teacher-sessions-body" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="admin-session-detail-dialog" class="admin-dialog is-wide">
+    <div class="dialog-head">
+      <strong id="session-detail-title">试卷详情（只读审计）</strong>
+      <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+    </div>
+    <div id="admin-session-detail-body" class="dialog-body"></div>
+  </dialog>
+
+  <dialog id="admin-change-pwd-dialog" class="admin-dialog">
+    <div class="dialog-head">
+      <strong>修改管理员密码</strong>
+      <button type="button" class="adm-btn small" data-close-dialog>关闭</button>
+    </div>
+    <form id="admin-change-pwd-form" class="dialog-body form-stack">
+      <label class="field">当前密码<input name="current_password" type="password" maxlength="128" autocomplete="current-password" required></label>
+      <label class="field">新密码（管理员须 12–128 位）<input name="new_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <label class="field">确认新密码<input name="confirm_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <div class="dialog-actions">
+        <button type="submit" class="adm-btn primary">保存新密码</button>
+        <span id="admin-change-pwd-status" class="muted small-text"></span>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

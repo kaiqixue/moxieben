@@ -8,7 +8,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 import click
-from flask import abort, g, redirect, render_template, request, session, url_for
+from flask import abort, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -63,12 +63,33 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def invitation_required(app):
+    return bool(app.config.get('PRODUCTION_MODE') or app.config.get('TEACHER_INVITATION_REQUIRED'))
+
+
+def invitation_digest(value):
+    if not isinstance(value,str) or len(value)>64:
+        return ''
+    normalized=value.strip().replace('-','').upper()
+    return token_digest('teacher-invitation:'+normalized) if re.fullmatch('[A-F0-9]{24}',normalized) else ''
+
+
+def issue_invitation(conn,admin_id):
+    raw=secrets.token_hex(12).upper()
+    code='-'.join(raw[i:i+4] for i in range(0,len(raw),4))
+    now=int(time.time());expires=now+7*86400;hint='****-'+raw[-4:]
+    cursor=conn.execute('INSERT INTO teacher_invitations(code_hash,code_hint,created_by,created_at,expires_at) VALUES(?,?,?,?,?)',
+                        (invitation_digest(code),hint,admin_id,now,expires))
+    return dict(id=cursor.lastrowid,code=code,code_hint=hint,created_at=now,expires_at=expires,status='unused')
+
+
 def register(app, db):
     preview = app.config.get('TEACHER_ACCOUNT_PREVIEW', False)
     accounts = preview or app.config.get('TEACHER_TENANT_MODE', False)
     if not app.secret_key:
         app.secret_key = secrets.token_hex(32)
-    app.config.update(SESSION_COOKIE_NAME='moxieben_accounts' if accounts else 'moxieben_teacher',
+    app.config.update(SESSION_COOKIE_NAME=(app.config['SESSION_COOKIE_NAME'] if app.config.get('SESSION_COOKIE_NAME') not in (None, 'session')
+                                          else 'moxieben_accounts' if accounts else 'moxieben_teacher'),
                       SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SAMESITE='Lax')
     with db() as conn:
@@ -82,6 +103,11 @@ def register(app, db):
                 digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 expires_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);
+            CREATE TABLE IF NOT EXISTS teacher_invitations (
+                id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, code_hint TEXT NOT NULL,
+                created_by INTEGER NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL, revoked_at INTEGER, used_at INTEGER,
+                used_by INTEGER REFERENCES users(id));
         ''' if accounts else '''
             CREATE TABLE IF NOT EXISTS teacher_account (
                 id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password_hash TEXT NOT NULL);
@@ -139,11 +165,11 @@ def register(app, db):
             endpoint, _ = app.url_map.bind('localhost').match(path.path, method='GET')
         except (ValueError, HTTPException):
             return '/'
-        return value if endpoint == 'index' and not (path.netloc or path.scheme) else '/'
+        return value if endpoint in ('index', 'admin_console') and not (path.netloc or path.scheme) else '/'
 
     @app.before_request
     def teacher_gate():
-        if not auth_required(app) or request.endpoint in ('static', 'teacher_login', 'teacher_register', 'healthz'):
+        if not auth_required(app) or request.endpoint in ('static', 'favicon', 'teacher_login', 'teacher_register', 'healthz'):
             return
         if request.environ.get('moxieben.internal_request') is _INTERNAL_REQUEST and not preview:
             if accounts:
@@ -160,12 +186,17 @@ def register(app, db):
         user = actor()
         if user is None:
             if request.path.startswith('/api/'):
-                abort(401, description='请先登录老师端。已有草稿请先保留。')
-            target = request.full_path.rstrip('?') if request.endpoint == 'index' else '/'
+                abort(401, description='请先登录账号。已有草稿请先保留。')
+            target = request.full_path.rstrip('?') if request.endpoint in ('index', 'admin_console') else '/'
             return redirect(url_for('teacher_login', next=next_page(target)))
         if accounts and user['role'] == 'teacher':
             g.teacher_id = user['id']
             g.teacher_name = user['name']
+            g.user_role = 'teacher'
+        elif accounts and user['role'] == 'platform_admin':
+            g.admin_id = user['id']
+            g.admin_name = user['name']
+            g.user_role = 'platform_admin'
         if preview and request.endpoint != 'teacher_logout':
             if request.endpoint != 'account_preview':
                 abort(403, description='账号预览仅开放注册和登录。')
@@ -185,28 +216,32 @@ def register(app, db):
         value = request.form.get('next') if request.method == 'POST' else request.args.get('next')
         target = next_page(value)
         if request.method != 'POST':
-            if actor():
+            existing_user = actor()
+            if existing_user:
+                if accounts and existing_user['role'] == 'platform_admin' and not preview and target == '/':
+                    return redirect('/admin')
                 return redirect(target)
             if accounts:
-                return preview_page()
+                return preview_page(target=target)
         if accounts:
             email = normalized_email(request.form.get('email', ''))
             password = request.form.get('password', '')
             if not allow_preview_attempt('login', 10, email):
-                return preview_page('尝试次数过多，请稍后再试。', 429, email=email)
+                return preview_page('尝试次数过多，请稍后再试。', 429, email=email, target=target)
             with db() as conn:
-                user = conn.execute('SELECT id,password_hash,disabled_at FROM users WHERE email=?', (email,)).fetchone()
+                user = conn.execute('SELECT id,role,password_hash,disabled_at FROM users WHERE email=?', (email,)).fetchone()
             if (not 8 <= len(password) <= 128
                     or not check_password_hash(user['password_hash'] if user else dummy_hash, password)
                     or user is None or user['disabled_at'] is not None):
-                return preview_page('邮箱或密码不正确。', 401, email=email)
+                return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
             with db() as conn:
                 conn.execute('BEGIN IMMEDIATE')
-                current = conn.execute('SELECT password_hash,disabled_at FROM users WHERE id=?', (user['id'],)).fetchone()
+                current = conn.execute('SELECT role,password_hash,disabled_at FROM users WHERE id=?', (user['id'],)).fetchone()
                 if current is None or current['disabled_at'] is not None or current['password_hash'] != user['password_hash']:
-                    return preview_page('邮箱或密码不正确。', 401, email=email)
+                    return preview_page('邮箱或密码不正确。', 401, email=email, target=target)
                 token = start_user_session(conn, user['id'])
-            return signed_in(token)
+            dest = '/admin' if (current['role'] == 'platform_admin' and not preview and target == '/') else target
+            return signed_in(token, dest)
         with db() as conn:
             account = conn.execute('SELECT username,password_hash FROM teacher_account WHERE id=1').fetchone()
 
@@ -246,10 +281,10 @@ def register(app, db):
             failed_attempts.clear()
         return signed_in(token, target)
 
-    def preview_page(error='', status=200, *, is_register=False, name='', email=''):
+    def preview_page(error='', status=200, *, is_register=False, name='', email='', target='/'):
         return render_template('teacher_login.html', csrf_token=csrf_token(app), ready=True, preview=True,
                                registration_open=app.config.get('TEACHER_REGISTRATION_OPEN', True),
-                               is_register=is_register, error=error, name=name, email=email, target='/'), status
+                               is_register=is_register, error=error, name=name, email=email, target=target), status
 
     @app.route('/teacher/register', methods=('GET', 'POST'))
     def teacher_register():
@@ -273,12 +308,28 @@ def register(app, db):
             return invalid('请填写姓名和有效邮箱。')
         if not 8 <= len(password) <= 128 or password != request.form.get('confirm_password'):
             return invalid('请填写 8–128 个字符的密码，并确认两次输入一致。')
+        needs_invite=invitation_required(app)
+        invite_hash=invitation_digest(request.form.get('invitation_code','')) if needs_invite else ''
+        if needs_invite and not invite_hash:
+            return invalid('邀请码无效、已使用或已过期，请联系管理员。',403)
         hashed = generate_password_hash(password)
         with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            now=int(time.time())
+            if needs_invite:
+                invite=conn.execute('SELECT id FROM teacher_invitations WHERE code_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?',
+                                    (invite_hash,now)).fetchone()
+                if invite is None:
+                    return invalid('邀请码无效、已使用或已过期，请联系管理员。',403)
             cursor = conn.execute("INSERT INTO users(name,email,password_hash,role) VALUES (?,?,?,'teacher') "
                                   'ON CONFLICT(email) DO NOTHING', (name, key, hashed))
             if cursor.rowcount == 0:
                 return invalid('该邮箱已注册，请直接登录。', 409)
+            if needs_invite:
+                consumed=conn.execute('UPDATE teacher_invitations SET used_at=?,used_by=? WHERE id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?',
+                                      (now,cursor.lastrowid,invite['id'],now))
+                if consumed.rowcount!=1:
+                    abort(409,description='邀请码状态已改变，请刷新后重试。')
             token = start_user_session(conn, cursor.lastrowid)
         return signed_in(token)
 
@@ -289,6 +340,38 @@ def register(app, db):
             conn.execute(query, (session_hash(),))
         session.clear()
         return redirect(url_for('teacher_login'), code=303)
+
+    if accounts and not preview:
+        @app.post('/api/account/password')
+        def change_my_password():
+            uid = getattr(g, 'teacher_id', None) or getattr(g, 'admin_id', None)
+            role = getattr(g, 'user_role', '')
+            if not uid or role not in ('teacher', 'platform_admin'):
+                abort(401, description='请先登录账号。')
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or set(data) - {'current_password', 'new_password', 'confirm_password'}:
+                abort(400, description='请求字段无效。')
+            cur_pwd = str(data.get('current_password') or '')
+            new_pwd = str(data.get('new_password') or '')
+            cfm_pwd = str(data.get('confirm_password') or '')
+            if not allow_preview_attempt('change_password', 10, str(uid)):
+                abort(429, description='修改密码尝试过于频繁，请稍后再试。')
+            min_len = 12 if role == 'platform_admin' else 8
+            if not min_len <= len(new_pwd) <= 128:
+                abort(400, description=f'新密码长度须为 {min_len}–128 个字符。')
+            if new_pwd != cfm_pwd:
+                abort(400, description='两次输入的新密码不一致。')
+            if new_pwd == cur_pwd:
+                abort(400, description='新密码不能与当前密码相同。')
+            current_digest = session_hash()
+            with db() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                user = conn.execute('SELECT id,password_hash,disabled_at FROM users WHERE id=?', (uid,)).fetchone()
+                if user is None or user['disabled_at'] is not None or not check_password_hash(user['password_hash'], cur_pwd):
+                    abort(400, description='当前密码不正确。')
+                conn.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(new_pwd), uid))
+                conn.execute('DELETE FROM user_sessions WHERE user_id=? AND digest!=?', (uid, current_digest))
+            return jsonify(ok=True, message='密码已修改，其他设备会话已退出。')
 
     if preview:
         @app.get('/')

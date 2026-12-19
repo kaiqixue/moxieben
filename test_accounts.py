@@ -37,9 +37,9 @@ class AccountPreviewTests(unittest.TestCase):
         register = self.teacher.get('/teacher/register').get_data(as_text=True)
         login = self.teacher.get('/teacher/login').get_data(as_text=True)
         for page in (register, login):
-            self.assertIn('class="register-layout"', page)
-            self.assertIn('class="register-intro"', page)
-            self.assertIn('images/teacher-desk.png', page)
+            self.assertIn('class="auth-shell"', page)
+            self.assertIn('class="editorial-stage"', page)
+            self.assertIn('id="grading-sheet"', page)
             self.assertIn('class="password-toggle"', page)
         self.assertIn('注册教师账号', register)
         self.assertIn('教师登录', login)

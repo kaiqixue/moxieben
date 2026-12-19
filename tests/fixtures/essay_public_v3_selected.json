@@ -1,0 +1,180 @@
+[
+  {
+    "case_id": 1,
+    "question": {
+      "answer": "",
+      "context": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+      "id": 1,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 1,
+      "translation_requirements": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Write an email of about 100 words to your friend Sandy about your planned one-week stay."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Hi my dearest friend,\n\nI’m excited about that as you.\n\nOf course I can go. I don't prefer to listen only one genre of music for too long, so, if concert will annoy me, I will go, I suppose you don't mind. You know, I don't depend on kinds of music, I listen what I like to, but still, I don't mind about rock.\n\nWe can go for climbing for sure, but If you're meaning climbing by ropes and pickaxes, I'm out. I'm afraid of heights. If you have something on your mind please offer me.\nI'm looking forward for next week.\n\nAlex",
+    "raw_response": "{\n  \"scores\": {\n    \"language\": 6.0,\n    \"organization\": 4.0\n  },\n  \"reasons\": {\n    \"language\": \"语言错误较多且部分影响理解：1) “I’m excited about that as you.” 比较结构错误，最小更正为 “I’m as excited about that as you.”；2) “I don't prefer to listen only one genre of music for too long” 中 listen 后缺介词，最小更正为 “listen to only one genre”；3) “if concert will annoy me, I will go” 条件从句时态与冠词有误，最小更正为 “if the concert annoys me, I will go”；4) “I don't depend on kinds of music” 用词不当，最小更正为 “I don't depend on any particular kind of music”；5) “I listen what I like to” 缺介词且 to 悬空，最小更正为 “I listen to what I like”；6) “I don't mind about rock” 介词冗余，最小更正为 “I don't mind rock”；7) “We can go for climbing” 搭配不当，最小更正为 “We can go climbing”；8) “If you're meaning climbing by ropes and pickaxes” 时态与用词不自然，最小更正为 “If you mean climbing with ropes and pickaxes”；9) “I'm looking forward for next week” 介词错误，最小更正为 “I'm looking forward to next week”。另有拼写/大小写问题如 “If” 句中大写，但以上错误已足以扣分。\",\n    \"organization\": \"邮件缺少称呼姓名（仅有 “Hi my dearest friend” 未指明 Sandy）和结尾落款前的得体结束语，属于邮件文体格式缺失；正文内部顺序基本可跟随，但开头 “I’m excited about that as you.” 与后文 “Of course I can go.” 之间衔接略突兀，且 “I don't mind about rock” 与拒绝攀爬段落之间缺乏清晰过渡，构成独立衔接问题。\"\n  },\n  \"content_assessment\": [\n    {\n      \"requirement_id\": \"p1\",\n      \"verdict\": \"partial\",\n      \"kind\": \"underdeveloped\",\n      \"deduction\": 1.0,\n      \"evidence\": \"Hi my dearest friend, I’m excited about that as you. Of course I can go.\",\n      \"reason\": \"写了邮件并提及计划与兴奋，但未明确说明是“one-week stay”，也未点明收件人 Sandy，计划停留一周这一核心信息发展不足，扣1分。\"\n    },\n    {\n      \"requirement_id\": \"p2\",\n      \"verdict\": \"partial\",\n      \"kind\": \"omission\",\n      \"deduction\": 2.5,\n      \"evidence\": \"I don't prefer to listen only one genre of music for too long, so, if concert will annoy me, I will go, I suppose you don't mind. We can go for climbing for sure, but If you're meaning climbing by ropes and pickaxes, I'm out. I'm afraid of heights. If you have something on your mind please offer me.\",\n      \"reason\": \"完成了分享兴奋、表明倾向去摇滚音乐会、拒绝攀爬并给出恐高原因、以及请对方提议（可视为提问）四项，但未明确表达“宁愿去第一晚摇滚音乐会还是在家放松”的二选一选择，只说了条件性去音乐会，缺“rather”的明确比较，扣2.5分。\"\n    }\n  ],\n  \"feedback\": \"内容上基本覆盖了兴奋、音乐会倾向、拒绝攀爬及原因、提问，但未明确写出“宁愿去音乐会还是在家放松”的二选一，且未点明一周停留和收件人 Sandy。语言上有多处可更正的语法和用词错误，组织上邮件缺少称呼姓名和得体结束语，段落衔接略突兀。\",\n  \"priority_action\": \"先补全内容：明确写出“I’d rather go to the first-evening rock concert than relax at home”或相反选择，并在开头点明“my one-week stay with you, Sandy”；然后修正语言错误，如 “I’m as excited as you.” “listen to only one genre” “looking forward to next week”；最后补上邮件称呼“Dear Sandy,”和结束语“Best wishes,”。\",\n  \"comments\": [\n    {\n      \"kind\": \"content\",\n      \"requirement_id\": \"p1\",\n      \"quote\": \"Hi my dearest friend, I’m excited about that as you. Of course I can go.\",\n      \"explanation\": \"未明确写出“one-week stay”和收件人 Sandy，计划停留一周这一信息发展不足。\",\n      \"suggestion\": \"改为“Hi Sandy, I’m as excited as you about my one-week stay.”\"\n    },\n    {\n      \"kind\": \"content\",\n      \"requirement_id\": \"p2\",\n      \"quote\": \"I don't prefer to listen only one genre of music for too long, so, if concert will annoy me, I will go, I suppose you don't mind.\",\n      \"explanation\": \"表达了倾向去音乐会，但没有明确写出“宁愿去第一晚摇滚音乐会还是在家放松”的二选一选择。\",\n      \"suggestion\": \"补一句“I’d rather go to the first-evening rock concert than relax at home.”\"\n    },\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"I’m excited about that as you.\",\n      \"explanation\": \"比较结构错误。\",\n      \"suggestion\": \"改为“I’m as excited about that as you.”\"\n    },\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"I don't prefer to listen only one genre of music for too long\",\n      \"explanation\": \"listen 后缺介词 to。\",\n      \"suggestion\": \"改为“listen to only one genre of music”\"\n    },\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"if concert will annoy me, I will go\",\n      \"explanation\": \"条件从句时态与冠词有误。\",\n      \"suggestion\": \"改为“if the concert annoys me, I will go”\"\n    },\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"I'm looking forward for next week.\",\n      \"explanation\": \"固定搭配介词错误。\",\n      \"suggestion\": \"改为“I'm looking forward to next week.”\"\n    },\n    {\n      \"kind\": \"organization\",\n      \"requirement_id\": null,\n      \"quote\": \"Hi my dearest friend,\",\n      \"explanation\": \"邮件缺少称呼姓名，未点明收件人 Sandy。\",\n      \"suggestion\": \"改为“Dear Sandy,”\"\n    },\n    {\n      \"kind\": \"organization\",\n      \"requirement_id\": null,\n      \"quote\": \"I'm looking forward for next week.\\n\\nAlex\",\n      \"explanation\": \"缺少得体的结束语。\",\n      \"suggestion\": \"在落款前加“Best wishes,”\"\n    }\n  ]\n}",
+    "raw_sha256": "9b165bc025a55d85df29bb37b4930f66047eb8a6adda682e119f2fb8297a3111"
+  },
+  {
+    "case_id": 2,
+    "question": {
+      "answer": "",
+      "context": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+      "id": 2,
+      "kind": "essay",
+      "number": 1,
+      "points": 25.0,
+      "scoring_mode": "strict",
+      "source_text": "",
+      "task_id": 2,
+      "translation_requirements": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+      "variants": [],
+      "writing_config": {
+        "key_points": [],
+        "profile": "custom",
+        "requirements": "Write an email of about 100 words to your friend Sandy about your planned one-week stay. Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question.",
+        "source_passage": "",
+        "word_max": null,
+        "word_min": null
+      }
+    },
+    "standard": {
+      "dimensions": {
+        "content": 1000,
+        "language": 1000,
+        "organization": 500
+      },
+      "policy": {
+        "requirements": "",
+        "special_cases": [
+          "意义优先，接受合理改写；同一根因不重复扣分。",
+          "内容遗漏只影响内容或语义，不作为独立语言/组织错误。",
+          "区分真正错误和可选润色，英美拼写差异不扣分。"
+        ],
+        "subcriteria": [
+          {
+            "requirement_id": "p1",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Write an email of about 100 words to your friend Sandy about your planned one-week stay."
+          },
+          {
+            "requirement_id": "p2",
+            "role": "required",
+            "scoring_dimension": "content",
+            "text": "Share Sandy's excitement; say whether you would rather go to the first-evening rock concert or relax at home; decline mountain climbing and say why; and ask Sandy a question."
+          }
+        ]
+      },
+      "question_type": "essay",
+      "score_bands": {
+        "content": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "language": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 1000,
+            "min_score_cents": 0
+          }
+        ],
+        "organization": [
+          {
+            "description": "课堂建议连续分值预算，结合任务完成和实际质量评价，非官方档位。",
+            "id": "classroom_range",
+            "max_score_cents": 500,
+            "min_score_cents": 0
+          }
+        ]
+      },
+      "source_metadata": {
+        "scope": "普通课堂直接AI建议，非官方考试档位；教师点击授权，未逐项人工审核",
+        "source_version": "practice-essay-content-basis-v2"
+      },
+      "standard_type": "teacher_custom",
+      "total_score_cents": 2500
+    },
+    "student_answer": "Hi Sandy,\n\nI can’t wait for coming to stay with you too. I'm sure it will be an awesome week!\n\nI find really exciting going to the rock concert and I think it would be a great idea, better than staying at home and relax.\n\nTwo months ago I broke my left leg and I’m still recovering, so I'm afraid that I won't be able to go climbing mountains with you, although I want it so bad! The funny thing is that I broke my leg climbing the Alps, in France, with my family.\nSpeaking of family, can you e-mail me how is yours? I haven't seen them for a while.\n\nAnswer me soon,\n\nNicolas",
+    "raw_response": "{\n  \"scores\": {\n    \"language\": 8.0,\n    \"organization\": 5.0\n  },\n  \"reasons\": {\n    \"language\": \"语言有两处可指出的错误：1) “I can’t wait for coming to stay with you too.” 中 can’t wait 后通常接不定式，最小更正为 “I can’t wait to come to stay with you too.”；2) “I find really exciting going to the rock concert” 语序不当，最小更正为 “I find going to the rock concert really exciting”。其余表达虽有个别不够地道之处，但属于可接受或润色范畴，不额外扣分。\",\n    \"organization\": \"邮件称呼、正文分段、结尾和落款完整，信息顺序清楚，指代与衔接自然，未发现独立的组织或文体问题，故给满分。\"\n  },\n  \"content_assessment\": [\n    {\n      \"requirement_id\": \"p1\",\n      \"verdict\": \"met\",\n      \"kind\": \"none\",\n      \"deduction\": 0,\n      \"evidence\": \"I can’t wait for coming to stay with you too. I'm sure it will be an awesome week!\",\n      \"reason\": \"邮件对象为Sandy，正文明确提到即将去与她同住并期待共度一周，字数约100词，任务覆盖完整。\"\n    },\n    {\n      \"requirement_id\": \"p2\",\n      \"verdict\": \"met\",\n      \"kind\": \"none\",\n      \"deduction\": 0,\n      \"evidence\": \"I find really exciting going to the rock concert and I think it would be a great idea, better than staying at home and relax. ... I'm afraid that I won't be able to go climbing mountains with you ... can you e-mail me how is yours?\",\n      \"reason\": \"分别表达了与Sandy同样的兴奋、选择首晚摇滚音乐会而非在家放松、拒绝爬山并给出腿伤未愈的原因，最后向Sandy提问其家人近况，四项内容均完成。\"\n    }\n  ],\n  \"feedback\": \"内容完整，邮件结构清楚；语言上主要注意 can’t wait to do 和 find sth + adj 的语序。\",\n  \"priority_action\": \"订正两处语言错误：将 “can’t wait for coming” 改为 “can’t wait to come”；将 “I find really exciting going to the rock concert” 改为 “I find going to the rock concert really exciting”。\",\n  \"comments\": [\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"I can’t wait for coming to stay with you too.\",\n      \"explanation\": \"can’t wait 后通常接不定式，不接 for doing。\",\n      \"suggestion\": \"I can’t wait to come to stay with you too.\"\n    },\n    {\n      \"kind\": \"language\",\n      \"requirement_id\": null,\n      \"quote\": \"I find really exciting going to the rock concert\",\n      \"explanation\": \"find 后接宾语和宾语补足语时，形容词补语应放在宾语之后。\",\n      \"suggestion\": \"I find going to the rock concert really exciting\"\n    }\n  ]\n}",
+    "raw_sha256": "187758d1d007afa96d592bf4f6b87886cba380501b77fd641470d76c43e569e0"
+  }
+]

@@ -38,10 +38,19 @@ class ProductionTests(unittest.TestCase):
         return re.search(r'name="csrf(?:-|_)token" (?:content|value)="([^"]+)"', html).group(1)
 
     def signup(self, client, email):
+        import teacher_auth
+        with closing(sqlite3.connect(self.root / 'data/dictation.sqlite3')) as conn, conn:
+            issuer=conn.execute("SELECT id FROM users WHERE role='platform_admin' LIMIT 1").fetchone()
+            if issuer is None:
+                from werkzeug.security import generate_password_hash
+                uid=conn.execute("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'platform_admin')",
+                    ('Synthetic invitation issuer','invitation-issuer@example.test',generate_password_hash('SyntheticIssuer123!'))).lastrowid
+            else:uid=issuer[0]
+            invite=teacher_auth.issue_invitation(conn,uid)['code']
         return client.post('/teacher/register', base_url='https://school.example.test',
             headers={'Origin': 'https://school.example.test'}, data={
                 'csrf_token': self.token(client), 'name': '虚构教师', 'email': email,
-                'password': 'example-1234', 'confirm_password': 'example-1234'})
+                'password': 'example-1234', 'confirm_password': 'example-1234', 'invitation_code': invite})
 
     def test_configuration_fails_closed_before_creating_database(self):
         from production import load_config
@@ -249,7 +258,7 @@ class ProductionTests(unittest.TestCase):
         restore(target, restored)
         self.assertEqual((restored / 'uploads/synthetic.png').read_bytes(), b'synthetic-image')
         with closing(sqlite3.connect(restored / 'dictation.sqlite3')) as conn:
-            self.assertEqual(conn.execute('SELECT count(*) FROM users').fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT count(*) FROM users WHERE role='teacher'").fetchone()[0], 1)
         with self.assertRaises(FileExistsError):
             restore(target, restored)
         with self.assertRaises(ValueError):

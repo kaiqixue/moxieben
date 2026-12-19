@@ -8,6 +8,7 @@ WORKDIR /app
 COPY requirements-server.txt .
 RUN python -m pip install --no-cache-dir -r requirements-server.txt
 COPY *.py ./
+COPY essay_prompt_teacher_v3.md summary_prompt_shanghai_v1.md ./
 COPY templates/ ./templates/
 COPY static/ ./static/
 RUN rm -f test_*.py && mkdir -p /var/lib/moxieben && chown 10001:10001 /var/lib/moxieben

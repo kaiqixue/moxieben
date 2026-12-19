@@ -35,10 +35,10 @@ class OCRAlignmentTests(unittest.TestCase):
                 upstream.read.return_value = json.dumps({'choices': [
                     {'message': {'content': json.dumps(content)}}]}).encode()
 
-            reply({'status': 'readable', 'transcript': 'Why'})
+            reply({'status': 'readable', 'transcript': 'Where', 'score': 1})
             response = self.post(route, crop)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json['transcript'], 'Why')
+            self.assertEqual(response.json['transcript'], 'Where')
             self.assertEqual(response.json['suggested_score'], 0)
             self.assertFalse(response.json['can_adopt'])
             preview = self.client.get(response.json['preview_url'])
@@ -56,10 +56,10 @@ class OCRAlignmentTests(unittest.TestCase):
             self.assertEqual(self.post(route, crop).json['suggested_score'], 1)
             reply({'status': 'blank', 'transcript': ''})
             self.assertIsNone(self.post(route, crop).json['suggested_score'])
-            reply({'status': 'readable', 'transcript': 'secret', 'score': 1})
+            reply({'status': 'readable', 'transcript': 'test-vision-key', 'score': 1})
             rejected = self.post(route, crop)
             self.assertEqual(rejected.status_code, 502)
-            self.assertNotIn('secret', rejected.get_data(as_text=True))
+            self.assertNotIn('test-vision-key', rejected.get_data(as_text=True))
             self.assertEqual(self.post(route, dict(crop, box=[0, 0, 1000, 1000])).status_code, 400)
             self.assertEqual(self.post(route, dict(crop, page_id=99999)).status_code, 404)
             normal = detail['reviews'][1]['question_id']
@@ -438,6 +438,8 @@ class OCRAlignmentTests(unittest.TestCase):
         self.assertEqual(result['uncertain_count'], 0)
 
     def test_crop_failure_keeps_original_and_allows_explicit_retry(self):
+        import sqlite3
+        from contextlib import closing
         sid, page, blocks = self.setup_grammar(missing=True)
         with patch('settings.recognize_selected'):
             self.post(f'/api/submissions/{sid}/auto-grade', {'reextract': True})
@@ -447,8 +449,14 @@ class OCRAlignmentTests(unittest.TestCase):
         self.assertNotIn('private-token', failed.get_data(as_text=True))
         self.assertEqual(failed.json['pages'][0]['blocks'], blocks)
         self.assertFalse(failed.json['pages'][0]['region_supplement_attempted'])
-        self.assertIn('局部补识别失败', failed.json['pages'][0]['error'])
+        self.assertEqual(failed.json['pages'][0]['error'], '')
+        self.assertEqual(failed.json['recognition']['state'], 'uncertain')
         self.assertTrue(failed.json['reviews'][0]['uncertain'])
+        self.assertFalse(failed.json['reviews'][1]['uncertain'])
+        with closing(sqlite3.connect(Path(self.tmp.name)/'dictation.sqlite3')) as conn:
+            record=conn.execute('SELECT result FROM ocr_runs WHERE page_id=? AND success=0 ORDER BY id DESC',
+                                (page['id'],)).fetchone()
+        self.assertIn('局部补识别失败',json.loads(record[0])['error'])
 
     def test_interrupted_crop_does_not_reuse_old_result_after_full_rerun(self):
         sid, page, _ = self.setup_grammar(missing=True)
