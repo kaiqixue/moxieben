@@ -160,6 +160,12 @@
                 <input type="email" id="teacher-email" name="email" value="{{ email }}" placeholder="请输入邮箱地址" maxlength="254" autocomplete="username" required>
               </div>
 
+              {% if config.get('PRODUCTION_MODE') or config.get('TEACHER_INVITATION_REQUIRED') %}
+              <div class="field">
+                <label for="teacher-invitation">邀请码（由管理员提供，仅可使用一次）</label>
+                <input id="teacher-invitation" name="invitation_code" maxlength="64" autocomplete="off" spellcheck="false" placeholder="请粘贴管理员发给您的邀请码" required>
+              </div>
+              {% endif %}
               <div class="field">
                 <label for="teacher-password">密码（至少 8 个字符）</label>
                 <div class="password-field">

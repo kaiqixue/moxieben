@@ -468,6 +468,40 @@ def register(app, db, stamp):
             uid = cur.lastrowid
         return jsonify(teacher=dict(id=uid, name=name, email=email, disabled=False)), 201
 
+    @app.get('/api/admin/invitations')
+    def admin_invitations_list():
+        now=int(time.time())
+        with db() as conn:
+            rows=conn.execute('SELECT id,code_hint,created_at,expires_at,revoked_at,used_at FROM teacher_invitations ORDER BY id DESC LIMIT 100').fetchall()
+        records=[]
+        for row in rows:
+            item=dict(row)
+            item['status']='used' if row['used_at'] else 'revoked' if row['revoked_at'] else 'expired' if row['expires_at']<=now else 'unused'
+            records.append(item)
+        return jsonify(invitations=records)
+
+    @app.post('/api/admin/invitations')
+    def admin_invitations_create():
+        if request.get_json(silent=True)!={}:
+            abort(400,description='生成邀请码不接受额外字段')
+        with db() as conn:
+            invitation=teacher_auth.issue_invitation(conn,g.admin_id)
+        response=jsonify(invitation=invitation)
+        response.headers['Cache-Control']='no-store'
+        return response,201
+
+    @app.post('/api/admin/invitations/<int:iid>/revoke')
+    def admin_invitations_revoke(iid):
+        if request.get_json(silent=True)!={}:
+            abort(400,description='撤销邀请码不接受额外字段')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            invite=conn.execute('SELECT used_at FROM teacher_invitations WHERE id=?',(iid,)).fetchone()
+            if invite is None:abort(404,description='未找到该邀请码')
+            if invite['used_at'] is not None:abort(409,description='已使用的邀请码不可撤销；如需停止账号访问，请禁用对应教师账号')
+            conn.execute('UPDATE teacher_invitations SET revoked_at=COALESCE(revoked_at,?) WHERE id=?',(int(time.time()),iid))
+        return jsonify(ok=True)
+
     @app.patch('/api/admin/teachers/<int:uid>')
     def admin_teachers_update(uid):
         data = request.get_json(silent=True)

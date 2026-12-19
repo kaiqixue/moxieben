@@ -414,6 +414,65 @@
     if (activeInspectTeacherId) openTeacherSessions(activeInspectTeacherId);
   });
 
+  // Invitation codes are shown once, never placed in URLs or browser storage.
+  async function loadInvitations() {
+    const { invitations } = await api('/api/admin/invitations');
+    const labels = { unused: '未使用', used: '已使用', revoked: '已撤销', expired: '已过期' };
+    $('#invitations-tbody').innerHTML = invitations.length ? invitations.map(i => `
+      <tr><td>#${i.id} ${esc(i.code_hint)}</td><td>${labels[i.status] || '未知'}</td>
+      <td>${esc(new Date(i.expires_at * 1000).toLocaleString('zh-CN'))}</td>
+      <td>${i.status === 'unused' ? `<button type="button" class="adm-btn small" data-revoke-invitation="${i.id}">撤销</button>` : '—'}</td></tr>
+    `).join('') : '<tr><td colspan="4">尚未生成邀请码。</td></tr>';
+  }
+  $('#open-invitations-btn')?.addEventListener('click', async () => {
+    $('#invitation-code').value = '';
+    $('#invitation-result').hidden = true;
+    $('#invitation-status').textContent = '正在读取…';
+    $('#admin-invitations-dialog').showModal();
+    try { await loadInvitations(); $('#invitation-status').textContent = ''; }
+    catch (error) { $('#invitation-status').textContent = error.message; }
+  });
+  $('#admin-invitations-dialog')?.addEventListener('close', () => {
+    $('#invitation-code').value = '';
+    $('#invitation-result').hidden = true;
+  });
+  $('#generate-invitation-btn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    $('#invitation-status').textContent = '正在生成…';
+    $('#invitation-code').value = '';
+    $('#invitation-result').hidden = true;
+    try {
+      const { invitation } = await api('/api/admin/invitations', { method: 'POST', body: {} });
+      $('#invitation-code').value = invitation.code;
+      $('#invitation-result').hidden = false;
+      $('#invitation-status').textContent = '已生成。请先复制并保存，关闭窗口后不会再次显示完整邀请码。';
+      await loadInvitations();
+    } catch (error) { $('#invitation-status').textContent = error.message; }
+    finally { btn.disabled = false; }
+  });
+  $('#copy-invitation-btn')?.addEventListener('click', async () => {
+    const code = $('#invitation-code').value;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(`教师注册链接：${location.origin}/teacher/register\n邀请码：${code}\n7 天有效，仅限一位教师注册。`);
+      $('#invitation-status').textContent = '已复制邀请码和注册链接，可发送给老师。';
+    } catch (_) {
+      $('#invitation-code').select();
+      $('#invitation-status').textContent = '自动复制失败，请手动复制上方邀请码，并发送本站 /teacher/register 链接。';
+    }
+  });
+  $('#invitations-tbody')?.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-revoke-invitation]');
+    if (!btn || !confirm('确认撤销这个尚未使用的邀请码吗？')) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/admin/invitations/${btn.dataset.revokeInvitation}/revoke`, { method: 'POST', body: {} });
+      await loadInvitations();
+      $('#invitation-status').textContent = '邀请码已撤销。';
+    } catch (error) { $('#invitation-status').textContent = error.message; btn.disabled = false; }
+  });
+
   // Create teacher modal
   $('#open-create-teacher-btn')?.addEventListener('click', () => {
     $('#admin-create-teacher-form').reset();

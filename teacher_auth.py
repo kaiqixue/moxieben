@@ -63,6 +63,26 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def invitation_required(app):
+    return bool(app.config.get('PRODUCTION_MODE') or app.config.get('TEACHER_INVITATION_REQUIRED'))
+
+
+def invitation_digest(value):
+    if not isinstance(value,str) or len(value)>64:
+        return ''
+    normalized=value.strip().replace('-','').upper()
+    return token_digest('teacher-invitation:'+normalized) if re.fullmatch('[A-F0-9]{24}',normalized) else ''
+
+
+def issue_invitation(conn,admin_id):
+    raw=secrets.token_hex(12).upper()
+    code='-'.join(raw[i:i+4] for i in range(0,len(raw),4))
+    now=int(time.time());expires=now+7*86400;hint='****-'+raw[-4:]
+    cursor=conn.execute('INSERT INTO teacher_invitations(code_hash,code_hint,created_by,created_at,expires_at) VALUES(?,?,?,?,?)',
+                        (invitation_digest(code),hint,admin_id,now,expires))
+    return dict(id=cursor.lastrowid,code=code,code_hint=hint,created_at=now,expires_at=expires,status='unused')
+
+
 def register(app, db):
     preview = app.config.get('TEACHER_ACCOUNT_PREVIEW', False)
     accounts = preview or app.config.get('TEACHER_TENANT_MODE', False)
@@ -83,6 +103,11 @@ def register(app, db):
                 digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 expires_at INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);
+            CREATE TABLE IF NOT EXISTS teacher_invitations (
+                id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, code_hint TEXT NOT NULL,
+                created_by INTEGER NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL, revoked_at INTEGER, used_at INTEGER,
+                used_by INTEGER REFERENCES users(id));
         ''' if accounts else '''
             CREATE TABLE IF NOT EXISTS teacher_account (
                 id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password_hash TEXT NOT NULL);
@@ -283,12 +308,28 @@ def register(app, db):
             return invalid('请填写姓名和有效邮箱。')
         if not 8 <= len(password) <= 128 or password != request.form.get('confirm_password'):
             return invalid('请填写 8–128 个字符的密码，并确认两次输入一致。')
+        needs_invite=invitation_required(app)
+        invite_hash=invitation_digest(request.form.get('invitation_code','')) if needs_invite else ''
+        if needs_invite and not invite_hash:
+            return invalid('邀请码无效、已使用或已过期，请联系管理员。',403)
         hashed = generate_password_hash(password)
         with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            now=int(time.time())
+            if needs_invite:
+                invite=conn.execute('SELECT id FROM teacher_invitations WHERE code_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?',
+                                    (invite_hash,now)).fetchone()
+                if invite is None:
+                    return invalid('邀请码无效、已使用或已过期，请联系管理员。',403)
             cursor = conn.execute("INSERT INTO users(name,email,password_hash,role) VALUES (?,?,?,'teacher') "
                                   'ON CONFLICT(email) DO NOTHING', (name, key, hashed))
             if cursor.rowcount == 0:
                 return invalid('该邮箱已注册，请直接登录。', 409)
+            if needs_invite:
+                consumed=conn.execute('UPDATE teacher_invitations SET used_at=?,used_by=? WHERE id=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?',
+                                      (now,cursor.lastrowid,invite['id'],now))
+                if consumed.rowcount!=1:
+                    abort(409,description='邀请码状态已改变，请刷新后重试。')
             token = start_user_session(conn, cursor.lastrowid)
         return signed_in(token)
 
