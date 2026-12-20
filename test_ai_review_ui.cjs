@@ -17,7 +17,8 @@ const elements=new Map();
 for(const id of ['attention-results','attention-search','attention-kind','attention-order','attention-count','attention-views','ai-review-remaining','identity-review-remaining','batch-job-status'])
   elements.set('#'+id,{value:'',disabled:false,textContent:'',innerHTML:'',insertAdjacentHTML(){}});
 const context=vm.createContext({console,URLSearchParams,URL,setTimeout(){return 1;},clearTimeout(){},
-  document:{addEventListener(){},activeElement:null,hidden:false},
+  document:{addEventListener(){},querySelector:key=>elements.get(key),activeElement:null,hidden:false},
+  window:{addEventListener(){}},
   location:{pathname:'/assignments/9',search:'?tab=attention'},
   state:{routeVersion:1,busy:false},$:key=>elements.get(key),$$:()=>[],
   escapeHTML:String,numberText:String,updateVisualNumber(){},recognitionFor(){return {};},
