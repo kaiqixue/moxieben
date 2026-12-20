@@ -67,6 +67,53 @@ class IdentityJobTests(unittest.TestCase):
         self.assertEqual(self.job()['state'], 'done')
         self.assertIsNone(self.photos()[0]['submission_id'])
 
+    def test_automatic_signature_is_once_and_respects_ai_switch(self):
+        self.photo()
+        self.start()
+        first = self.ocr('', '未知姓名') | {'provider':'paddle_cloud'}
+        config = dict(provider='paddle_cloud', paddle_token='mock', paddle_model='mock')
+        with patch('settings.recognize_selected',return_value=first), patch('settings.read_settings',return_value=config), \
+             patch('paddle_cloud.recognize',return_value={'blocks':[{'text':'张同学'}]}) as crop, \
+             patch('identity_review.transcribe') as visual:
+            self.runner.drain()
+            self.start()
+            self.runner.drain()
+            self.assertEqual(self.job()['state'], 'done')
+            crop.assert_called_once()
+            visual.assert_not_called()
+            self.assertIsNone(self.photos()[0]['submission_id'])
+
+    def test_visual_signature_requires_agreement(self):
+        from identity_review import combine_signature_views
+        roster = [{'name':'林安'}, {'name':'林宁'}]
+        crop = dict(name='林安', confidence='low')
+        visual = dict(name='林安', confidence='high')
+        self.assertEqual(combine_signature_views(crop, visual, roster)['confidence'], 'high')
+        for name in ('林宁', '', '张同学'):
+            self.assertEqual(combine_signature_views(crop, visual | {'name':name}, roster)['confidence'], 'low')
+        self.assertEqual(combine_signature_views(crop, visual, roster + roster)['confidence'], 'low')
+
+    def test_automatic_visual_check_only_sees_the_signature(self):
+        from io import BytesIO
+        from PIL import Image
+        self.enable()
+        self.photo()
+        self.start()
+        config = dict(provider='paddle_cloud', paddle_token='mock', paddle_model='mock')
+        first = self.ocr('', '未知姓名') | {'provider':'paddle_cloud'}
+        with patch('settings.recognize_selected', return_value=first), patch('settings.read_settings', return_value=config), \
+             patch('paddle_cloud.recognize', return_value={'blocks':[{'text':'张同学'}]}), \
+             patch('identity_review.transcribe', return_value=json.loads(self.model(code=''))) as visual:
+            self.advance_to_review()
+            self.runner.run_next()
+            self.runner.run_next()
+            self.runner.run_next()
+        visual.assert_called_once()
+        with Image.open(BytesIO(visual.call_args.args[1])) as crop:
+            # The 640 x 240 fixture yields a 262 x 34 corner enlarged twice.
+            self.assertEqual(crop.size, (524, 68))
+        self.assertIsNotNone(self.photos()[0]['submission_id'])
+
     def test_pending_identity_uses_same_queue_and_grades_after_review(self):
         self.enable(); pid = self.photo(); job = self.start()
         with (patch('settings.recognize_selected', return_value=self.ocr('', '未知姓名')),

@@ -307,7 +307,7 @@ class GradingJobs:
             failed_questions = sum(n for reason,n in options.get('ai_skipped',{}).items()
                                    if reason.startswith('整页接口失败：'))
         return {'outcome_counts':counts,'ai_incomplete':incomplete,
-                'ai_failed_questions':failed_questions,'signature_mode':bool(options.get('signature_ids'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
+                'ai_failed_questions':failed_questions,'signature_mode':bool(options.get('signature_ids') or options.get('auto_signature_ids'))} | {key: json.loads(value[key]) if key == 'errors' else value[key]
                  for key in ('id', 'assignment_id', 'submission_id', 'state', 'stage', 'message', 'completed',
                             'total', 'errors', 'created_at', 'updated_at')}
 
@@ -479,15 +479,29 @@ class GradingJobs:
             self.save(job, state='failed', errors=job['errors'], message='统一匹配失败，请检查后继续。')
             return
         options = json.loads(job['options'])
-        if not options.get('identity_review_done') and (options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
+        if not options.get('identity_review_done'):
             with self.db() as conn:
-                pending = [p['id'] for p in conn.execute("SELECT id,match_details FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id", (job['assignment_id'],))
-                           if json.loads(p['match_details'] or '{}').get('method') != 'duplicate']
+                rows = conn.execute("""SELECT id, json_extract(ocr_result,'$.provider') AS provider,
+                        json_extract(ocr_result,'$.identity_review.status') AS reviewed
+                    FROM batch_photos WHERE assignment_id=? AND status='identified'
+                    AND submission_id IS NULL AND excluded=0
+                    AND COALESCE(json_extract(match_details,'$.method'),'') != 'duplicate'
+                    ORDER BY id""", (job['assignment_id'],)).fetchall()
+            pending = [p['id'] for p in rows]
             if options.get('signature_ids'):
                 pending = [pid for pid in pending if pid in options['signature_ids']]
+            elif not options.get('identity_review_only'):
+                auto_ids = [p['id'] for p in rows if p['provider'] == 'paddle_cloud' and not p['reviewed']]
+                if auto_ids:
+                    from settings import read_settings
+                    cfg = read_settings(self.db)
+                    if cfg['provider'] in ('auto','paddle_cloud') and cfg.get('paddle_token'):
+                        options['auto_signature_ids'] = auto_ids
+                if not self.app.extensions['read_ai_review']()['enabled']:
+                    pending = options.get('auto_signature_ids', [])
             if pending:
                 options.update(identity_review_ids=pending, identity_review_cursor=0)
-                label = '复读签名' if options.get('signature_ids') else 'AI 复核'
+                label = '复读签名' if options.get('signature_ids') or options.get('auto_signature_ids') else 'AI 复核'
                 self.save(job, stage='identity_review', options=json.dumps(options), completed=0,
                           total=len(pending), message=f'正在{label} {len(pending)} 张未确定归属的照片。')
                 return
@@ -504,9 +518,9 @@ class GradingJobs:
         options = json.loads(job['options'])
         ids = options.get('identity_review_ids', [])
         cursor = options.get('identity_review_cursor', 0)
-        is_signature_batch = bool(options.get('signature_ids'))
+        is_signature_batch = bool(options.get('signature_ids') or options.get('auto_signature_ids'))
         label = '批量签名复读' if is_signature_batch else 'AI 身份复核'
-        if cursor >= len(ids) or not (options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
+        if cursor >= len(ids) or not (is_signature_batch or options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
             options['identity_review_done'] = True
             self.save(job, stage='matching', options=json.dumps(options), completed=0, total=1,
                       message=f'{label}已结束，正在按名单统一核对归属。')
@@ -516,7 +530,8 @@ class GradingJobs:
             prior=json.loads(self.row(conn,'batch_photos',pid)['ocr_result'] or '{}').get('identity_review') or {}
         retry=(str(pid) in options.get('identity_retry_requests',{}) and
                options['identity_retry_requests'][str(pid)]==prior.get('request_id',prior.get('created_at')))
-        body = {'mode':'signature_ocr'} if is_signature_batch else {}
+        corner = options.get('signature_ids') or pid in options.get('auto_signature_ids', [])
+        body = {'mode':'signature_ocr'} if corner else {}
         response = self.post(f"/api/batch-photos/{pid}/identity-review{'/retry' if retry else ''}", body,
                              environ={'moxieben.identity_review_job': job['id']})
         review_status = ((response.json or {}).get('identity_review') or {}).get('status')

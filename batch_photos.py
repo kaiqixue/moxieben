@@ -435,7 +435,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             config=settings.read_settings(db) if corner else settings.read_ai_review(db)
             if corner and (config['provider'] not in ('auto','paddle_cloud') or not config.get('paddle_token')):
                 fail('签名局部复读需要已配置的 PaddleOCR 服务。',400)
-            if job_id and not config.get('enabled') and not json.loads(active['options']).get('identity_review_only'):
+            automatic_corner = corner and job_id and pid in json.loads(active['options']).get('auto_signature_ids', [])
+            if job_id and not automatic_corner and not config.get('enabled') and not json.loads(active['options']).get('identity_review_only'):
                 fail('自动 AI 身份复读已关闭，本次不会请求模型。',409)
             if not corner and not all(config.get(k) for k in ('base_url','model','api_key')):
                 fail('AI 地址、模型或 API Key 未配置完整，请先保存设置。',400)
@@ -471,6 +472,15 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                     review['corner_text'] = result['name']
                     result = identity_review.corroborate_signature(result, original_evidence, students, votes)
             review['views']=[dict(result=result,crop=crop)]
+            if automatic_corner and result['confidence'] != 'high' and not original_evidence['blocked'] and not original_evidence['code']:
+                visual = settings.read_ai_review(db)
+                if visual.get('enabled') and all(visual.get(k) for k in ('base_url','model','api_key')):
+                    try:
+                        second = identity_review.transcribe(visual, png)
+                        review['views'].append(dict(result=second,crop=crop))
+                        result = identity_review.combine_signature_views(result, second, students)
+                    except Exception as exc:
+                        review['verification'] = dict(status='error',error_code=settings.visual_error_code(exc))
             if crop['kind']=='full_page' and (result['confidence']!='high' or not (result['name'] or result['student_code'])):
                 detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)
                 reread=identity_review.transcribe(config,detail)

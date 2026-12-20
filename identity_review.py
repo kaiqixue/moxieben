@@ -112,6 +112,20 @@ def signature_reading(blocks, original, students):
     return result
 
 
+def combine_signature_views(ocr, visual, students):
+    """Require independent agreement for automatic escalation of a weak crop."""
+    name = visual.get('name', '')
+    if not name or visual.get('student_code') or visual.get('class_name'):
+        return ocr
+    unique = sum(comparable_name(s['name']) == name for s in students) == 1
+    if visual.get('confidence') == 'high' and name == ocr['name'] and unique and len(name) >= 2:
+        return dict(ocr, confidence='high', corroborated=True)
+    # A different reading is a suggestion only. Both views stay in the audit record.
+    if unique and not any(s['name'] == ocr['name'] for s in students):
+        return dict(ocr, name=name, confidence='low')
+    return ocr
+
+
 def signature_views(raw, blocks, rotation):
     """Only use a single, isolated text box inside the upright signature area."""
     from PIL import ImageOps
