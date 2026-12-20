@@ -58,6 +58,10 @@ secrets/
 !/scripts/check_auto_grade_ui.cjs
 !/scripts/check_background_interaction_ui.cjs
 !/scripts/check_batch_upload_ui.cjs
+!/scripts/check_capture_offline_ui.cjs
+!/scripts/check_pwa_ui.cjs
+!/static/pwa-icon-192.png
+!/static/pwa-icon-512.png
 !/scripts/check_dashboard_progress_ui.cjs
 !/scripts/check_full_e2e_flow.cjs
 !/scripts/check_full_e2e_flow.py

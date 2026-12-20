@@ -86,6 +86,30 @@ const Workspace=(()=>{
     const target=data.students.find(s=>s.id===Number(new URLSearchParams(location.search).get('student'))&&!s.exempt);
     return cardSettings(data)+`<section class="card"><div class="card-header"><div><h2>上传本次照片</h2><p>选择后先检查文件，再提交。照片交给后台后可以离开。</p><p>未自动匹配的照片（包括未署名且未匹配的照片）会进入「待核对」，请查看原图并手动选择学生认领。仅需匿名试批时，可前往<a href="/practice?view=samples" data-nav>批量样本批改（免名单）</a>。</p></div></div><div class="card-content form-grid">${target?`<div id="upload-target" class="notice">指定学生：<strong>${escapeHTML(target.student_code)} ${escapeHTML(target.name)}</strong><p>上传后仍须对照原图明确确认归属，不会自动覆盖识别结果。</p><button class="btn small" data-upload-cancel-target>取消指定</button></div>`:''}${answerLayoutField('batch-answer-layout')}${uploadZone({id:'batch-photo-input',multiple:!target})}<div id="upload-file-list" role="status" aria-live="polite"></div><div class="button-row"><button class="btn primary" data-workspace-upload>上传并自动批改</button></div><div id="batch-progress" tabindex="-1" role="status" aria-live="polite"></div><div id="batch-job-status" role="status" aria-live="polite"></div><details class="more-operations"><summary>更多操作 · 识别维护</summary><p class="tiny muted">未匹配的 PaddleOCR 照片会自动复读一次左上角签名，疑难签名小图按管理员设置交给 AI 核验，可能消耗额度。重复照片请人工确认。</p><div class="button-row"><button class="btn" data-class-action="batch-signature">批量复读左上角签名</button><button class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button><button class="btn" data-class-action="batch-identify-all">重试未完成识别</button><button class="btn" data-class-action="batch-match">重新匹配已有文字</button><button class="btn" data-class-action="batch-grade-all">重试未出成绩答卷</button></div></details></div></section>${archive()}`;
   }
+  function capturePanel(data){
+    if(!captureOwner||data.archived||new URLSearchParams(location.search).has('student'))return '';
+    return `<section class="card"><div class="card-content form-grid">
+      <div class="button-row"><button type="button" class="btn primary" data-capture="open">打开相机连拍</button><button type="button" class="btn" data-pwa-install>安装到桌面</button></div>
+      <p id="capture-result" class="tiny muted" role="status">每拍一张就开始上传，服务器收到后自动批改。</p>
+    </div></section>
+    <dialog id="capture-dialog" aria-labelledby="capture-title" data-assignment="${data.id}">
+      <div class="capture-heading"><h2 id="capture-title">连拍答卷</h2><button type="button" class="btn small" data-capture="pause">暂停</button></div>
+      <div class="capture-preview"><video autoplay muted playsinline hidden aria-label="答卷拍摄预览"></video>
+        <button type="button" class="btn" data-capture="camera">开启相机</button>
+      </div>
+      <div class="capture-controls">
+        <p id="capture-instruction">把姓名和整张答卷放进画面。</p>
+        <button type="button" class="btn primary" data-capture="shot" disabled>拍下一张答卷</button>
+        <button type="button" class="btn" data-capture="append" disabled>补拍上一张的第二页</button>
+      </div>
+      <p id="capture-progress" role="status" aria-live="polite"></p>
+      <p id="capture-error" class="notice warn" role="alert" hidden></p>
+      <div class="button-row">
+        <button type="button" class="btn" data-capture="retry" hidden>重试</button>
+        <button type="button" class="btn" data-capture="finish" disabled>结束拍摄</button>
+      </div>
+    </dialog>`;
+  }
   function archive(){return '<details class="card" id="assignment-photo-archive"><summary class="class-details-summary">照片档案 <span id="photo-archive-count"></span></summary><div class="card-content"><p id="batch-match-summary"></p><div id="batch-photo-queue">正在读取已上传照片…</div></div></details>';}
   function attentionPage(){return '<section class="card" id="assignment-attention"><div class="card-header"><div><h2>待核对</h2><p>归属按照片、失败与待批改按答卷、不确定按题目计数。</p></div></div><div class="card-content"><div class="recognition-toolbar"><div id="attention-views" class="button-row" role="group" aria-label="核对视图"></div><label class="field recognition-search">搜索学生<input id="attention-search" type="search" placeholder="姓名、学号或照片编号"></label><label class="field">项目类型<select id="attention-kind"><option value="all">全部</option><option value="question">识别不确定</option><option value="identity">归属待确认</option><option value="grading_failed">批改失败</option><option value="ungraded">待批改</option></select></label><label class="field">排序<select id="attention-order"><option value="priority">异常优先</option><option value="number">按学号</option></select></label></div><p id="attention-count" role="status" aria-live="polite">正在读取状态…</p><div id="attention-results"></div></div></section>'+archive();}
   const savingReviews=new Set();
@@ -298,8 +322,8 @@ const Workspace=(()=>{
     const data=await api(`/api/assignments/${id}`);if(version!==state.routeVersion)return;
     if(data.class_archived&&tab()!=='grades'){const p=new URLSearchParams(location.search);p.set('tab','grades');p.delete('photo');Nav.patchURL(p);}
     classUI.data=data;classUI.batchPhotos=[];classUI.batchSummary=null;classUI.job=null;classUI.singlePhoto=null;classUI.attention=null;classUI.refreshPending=false;classUI.photoReadError='';classUI.startError='';
-    $('#main').innerHTML=header(data)+(tab()==='upload'?uploadPage(data):tab()==='attention'?attentionPage():grades(data));
-    if(tab()==='upload'){cardVariable();restoreReceipts(id);updateUpload();}
+    $('#main').innerHTML=header(data)+(tab()==='upload'?capturePanel(data)+uploadPage(data):tab()==='attention'?attentionPage():grades(data));
+    if(tab()==='upload'){cardVariable();restoreReceipts(id);updateUpload();if(captureDialog())void mountCapture(data.id);}
     if(tab()==='grades'){mountRecognitionList('assignment',data.students);await Translation.mountAssignment(data);if(version!==state.routeVersion)return;}
     else {await loadAssignmentWorkbench(data.id,true);if(version!==state.routeVersion)return;const photo=Number(new URLSearchParams(location.search).get('photo'));if(photo&&!data.class_archived)await openBatchIdentity(photo);}
     if(tab()==='grades')scheduleGrades(version,id);
@@ -315,6 +339,336 @@ const Workspace=(()=>{
   const receiptKey=aid=>`batch-upload-receipts:${aid}`;
   const failureKey=aid=>`batch-upload-failures:${aid}`;
   const uploadId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const captureStorage=aid=>`assignment-capture:${aid}`;
+  const captureOwner=document.querySelector('meta[name="capture-owner"]')?.content;
+  const ownerSignal='assignment-capture-owner';
+  let captureDB;
+  let capture;
+  let captureLocked=false;
+  const captureDialog=()=>$('#capture-dialog');
+  const captureButton=name=>$('[data-capture="'+name+'"]');
+  function openCaptureDB(){
+    if(!captureDB)captureDB=new Promise((resolve,reject)=>{
+      const request=indexedDB.open('assignment-capture',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('queues');
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+      request.onblocked=()=>reject(new Error('浏览器照片存储暂时不可用。'));
+    }).catch(error=>{captureDB=null;throw error;});
+    return captureDB;
+  }
+  // A read and its update share one transaction, including writes from other tabs.
+  async function captureRecord(c,change){
+    if(captureLocked)throw new Error('请重新打开作业页。');
+    const db=await openCaptureDB();
+    if(captureLocked)throw new Error('请重新打开作业页。');
+    return new Promise((resolve,reject)=>{
+      const key=[captureOwner,c.aid];
+      const transaction=db.transaction('queues',change?'readwrite':'readonly');
+      const store=transaction.objectStore('queues'),request=store.get(key);
+      let value,failure;
+      request.onsuccess=()=>{
+        try{
+          value=request.result;
+          if(!change)return;
+          if(captureLocked)throw new Error('请重新打开作业页。');
+          value=change(value);
+          if(value)store.put(value,key);
+          else store.delete(key);
+        }catch(error){failure=error;transaction.abort();}
+      };
+      transaction.oncomplete=()=>resolve(value);
+      transaction.onabort=()=>reject(failure||transaction.error);
+    });
+  }
+  function applyCaptureRecord(c,record){
+    c.id=record?.id||uploadId();
+    c.entries=record?.entries||[];
+    c.closing=!!record?.closing;
+  }
+  function lockCapture(){
+    captureLocked=true;
+    stopCamera();
+    captureDialog()?.close();
+    capture=undefined;
+    if(captureButton('open'))captureButton('open').disabled=true;
+    const status=$('#capture-result');
+    if(status)status.textContent='登录状态已变化。照片仍保存在原账号下，请重新登录后打开作业。';
+  }
+  if(captureOwner){
+    try{localStorage.setItem(ownerSignal,captureOwner);}catch{}
+    window.addEventListener('storage',event=>{
+      if(event.key===ownerSignal&&event.newValue!==captureOwner)lockCapture();
+    });
+    window.addEventListener('pageshow',event=>{
+      if(event.persisted){
+        try{if(localStorage.getItem(ownerSignal)!==captureOwner)lockCapture();}catch{}
+      }
+    });
+    document.addEventListener('submit',event=>{
+      if(!event.target.matches('.teacher-logout'))return;
+      try{localStorage.setItem(ownerSignal,'');}catch{}
+      lockCapture();
+    },true);
+  }
+  async function captureRequest(path,options={},timeout=20000){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),timeout);
+    try{return await api(path,{...options,signal:controller.signal});}
+    finally{clearTimeout(timer);}
+  }
+  function updateCapture(){
+    if(!captureDialog()||!capture)return;
+    const c=capture, ready=c.stream&&$('video',captureDialog()).videoWidth;
+    const remaining=c.entries.filter(entry=>!entry.id).length;
+    const busy=c.loading||c.finishing||c.snapping;
+    const last=c.entries.at(-1);
+    captureButton('shot').disabled=!!(busy||!ready||c.finished||c.closing||c.storageError||c.legacy);
+    captureButton('append').disabled=captureButton('shot').disabled||!last||!!last.parent;
+    captureButton('camera').hidden=!!c.stream||c.finished||c.closing;
+    captureButton('camera').disabled=!!(busy||c.opening||c.storageError);
+    captureButton('retry').hidden=!(c.uploadError||c.storageError);
+    captureButton('retry').disabled=!!(busy||c.sending);
+    captureButton('pause').disabled=!!(c.finishing||c.snapping);
+    captureButton('finish').disabled=!!(busy||c.sending||remaining||!c.entries.length||c.finished||!navigator.onLine);
+    const progress=$('#capture-progress');
+    const status=c.loading?'正在读取本机拍摄记录…':`已拍 ${c.entries.length} 张 · 已上传 ${c.entries.length-remaining} 张${remaining?` · 已暂存 ${remaining} 张`:''}${navigator.onLine?'':' · 等待联网'}`;
+    if(progress.textContent!==status)progress.textContent=status;
+    const message=c.cameraError||c.storageError||c.uploadError||c.finishError||(c.legacy?'联网后会核对上次拍摄的上传记录。':'');
+    const error=$('#capture-error');
+    if(error.textContent!==message)error.textContent=message;
+    error.hidden=!message;
+    captureButton('open').textContent=c.entries.length&&!c.finished?'继续拍摄 / 结束拍摄':'打开相机连拍';
+    captureButton('open').disabled=!!c.loading;
+    if(!c.finished){
+      $('#capture-result').textContent=c.storageError||c.uploadError||(c.entries.length?status:'每拍一张就开始上传，服务器收到后自动批改。');
+    }
+  }
+  function stopCamera(){
+    if(!capture)return;
+    capture.opening=null;
+    capture.stream?.getTracks().forEach(track=>track.stop());
+    capture.stream=null;
+    const video=captureDialog()?.querySelector('video');
+    if(video){video.srcObject=null;video.hidden=true;}
+    updateCapture();
+  }
+  async function startCamera(c){
+    if(c.opening||c.stream||!captureDialog()?.open)return;
+    const request={};
+    c.opening=request;c.cameraError='';updateCapture();
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw new Error();
+      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}}});
+      if(c!==capture||c.opening!==request||!captureDialog()?.open){stream.getTracks().forEach(track=>track.stop());return;}
+      c.stream=stream;
+      const video=$('video',captureDialog());
+      stream.getVideoTracks()[0]?.addEventListener('ended',()=>{
+        if(c===capture&&c.stream===stream){c.cameraError='相机已断开，可以重新开启。';stopCamera();}
+      });
+      video.srcObject=stream;video.hidden=false;
+      await video.play();
+    }catch{
+      if(c===capture&&c.opening===request){
+        c.cameraError='相机未能打开。请检查相机权限，或暂停后使用下方的照片上传入口。';
+        stopCamera();
+      }
+    }finally{
+      if(c===capture&&c.opening===request){c.opening=null;updateCapture();}
+    }
+  }
+  async function mountCapture(aid){
+    if(captureLocked){
+      lockCapture();return;
+    }
+    const c=capture={aid,id:uploadId(),entries:[],loading:true,verify:true};
+    updateCapture();
+    try{
+      const record=await captureRecord(c);
+      if(c!==capture)return;
+      applyCaptureRecord(c,record);
+      if(!record){
+        try{
+          const old=sessionStorage.getItem(captureStorage(aid));
+          if(/^[0-9a-f]{32}$/.test(old)){c.id=old;c.legacy=true;}
+        }catch{}
+        if(!c.legacy)c.verify=false;
+      }
+    }catch{c.storageError='无法读取浏览器的照片暂存。请重试，或使用下方的文件上传。';}
+    finally{c.loading=false;if(c===capture)updateCapture();}
+    if(c.entries.length||c.legacy)void sendCapture(c);
+  }
+  async function reconcileCapture(c){
+    const {photos}=await captureRequest(`/api/assignments/${c.aid}/photos?summary=1`);
+    if(c!==capture)return;
+    const prior=photos.filter(p=>p.match_details?.capture?.id===c.id);
+    const receipts=new Map(prior.map(photo=>[photo.upload_id,photo]));
+    const tokens=new Map(prior.map(photo=>[photo.id,photo.upload_id]));
+    const closed=prior.some(p=>p.match_details.capture.closed);
+    let finishedCount;
+    const record=await captureRecord(c,current=>{
+      if(current&&current.id!==c.id)throw new Error('本次拍摄已在其他窗口更新，请重新打开作业。');
+      const entries=(current?.entries||[]).map(entry=>{
+        const accepted=receipts.get(entry.token);
+        if(!accepted)return entry;
+        receipts.delete(entry.token);
+        const {blob,...kept}=entry;
+        return {...kept,id:accepted.id};
+      });
+      for(const photo of receipts.values()){
+        entries.push({id:photo.id,token:photo.upload_id,parent:tokens.get(photo.match_details.capture.append_to),layout:photo.answer_layout});
+      }
+      if(closed){
+        if(entries.some(entry=>!entry.id))throw new Error('服务器已结束这次拍摄，仍有照片未上传。请保留本机资料并联系管理员。');
+        finishedCount=entries.length;
+        return;
+      }
+      if(!entries.length)return current;
+      return {id:c.id,entries,closing:current?.closing};
+    });
+    if(c!==capture)return;
+    if(c.legacy){
+      try{sessionStorage.removeItem(captureStorage(c.aid));}catch{}
+      c.legacy=false;
+    }
+    if(finishedCount)showCaptureFinished(c,finishedCount);
+    else if(record)applyCaptureRecord(c,record);
+    c.verify=false;
+  }
+  async function shoot(c,append){
+    if(!c.stream||c.snapping||captureButton(append?'append':'shot').disabled)return;
+    const video=$('video',captureDialog()), canvas=document.createElement('canvas');
+    if(video.readyState<2||!video.videoWidth)return;
+    const last=c.entries.at(-1);
+    const layout=typeof $('#batch-answer-layout')?.value==='string'?$('#batch-answer-layout').value:undefined;
+    c.snapping=true;c.finishError='';c.cameraError='';updateCapture();
+    try{
+      const scale=Math.min(1,2400/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
+      if(c!==capture)return;
+      if(!blob?.size)throw new Error();
+      const entry={blob,token:uploadId(),parent:append?last.token:null,layout:append?last.layout:layout};
+      const record=await captureRecord(c,current=>{
+        if(current?(current.id!==c.id||current.closing):c.entries.length)throw new Error();
+        const entries=current?.entries||[];
+        if(append&&entries.at(-1)?.token!==last.token)throw new Error();
+        return {id:c.id,entries:[...entries,entry]};
+      });
+      if(c===capture)applyCaptureRecord(c,record);
+    }catch{c.cameraError='这张照片未暂存。请检查浏览器空间、关闭同一作业的其他窗口，再重新拍摄。';}
+    finally{c.snapping=false;if(c===capture)updateCapture();}
+    void sendCapture(c);
+  }
+  async function sendCapture(c){
+    if(c!==capture||c.sending||c.loading||c.storageError||c.uploadError||c.finished||!navigator.onLine)return;
+    c.sending=true;
+    try{
+      if(c.verify&&(c.entries.length||c.legacy))await reconcileCapture(c);
+      while(c===capture&&!c.closing&&!c.finished){
+        const entry=c.entries.find(photo=>!photo.id);
+        if(!entry)break;
+        const body=new FormData();
+        body.set('image',entry.blob,'capture.jpg');
+        body.set('capture_id',c.id);body.set('upload_id',entry.token);
+        if(entry.layout)body.set('answer_layout',entry.layout);
+        if(entry.parent)body.set('append_to_upload_id',entry.parent);
+        const photo=await captureRequest(`/api/assignments/${c.aid}/photos`,{method:'POST',body},45000);
+        if(!photo.id||photo.upload_id!==entry.token)throw new Error('未能核实照片回执。');
+        const record=await captureRecord(c,current=>{
+          if(!current||current.id!==c.id)throw new Error('本次拍摄已在其他窗口更新，请重新打开作业。');
+          const entries=current.entries.map(value=>value.token===entry.token
+            ? {token:value.token,parent:value.parent,layout:value.layout,id:photo.id}:value);
+          return {...current,entries};
+        });
+        if(c!==capture)return;
+        applyCaptureRecord(c,record);
+        updateCapture();
+        if(!c.watching){c.watching=true;void loadAssignmentWorkbench(c.aid,true);}
+      }
+    }catch(error){
+      if([401,403,404].includes(error.status)&&c===capture){lockCapture();return;}
+      c.verify=true;
+      c.uploadError=`上传已暂停，未确认的照片仍在本机。 ${error.status||navigator.onLine?error.message:''}`;
+    }finally{
+      c.sending=false;
+      if(c===capture){
+        updateCapture();
+        if(c.retryRequested){c.retryRequested=false;retryCapture(c);}
+      }
+    }
+    if(c===capture&&c.closing&&!c.finished&&!c.uploadError&&!c.finishing)void finishCapture(c);
+  }
+  function showCaptureFinished(c,count){
+    c.finished=true;
+    c.entries=[];
+    stopCamera();captureDialog().close();
+    $('#capture-result').innerHTML=`已上传 ${count} 张。可在 <a data-nav href="/assignments/${c.aid}?tab=attention">待核对</a> 确认学生，或 <a data-nav href="/assignments/${c.aid}?tab=grades">查看成绩</a>。`;
+    void loadAssignmentWorkbench(c.aid,true);
+  }
+  async function finishCapture(c){
+    if(captureButton('finish').disabled)return;
+    c.finishing=true;c.finishError='';updateCapture();
+    try{
+      const record=await captureRecord(c,current=>{
+        if(!current||current.id!==c.id||current.entries.some(entry=>!entry.id))throw new Error('还有未核对的照片，请重新打开作业后再结束。');
+        return {...current,closing:true};
+      });
+      if(c!==capture)return;
+      applyCaptureRecord(c,record);
+      const receipt=await captureRequest(`/api/assignments/${c.aid}/captures/${c.id}/finish`,{
+        method:'POST',body:{photo_count:c.entries.length}});
+      if(!receipt.closed||receipt.photos!==c.entries.length)throw new Error('结束回执不完整。');
+      await captureRecord(c,current=>current?.id===c.id?undefined:current);
+      if(c===capture)showCaptureFinished(c,receipt.photos);
+    }catch(error){
+      if([401,403,404].includes(error.status)&&c===capture){lockCapture();return;}
+      c.verify=true;
+      c.finishError=error.status?error.message:'暂时未能结束拍摄。请联网后重试。';
+    }
+    finally{c.finishing=false;if(c===capture)updateCapture();}
+  }
+  function retryCapture(c){
+    if(!c||c.finished||!navigator.onLine)return;
+    if(c.sending){c.retryRequested=true;return;}
+    c.uploadError='';
+    void sendCapture(c);
+  }
+  document.addEventListener('click',async event=>{
+    const name=event.target.closest('[data-capture]')?.dataset.capture;
+    if(!name||!captureDialog())return;
+    if(name==='open'){
+      if(state.busy||captureLocked||capture?.loading)return;
+      const aid=Number(captureDialog().dataset.assignment);
+      if((!capture?.entries.length||capture.finished)&&blocked()&&!capture?.legacy)return toast('请先完成当前后台任务，再开始拍摄。',true);
+      if(!capture||capture.finished)await mountCapture(aid);
+      const c=capture;
+      if(!c||captureLocked||!captureDialog()||c.finished)return;
+      captureDialog().showModal();updateCapture();
+      if(!c.storageError&&!c.closing)void startCamera(c);
+    }else if(name==='pause'){
+      stopCamera();captureDialog().close();
+    }else if(name==='camera')void startCamera(capture);
+    else if(name==='shot'||name==='append')void shoot(capture,name==='append');
+    else if(name==='finish')void finishCapture(capture);
+    else if(name==='retry'){
+      if(capture.storageError){await mountCapture(capture.aid);return;}
+      retryCapture(capture);updateCapture();
+    }
+  });
+  document.addEventListener('loadeddata',event=>{if(event.target.closest?.('#capture-dialog'))updateCapture();},true);
+  document.addEventListener('cancel',event=>{
+    if(event.target!==captureDialog())return;
+    if(capture?.finishing||capture?.snapping)event.preventDefault();
+    else stopCamera();
+  },true);
+  window.addEventListener('pagehide',stopCamera);
+  window.addEventListener('offline',updateCapture);
+  window.addEventListener('online',()=>{
+    updateCapture();
+    if(capture){capture.verify=true;retryCapture(capture);}
+  });
   async function fingerprint(file){
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
   }
@@ -403,6 +757,7 @@ const Workspace=(()=>{
   }
   async function submitFiles(button,mode='pending'){
     if(state.busy||blocked()&&mode!=='check')return;
+    if(capture?.entries.length&&!capture.finished&&mode!=='check')return toast('请先结束本次连拍，再上传其他照片。',true);
     const entries=upload.entries.filter(e=>mode==='resend'?e.status==='unknown'&&e.missing&&e.file:e.status===mode&&e.file);
     if(!entries.length&&mode!=='check')return toast('没有可提交的照片。',true);
     if(entries.length>100)return toast('单次最多100张照片。',true);
@@ -492,7 +847,9 @@ const Workspace=(()=>{
     else if(b.hasAttribute('data-upload-cancel-target')){const p=new URLSearchParams(location.search);p.delete('student');Nav.patchURL(p);$('#upload-target')?.remove();$('#batch-photo-input').multiple=true;}
     else submitFiles(b,b.hasAttribute('data-upload-check')?'check':b.hasAttribute('data-upload-resend')?'resend':b.hasAttribute('data-upload-retry')?'failed':'pending');
   });
-  return {header,analysisHref,uploadIssues,route:routePage,refresh,attention,statusUnavailable,updateExceptionDetails,hasFiles:()=>upload.entries.some(e=>e.file||e.status==='unknown'),clearUpload:()=>{upload={entries:[],aid:null}}};
+  return {header,analysisHref,uploadIssues,route:routePage,refresh,attention,statusUnavailable,updateExceptionDetails,
+    hasFiles:()=>upload.entries.some(e=>e.file||e.status==='unknown')||!!capture?.snapping,
+    clearUpload:()=>{stopCamera();capture=undefined;upload={entries:[],aid:null}}};
 })();
 
 

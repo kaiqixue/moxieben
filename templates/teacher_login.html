@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  {% if not config.get('TEACHER_ACCOUNT_PREVIEW') %}{% include 'pwa_head.html' %}{% endif %}
   {% set title = '账号预览工作台' if user else ('注册教师账号' if is_register else '教师登录') %}
   {% set account_form = is_register or (preview and not user) %}
   <title>{{ title }} · 批改台</title>

@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import sqlite3
 import tempfile
@@ -27,6 +28,30 @@ class TenantIsolationTests(unittest.TestCase):
         browser = restarted.test_client()
         browser.set_cookie(cookie.key, cookie.value)
         self.assertEqual(browser.get('/api/classes').status_code, 200)
+
+    def test_pwa_launch_and_session_check_follow_teacher_login(self):
+        browser = self.app.test_client()
+        page = browser.get('/')
+        self.assertTrue(page.location.startswith('/teacher/login'))
+        login = browser.get(page.location).get_data(as_text=True)
+        manifest_url = re.search(r'rel="manifest" href="([^"]+)"', login).group(1)
+        with browser.get(manifest_url) as manifest:
+            self.assertEqual(manifest.mimetype, 'application/manifest+json')
+            self.assertEqual(json.loads(manifest.data)['start_url'], '/')
+        for size in (192, 512):
+            with browser.get(f'/static/pwa-icon-{size}.png') as icon:
+                with Image.open(io.BytesIO(icon.data)) as picture:
+                    self.assertEqual(picture.size, (size, size))
+        self.assertEqual(browser.get('/api/teacher-session').status_code, 401)
+        token = self.token(self.a)
+        valid = self.a.get('/api/teacher-session', headers={'X-CSRF-Token': token})
+        other = self.b.get('/api/teacher-session', headers={'X-CSRF-Token': token})
+        self.assertEqual(valid.headers['Cache-Control'], 'no-store')
+        self.assertTrue(valid.json['same_session'])
+        self.assertFalse(other.json['same_session'])
+        self.assertNotEqual(valid.json['owner'], other.json['owner'])
+        self.a.post('/teacher/logout', data={'csrf_token': token})
+        self.assertEqual(self.a.get('/api/teacher-session').status_code, 401)
 
     def token(self, client):
         html = client.get('/').get_data(as_text=True)
@@ -331,6 +356,59 @@ class TenantIsolationTests(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute('''INSERT INTO assignments(task_id,class_id,class_name,term,created_at,owner_id)
                                 VALUES(?,?, '越权', '', '', ?)''', (task, klass, owner))
+
+    def test_continuous_capture_while_grading_keeps_teacher_and_job_ownership(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        klass = self.post(self.a, '/api/classes', {'name':'连拍班'}).json['id']
+        for code, name in [('001','张同学'), ('002','王同学')]:
+            self.post(self.a, f'/api/classes/{klass}/members', {'name':name, 'student_code':code})
+        tid = self.post(self.a, '/api/tasks', {'name':'连拍', 'questions':[
+            {'number':1, 'kind':'word', 'answer':'book', 'points':1}]}).json['id']
+        aid = self.post(self.a, f'/api/tasks/{tid}/assignments', {'class_ids':[klass]}).json['assignments'][0]['id']
+        path = f'/api/assignments/{aid}'
+        finish = path + '/captures/' + 'a'*32 + '/finish'
+
+        def upload(client, n):
+            image = io.BytesIO()
+            Image.new('RGB', (640, 240), (100, n, 150)).save(image, 'PNG')
+            image.seek(0)
+            return client.post(path+'/photos', headers={'X-CSRF-Token':self.token(client)}, data={
+                'image':(image, 'sheet.png'), 'capture_id':'a'*32, 'upload_id':f'{n:032x}'})
+
+        runner = self.app.extensions['grading_jobs']
+        grading, release = Event(), Event()
+        original = runner.post
+        def pause_first(url, payload, **kwargs):
+            if url.endswith('/auto-grade') and not grading.is_set():
+                grading.set()
+                if not release.wait(15):
+                    raise TimeoutError()
+            return original(url, payload, **kwargs)
+
+        results = [{'blocks':[{'id':0, 'text':label, 'box':[0,0,600,40]},
+                              {'id':1, 'text':'1. book', 'box':[0,50,600,90]}]}
+                   for label in ('学号：001 姓名：张同学','学号：002 姓名：王同学')]
+        with patch('settings.recognize_selected', side_effect=results) as ocr, \
+                patch.object(runner, 'post', side_effect=pause_first), ThreadPoolExecutor(1) as pool:
+            self.assertEqual(upload(self.a, 1).status_code, 201)
+            worker = pool.submit(runner.drain)
+            try:
+                self.assertTrue(grading.wait(15))
+                self.assertEqual(upload(self.b, 2).status_code, 404)
+                self.assertEqual(upload(self.a, 2).status_code, 201)
+                self.assertEqual(self.post(self.b, finish, {'photo_count':2}).status_code, 404)
+                self.assertEqual(self.post(self.a, finish, {'photo_count':2}).status_code, 202)
+            finally:
+                release.set()
+            worker.result(timeout=15)
+            self.assertEqual(ocr.call_count, 2)
+        photos = self.a.get(path+'/photos').json['photos']
+        self.assertEqual([p['score'] for p in photos], [1,1])
+        self.assertTrue(all(p['is_final'] for p in photos))
+        self.assertEqual(self.b.get(path+'/photos').status_code, 404)
+        for photo in photos:
+            self.assertEqual(self.b.get(f"/api/submissions/{photo['submission_id']}").status_code, 404)
 
     def test_uploaded_photo_and_image_are_private(self):
         klass = self.post(self.a, '/api/classes', {'name': '甲班'}).json['id']

@@ -166,6 +166,24 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
             self.assertEqual(s['questions'][0]['state'], 'succeeded')
             self.assertIsNone(s['questions'][0]['score_v2']['teacher_final_score_cents'])
 
+    def test_capture_dispatches_only_the_new_writing_submissions(self):
+        from unittest.mock import Mock
+        aid, _ = self._create_class_and_summary_assignment()
+        path = f'/api/assignments/{aid}/photos'
+        for n in (1, 2):
+            response = self.teacher.post(path, data={'image':(io.BytesIO(make_png_bytes()),'picture.png'),
+                'upload_id':f'{n:032x}', 'capture_id':'a'*32}, headers={'X-CSRF-Token': self._csrf(self.teacher)})
+            self.assertEqual(response.status_code, 201, response.json)
+        results = [{'blocks':[{'id':0,'text':label,'box':[0,0,160,40]}]}
+                   for label in ('学号：01 姓名：张明','学号：02 姓名：李华')]
+        score = Mock()
+        with patch('settings.recognize_selected', side_effect=results), patch.dict(self.app.extensions,
+                classroom_photo_transcribe=Mock(return_value={'transcribed':1}), scoring_enqueue=score):
+            self.app.extensions['grading_jobs'].drain()
+        ids = [p['submission_id'] for p in self.teacher.get(path).json['photos']]
+        self.assertNotIn(None, ids)
+        self.assertEqual([call.kwargs['sid'] for call in score.call_args_list], ids)
+
     def test_photo_ocr_transcription_unlocks_batch_ai_grading(self):
         aid, qid = self._create_class_and_summary_assignment()
         ov0 = self.teacher.get(f'/api/assignments/{aid}/scoring').json

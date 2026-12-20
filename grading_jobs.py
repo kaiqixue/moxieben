@@ -21,11 +21,12 @@ def ai_review_summary(options):
             f"{counts}，自动解决 {resolved} 题，本次仍待确认 {stats.get('pending',max(0,used-resolved))} 题。")
 
 
-def active_submission_job(conn, sid, states=('queued', 'running')):
+def active_submission_job(conn, sid, states=('queued', 'running'), *, except_id=None):
     return conn.execute(f'''SELECT j.* FROM grading_jobs j WHERE j.state IN ({','.join('?' for _ in states)})
+        AND j.id IS NOT ?
         AND (j.submission_id=? OR EXISTS(SELECT 1 FROM json_each(j.grade_ids) WHERE value=?)
         OR EXISTS(SELECT 1 FROM json_each(j.photo_ids) ids JOIN batch_photos p ON p.id=ids.value
-                  WHERE p.submission_id=?)) ORDER BY j.id DESC LIMIT 1''', (*states, sid, sid, sid)).fetchone()
+                  WHERE p.submission_id=?)) ORDER BY j.id DESC LIMIT 1''', (*states, except_id, sid, sid, sid)).fetchone()
 
 
 def register(app, db, row, stamp):
@@ -250,21 +251,34 @@ class GradingJobs:
                     if any(active_submission_job(conn, sid) for sid in grades):
                         abort(409, description='本作业仍有后台任务，请完成后重试。')
             if not job:
-                created = self.stamp()
-                total = len(options['units']) if translation and options is not None and 'units' in options else len(grades or ids)
-                values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),total,created,created)
-                columns = 'assignment_id,submission_id,options,stage,photo_ids,grade_ids,total,created_at,updated_at'
-                if task_id:
-                    columns += ',task_id'
-                    values += (task_id,)
-                if self.tenant_mode:
-                    columns += ',owner_id'
-                    values += (g.teacher_id,)
-                jid = conn.execute(f"INSERT INTO grading_jobs({columns},state,message) VALUES({','.join('?' for _ in values)},'queued','已交给后台，可离开页面。')", values).lastrowid
-                job = self.row(conn, 'grading_jobs', jid)
+                job = self._insert_job(conn, assignment_id, submission_id, task_id, options, stage, ids, grades, translation)
             elif self.tenant_mode:
                 job = self.row(conn, 'grading_jobs', job['id'])
             return self.dto(job)
+
+    def _insert_job(self, conn, assignment_id, submission_id, task_id, options, stage, ids, grades, translation=False):
+        created = self.stamp()
+        total = len(options['units']) if translation and options is not None and 'units' in options else len(grades or ids)
+        values = (assignment_id,submission_id,json.dumps(options or {}),stage,json.dumps(ids),json.dumps(grades),total,created,created)
+        columns = 'assignment_id,submission_id,options,stage,photo_ids,grade_ids,total,created_at,updated_at'
+        if task_id:
+            columns += ',task_id'
+            values += (task_id,)
+        if self.tenant_mode:
+            columns += ',owner_id'
+            values += (g.teacher_id,)
+        jid = conn.execute(f"INSERT INTO grading_jobs({columns},state,message) VALUES({','.join('?' for _ in values)},'queued','已交给后台，可离开页面。')", values).lastrowid
+        return self.row(conn, 'grading_jobs', jid)
+
+    def start_capture_batch(self, conn, aid, capture_id):
+        # Called under the upload or completion write lock. Never change an in-flight snapshot.
+        ids = [r[0] for r in conn.execute("""SELECT id FROM batch_photos WHERE assignment_id=?
+            AND status='capture_waiting' AND json_extract(match_details,'$.capture.id')=?
+            AND excluded=0 AND submission_id IS NULL ORDER BY id LIMIT 8""", (aid, capture_id))]
+        if not ids:
+            return
+        conn.executemany("UPDATE batch_photos SET status='uploaded' WHERE id=?", [(pid,) for pid in ids])
+        self._insert_job(conn, aid, None, None, {'capture_id':capture_id}, 'identifying', ids, [])
 
     def enqueue_frozen_scoring(self,conn,*,assignment_id,submission_id,options):
         """Called in the creator's transaction: attempts and frozen list commit together."""
@@ -342,6 +356,10 @@ class GradingJobs:
         with self.db() as conn:
             conn.execute('UPDATE grading_jobs SET '+','.join(f'{key}=?' for key in changes)+' WHERE id=?',
                          (*changes.values(), job['id']))
+            if changes.get('state') == 'done' and job.get('assignment_id'):
+                capture_id = json.loads(job['options']).get('capture_id')
+                if capture_id:
+                    self.start_capture_batch(conn, job['assignment_id'], capture_id)
         job.update(changes)
 
     def post(self, path, payload, *, environ=None):
@@ -431,13 +449,22 @@ class GradingJobs:
             self.save(job, stage='matching', completed=0, total=1, message='全部身份识别结束，正在统一匹配。')
             return
         concurrency = max(1, int(self.app.config.get('IDENTIFY_CONCURRENCY', 1 if self.app.testing else 4)))
+        capture = json.loads(job['options']).get('capture_id')
+        if capture:
+            concurrency = 1  # Share the small server with interactive uploads.
         batch = ids[cursor:cursor + concurrency]
         to_run = []
         with self.db() as conn:
             for pid in batch:
                 photo = self.row(conn, 'batch_photos', pid)
-                if not photo['excluded'] and not photo['submission_id'] and photo['status'] != 'identified':
-                    to_run.append(pid)
+                if photo['excluded'] or photo['submission_id'] or photo['status'] == 'identified':
+                    continue
+                if json.loads(photo['match_details'] or '{}').get('capture', {}).get('append_to'):
+                    continue
+                if photo['status'] == 'error' and capture:
+                    self.error(job, '上次识别结果未确认，请核对原图后手动重试。', photo_id=pid)
+                    continue
+                to_run.append(pid)
         if len(to_run) == 1:
             pid = to_run[0]
             response = self.post(f'/api/batch-photos/{pid}/identify', {'defer_link': True})
@@ -465,7 +492,9 @@ class GradingJobs:
         # A single-photo retry can finish identity OCR while another photo from the
         # same assignment is already identified. Snapshot both before matching so a
         # restart cannot leave the newly linked answer ungraded.
-        if job['assignment_id']:
+        options = json.loads(job['options'])
+        capture_ids = set(json.loads(job['photo_ids'])) if options.get('capture_id') else None
+        if job['assignment_id'] and capture_ids is None:
             with self.db() as conn:
                 extra=[r[0] for r in conn.execute("""SELECT id FROM batch_photos
                     WHERE assignment_id=? AND status='identified' AND submission_id IS NULL
@@ -473,12 +502,13 @@ class GradingJobs:
             ids= list(dict.fromkeys(json.loads(job['photo_ids']) + extra))
             if ids != json.loads(job['photo_ids']):
                 self.save(job,photo_ids=json.dumps(ids),message='已补入同班已识别照片，正在统一匹配。')
-        response = self.post(f"/api/assignments/{job['assignment_id']}/photos/match", {})
+        path = f"/api/assignments/{job['assignment_id']}/photos/match"
+        response = (self.post(path, {}, environ={'moxieben.capture_photo_ids':capture_ids})
+                    if capture_ids is not None else self.post(path, {}))
         if response.status_code != 200:
             self.error(job, '身份匹配未完成，请检查班级状态后继续。')
             self.save(job, state='failed', errors=job['errors'], message='统一匹配失败，请检查后继续。')
             return
-        options = json.loads(job['options'])
         if not options.get('identity_review_done'):
             with self.db() as conn:
                 rows = conn.execute("""SELECT id, json_extract(ocr_result,'$.provider') AS provider,
@@ -487,6 +517,8 @@ class GradingJobs:
                     AND submission_id IS NULL AND excluded=0
                     AND COALESCE(json_extract(match_details,'$.method'),'') != 'duplicate'
                     ORDER BY id""", (job['assignment_id'],)).fetchall()
+            if capture_ids is not None:
+                rows = [p for p in rows if p['id'] in capture_ids and not p['reviewed']]
             pending = [p['id'] for p in rows]
             if options.get('signature_ids'):
                 pending = [pid for pid in pending if pid in options['signature_ids']]
@@ -514,6 +546,9 @@ class GradingJobs:
         ids = set(json.loads(job['photo_ids']))
         grade_ids = []
         with self.db() as conn:
+            if capture_ids is not None:
+                conn.execute('BEGIN IMMEDIATE')
+                self.app.extensions['attach_capture_pages'](conn, job['assignment_id'], options['capture_id'], ids, job['id'])
             for photo in conn.execute('SELECT id,submission_id FROM batch_photos WHERE assignment_id=? ORDER BY id', (job['assignment_id'],)):
                 if photo['id'] in ids and photo['submission_id'] and photo['submission_id'] not in grade_ids:
                     grade_ids.append(photo['submission_id'])
@@ -588,6 +623,19 @@ class GradingJobs:
                     if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
                         is_pure_writing_ai = True
             if is_pure_writing_ai and self.app.extensions.get('classroom_photo_transcribe'):
+                if json.loads(job['options']).get('capture_id'):
+                    # The next photo batch may already own the assignment lock.
+                    # Score only this batch's transcribed submissions, never the whole roster.
+                    self.save(job, state='done', completed=len(ids), message='转写结束，按答卷派发评分。')
+                    for sid in ids:
+                        try:
+                            self.app.extensions['scoring_enqueue'](sid=sid, value={
+                                'mode':'missing', 'request_key':f"capture-score-{job['id']}-{sid}"})
+                        except Exception:
+                            self.error(job, '评分未派发，请核对答卷后再试。', submission_id=sid)
+                    if json.loads(job['errors']):
+                        self.save(job, errors=job['errors'], message='部分转写或评分未完成，请核对。')
+                    return
                 has_errors = bool(json.loads(job['errors']))
                 self.save(job, state='done', completed=len(ids),
                           message='手写照片识图转写结束（部分失败，请核对），已自动派发可评分答卷。' if has_errors else '手写照片识图转写完成，已自动启动全班 AI 批量评分。')

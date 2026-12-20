@@ -117,13 +117,17 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         return identity_evidence(blocks,students,band=band)
 
     def save_match(conn,pid,details,suggested=None):
+        # Recognition replaces the evidence, but the capture receipt survives re-matching.
+        capture = conn.execute("SELECT json_extract(match_details,'$.capture') FROM batch_photos WHERE id=?", (pid,)).fetchone()[0]
+        if capture:
+            details = dict(details, capture=json.loads(capture))
         conn.execute('UPDATE batch_photos SET match_details=?,candidates=?,suggested_student_id=?,updated_at=? WHERE id=?',
             (_json(details),_json(details['candidates']),suggested,stamp(),pid))
 
     def match_response(conn,aid,linked=None,summary_only=False):
         photos=[]
         processing = processing_identity_photo_ids(conn, [aid])
-        grading_fields=('score','total_points','is_final','grading_state','grading_source','uncertain_count','teacher_reviewed_count','recognition')
+        grading_fields=('score','total_points','is_final','grading_state','grading_source','uncertain_count','teacher_reviewed_count','recognition','capture_hold')
         records=conn.execute('SELECT * FROM batch_photos WHERE assignment_id=? ORDER BY id',(aid,)).fetchall()
         summaries=submission_summaries(conn,[r['submission_id'] for r in records if r['submission_id']])
         for record in records:
@@ -149,7 +153,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             summary[method]=sum(not p['excluded'] and (p['match_details'] or {}).get('method')==method for p in photos)
         return {'photos':photos,'summary':summary,'linked_submission_ids':linked or []}
 
-    def match_in_transaction(conn,aid):
+    def match_in_transaction(conn,aid, capture_ids=None):
         assignment=row(conn,'assignments',aid)
         if row(conn,'classes',assignment['class_id'])['archived']:
             fail('班级已归档，请恢复后再匹配。',409)
@@ -157,6 +161,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             fail('照片身份仍在识别中，请全部识别完成后匹配。',409)
         students=[s for s in assignment_students(conn,aid) if not s['exempt']]
         photos=[dict(p) for p in conn.execute("SELECT * FROM batch_photos WHERE assignment_id=? AND status='identified' AND submission_id IS NULL AND excluded=0 ORDER BY id",(aid,))]
+        if capture_ids is not None:
+            photos = [photo for photo in photos if photo['id'] in capture_ids]
         used_initial=occupied_students(conn,aid)
         evidence={p['id']:photo_evidence(json.loads(p['blocks']),students,assignment) for p in photos}
         for photo in photos:
@@ -234,6 +240,17 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             details.update(memory_id=memory['id'],source_photo_ids=memory['source_photo_ids'])
             result=link_in_transaction(conn,pid,rid,'machine',details)
             linked.append(result['submission_id']);used.add(rid);resolved.add(pid)
+        # A partially photographed class cannot establish uniqueness by elimination.
+        if capture_ids is not None:
+            for pid, e in evidence.items():
+                if pid in resolved or e['blocked']:
+                    continue
+                primary = primary_candidates(e['candidates'])
+                if len(primary) > 1:
+                    e.update(blocked=True, reason='连拍中有多个相近姓名，请对照原图确认。')
+                elif primary and primary[0]['auto_eligible'] and primary[0]['id'] in used:
+                    save_match(conn, pid, match_details(e, 'duplicate', '相近姓名已有答卷，请核对两张照片。'), primary[0]['id'])
+                    resolved.add(pid)
         for comparison in ('suffix','edit'):
             while True:
                 edges={pid:[c for c in primary_candidates(e['candidates']) if c['id'] not in used]
@@ -299,6 +316,12 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         if len(incoming) > 100:
             fail('单次最多上传 100 张照片。')
         upload_id = request.form.get('upload_id')
+        capture_id = request.form.get('capture_id')
+        append_to = request.form.get('append_to_upload_id')
+        if capture_id is not None and (not re.fullmatch(r'[0-9a-f]{32}', capture_id) or not upload_id):
+            fail('连拍需要有效的拍摄编号和单张上传编号。')
+        if append_to is not None and (not capture_id or not re.fullmatch(r'[0-9a-f]{32}', append_to) or append_to == upload_id):
+            fail('补拍必须指定本次连拍中的首页。')
         if upload_id is not None and (not re.fullmatch(r'[0-9a-f]{32}', upload_id)
                                       or len(incoming) != 1 or auto_process != 'false'):
             fail('上传标识仅适用于单张照片的独立上传。')
@@ -314,17 +337,43 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             try:
                 with db() as conn:
                     conn.execute('BEGIN IMMEDIATE')
+                    parent_id = None
+                    if append_to:
+                        parent = conn.execute("""SELECT id,excluded,answer_layout FROM batch_photos WHERE assignment_id=?
+                            AND upload_id=? AND json_extract(match_details,'$.capture.id')=?
+                            AND json_extract(match_details,'$.capture.append_to') IS NULL""", (aid, append_to, capture_id)).fetchone()
+                        if not parent:
+                            fail('找不到本次拍摄中的首页。', 409)
+                        parent_id = parent['id']
                     if upload_id is not None:
                         prior = conn.execute('SELECT * FROM batch_photos WHERE assignment_id=? AND upload_id=?',
                                              (aid, upload_id)).fetchone()
                         if prior:
+                            prior_capture = json.loads(prior['match_details']).get('capture', {})
+                            if prior_capture.get('id') != capture_id or prior_capture.get('append_to') != parent_id:
+                                fail('上传编号已用于其他拍摄。', 409)
                             if prior['answer_layout'] != layout or (uploads / prior['original']).read_bytes() != raw:
                                 fail('此上传标识已用于另一张照片或作答形式。', 409)
                             photo = photo_dict(prior)
                             return jsonify(photos=[photo], **photo), 200
-                    job = conn.execute('SELECT state FROM grading_jobs WHERE assignment_id=? ORDER BY id DESC LIMIT 1', (aid,)).fetchone()
+                    job = conn.execute("""SELECT state,options FROM grading_jobs WHERE assignment_id=?
+                        ORDER BY (state IN ('queued','running','interrupted')) DESC, id DESC LIMIT 1""", (aid,)).fetchone()
+                    active = job and job['state'] in ('queued', 'running')
                     if job and job['state'] in ('queued', 'running', 'interrupted', 'failed'):
-                        fail('本班有未完成的后台任务，请先完成或继续该任务，再上传新照片。', 409)
+                        if not (capture_id and active and json.loads(job['options']).get('capture_id') == capture_id):
+                            fail('本班有未完成的后台任务，请先完成或继续该任务，再上传新照片。', 409)
+                    if capture_id:
+                        assignment = row(conn, 'assignments', aid)
+                        if assignment.get('archived') or row(conn, 'classes', assignment['class_id'])['archived']:
+                            fail('班级或作业已归档，请恢复后再拍摄。', 409)
+                        if conn.execute("""SELECT 1 FROM batch_photos WHERE assignment_id=? AND
+                                json_extract(match_details,'$.capture.id')=? AND json_extract(match_details,'$.capture.closed')""",
+                                (aid, capture_id)).fetchone():
+                            fail('本次拍摄已结束，请新建拍摄。', 409)
+                        if parent_id and (parent['excluded'] or parent['answer_layout'] != layout or conn.execute("""
+                                SELECT 1 FROM batch_photos WHERE assignment_id=? AND excluded=0
+                                AND json_extract(match_details,'$.capture.append_to')=?""", (aid, parent_id)).fetchone()):
+                            fail('该首页已有第二页、已排除，或作答形式不同，请核对照片。', 409)
                     (uploads / original).write_bytes(raw)
                     image.save(uploads / display, format='PNG')
                     values = (aid, original, display, image.width, image.height, stamp(), stamp(), layout, upload_id)
@@ -334,6 +383,15 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                         values += (g.teacher_id,)
                     pid = conn.execute(f'INSERT INTO batch_photos({columns}) VALUES({",".join("?" for _ in values)})',
                                        values).lastrowid
+                    if capture_id:
+                        details = {'capture':{'id':capture_id, 'closed':False}}
+                        if parent_id:
+                            details['capture']['append_to'] = parent_id
+                            details.update(method='capture_append', reason='补拍第二页，须跟随对应首页的学生归属。')
+                        conn.execute("UPDATE batch_photos SET status='capture_waiting',match_details=? WHERE id=?",
+                                     (_json(details), pid))
+                        if not active:
+                            app.extensions['grading_jobs'].start_capture_batch(conn, aid, capture_id)
                     saved.append(photo_dict(conn.execute('SELECT * FROM batch_photos WHERE id=?', (pid,)).fetchone()))
             except Exception:
                 (uploads / original).unlink(missing_ok=True)
@@ -342,11 +400,39 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         # Keep a single-photo response convenient for the current UI while also
         # returning the complete queue for multi-file uploads.
         result = dict(photos=saved, **(saved[0] if len(saved) == 1 else {}))
-        if auto_process == 'true':
+        if capture_id:
+            app.extensions['grading_jobs'].kick()
+        elif auto_process == 'true':
             runner = app.extensions['grading_jobs']
             result['job'] = runner.enqueue(assignment_id=aid, photo_ids=[p['id'] for p in saved])
             runner.kick()
         return jsonify(result), 201
+
+    @app.post('/api/assignments/<int:aid>/captures/<capture_id>/finish')
+    def finish_capture(aid, capture_id):
+        payload = request.get_json(silent=True)
+        if not re.fullmatch(r'[0-9a-f]{32}', capture_id):
+            fail('拍摄编号无效。')
+        if not isinstance(payload, dict) or type(payload.get('photo_count')) is not int or payload['photo_count'] < 1:
+            fail('请提供本次拍摄的照片总数。')
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            assignment = row(conn, 'assignments', aid)
+            if assignment.get('archived') or row(conn, 'classes', assignment['class_id'])['archived']:
+                fail('班级或作业已归档。', 409)
+            count = conn.execute("""SELECT COUNT(*) FROM batch_photos WHERE assignment_id=?
+                AND json_extract(match_details,'$.capture.id')=?""", (aid, capture_id)).fetchone()[0]
+            if not count:
+                fail('找不到本次拍摄。', 404)
+            if count != payload['photo_count']:
+                fail('拍摄张数与服务器收到的照片数量不符，请核对上传回执。', 409)
+            pending = conn.execute("""SELECT state FROM grading_jobs WHERE assignment_id=?
+                AND json_extract(options,'$.capture_id')=? AND state!='done'""", (aid, capture_id)).fetchone()
+            if pending and pending['state'] not in ('queued','running'):
+                fail('拍摄任务已中断，请先继续处理。', 409)
+            conn.execute("""UPDATE batch_photos SET match_details=json_set(match_details,'$.capture.closed',json('true'))
+                WHERE assignment_id=? AND json_extract(match_details,'$.capture.id')=?""", (aid, capture_id))
+        return jsonify(capture_id=capture_id, photos=count, closed=True, processing=bool(pending)), 202 if pending else 200
 
     @app.get('/api/assignments/<int:aid>/photos')
     def list_batch_photos(aid):
@@ -364,7 +450,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
     def match_batch_photos(aid):
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
-            result = match_in_transaction(conn,aid)
+            result = match_in_transaction(conn,aid,request.environ.get('moxieben.capture_photo_ids'))
         if (request.get_json(silent=True) or {}).get('auto_grade') is True:
             runner = app.extensions['grading_jobs']
             for sid in result['linked_submission_ids']:
@@ -602,7 +688,9 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             item = row(conn, 'batch_photos', pid)
-            if item['excluded'] or item['submission_id'] or item['status'] == 'identifying':
+            if json.loads(item['match_details'] or '{}').get('capture', {}).get('append_to'):
+                fail('补拍的第二页跟随对应首页，无需单独识别姓名。', 409)
+            if item['excluded'] or item['submission_id'] or item['status'] in ('identifying','capture_waiting'):
                 fail('照片已关联或正在识别，不能重复识别身份。', 409)
             path = uploads / item['image']
             assignment=row(conn,'assignments',item['assignment_id'])
@@ -656,7 +744,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             photo = row(conn, 'batch_photos', pid)
-            if pid in processing_identity_photo_ids(conn, [photo['assignment_id']]):
+            processing = processing_identity_photo_ids(conn, [photo['assignment_id']])
+            if pid in processing:
                 fail('系统正在识别或统一匹配这张照片，请处理结束后再选择学生。', 409)
             if type(payload.get('append_page', False)) is not bool:
                 fail('追加第二页须明确确认。')
@@ -664,7 +753,13 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             photo=row(conn,'batch_photos',pid)
             roster=row(conn,'assignment_students',rid)
             assignment=row(conn,'assignments',photo['assignment_id'])
-            name_memory.learn_confirmation(conn,photo,roster,assignment['class_id'],payload)
+            capture = json.loads(photo['match_details'] or '{}').get('capture', {})
+            if not capture.get('append_to'):
+                name_memory.learn_confirmation(conn,photo,roster,assignment['class_id'],payload)
+                if capture:
+                    children = {p[0] for p in conn.execute("""SELECT id FROM batch_photos WHERE assignment_id=?
+                        AND json_extract(match_details,'$.capture.append_to')=?""", (assignment['id'], pid))}
+                    attach_capture_pages(conn, assignment['id'], capture['id'], children - processing, None)
             result['photo']=photo_dict(row(conn,'batch_photos',pid))
         if payload.get('auto_grade'):
             runner = app.extensions['grading_jobs']
@@ -672,7 +767,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             runner.kick()
         return jsonify(result)
 
-    def link_in_transaction(conn,pid,rid,source,details=None,append_page=False):
+    def link_in_transaction(conn,pid,rid,source,details=None,append_page=False,job_id=None):
         photo = row(conn, 'batch_photos', pid)
         assignment = row(conn, 'assignments', photo['assignment_id'])
         if photo['excluded'] or photo['status'] == 'identifying':
@@ -685,6 +780,14 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             fail('只能关联当前班级任务中的学生。')
         if roster['exempt']:
             fail('免交学生不能关联照片。', 409)
+        parent_id = json.loads(photo['match_details'] or '{}').get('capture', {}).get('append_to')
+        if parent_id:
+            parent = row(conn, 'batch_photos', parent_id)
+            if parent['excluded'] or not parent['submission_id']:
+                fail('请先核对并确认对应首页。', 409)
+            owner = row(conn, 'submissions', parent['submission_id'])['assignment_student_id']
+            if not append_page or owner != rid:
+                fail('第二页只能追加到对应首页的答卷。', 409)
         if photo.get('submission_id'):
             linked = conn.execute('SELECT assignment_student_id FROM submissions WHERE id=?', (photo['submission_id'],)).fetchone()
             if linked and linked['assignment_student_id'] != rid:
@@ -703,9 +806,11 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         else:
             submission_id = submission['id']
             from grading_jobs import active_submission_job
-            if submission['grading_state'] == 'running' or active_submission_job(conn, submission_id):
+            if submission['grading_state'] == 'running' or active_submission_job(conn, submission_id, except_id=job_id):
                 fail('答卷正在批改，请完成后再追加照片。', 409)
         pages = conn.execute('SELECT image FROM pages WHERE submission_id=?',(submission_id,)).fetchall()
+        if parent_id and len(pages) != 1:
+            fail('对应答卷已超过一页，请核对后排除多余照片。', 409)
         if pages:
             if source == 'machine' or not append_page:
                 fail('该学生已有照片。重复照片请排除；确为第二页时请勾选追加确认。',409)
@@ -735,6 +840,28 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
         return dict(submission_id=submission_id, page_id=page_id, photo=saved,
                        submission=submission_detail(conn, submission_id))
 
+    def attach_capture_pages(conn, aid, capture_id, ids, job_id):
+        # Page two has no independent identity. Only the explicit parent receipt can supply it.
+        if not ids:
+            return
+        for page in conn.execute("""SELECT p.id, s.assignment_student_id FROM batch_photos p
+                JOIN batch_photos parent ON parent.id=json_extract(p.match_details,'$.capture.append_to')
+                JOIN submissions s ON s.id=parent.submission_id
+                WHERE p.assignment_id=? AND json_extract(p.match_details,'$.capture.id')=?
+                AND p.submission_id IS NULL AND p.excluded=0 ORDER BY p.id""", (aid, capture_id)):
+            if page['id'] not in ids:
+                continue
+            try:
+                link_in_transaction(conn, page['id'], page['assignment_student_id'], 'teacher',
+                                    details={'method':'capture_append', 'reason':'教师拍摄时指定追加到对应首页。', 'candidates':[]},
+                                    append_page=True, job_id=job_id)
+            except HTTPException as exc:
+                if exc.code != 409:
+                    raise
+                # A conflict leaves the original photo in the normal teacher review queue.
+
+    app.extensions['attach_capture_pages'] = attach_capture_pages
+
     def teacher_work(conn,sid):
         recorded=conn.execute('''SELECT 1 FROM reviews WHERE submission_id=? AND (teacher_edited=1 OR confirmed=1
             OR confirmed_blank=1 OR score_override IS NOT NULL OR reason!=''
@@ -753,7 +880,10 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             conn.execute('BEGIN IMMEDIATE')
             photo=row(conn,'batch_photos',pid)
             details=json.loads(photo.get('match_details') or '{}')
-            if not photo['submission_id'] or details.get('method') not in ('inferred','memory','band','ai_identity','corrected'):
+            allowed = ('inferred','memory','band','ai_identity')
+            if details.get('capture'):
+                allowed += ('exact',)
+            if not photo['submission_id'] or details.get('method') not in (*allowed, 'corrected'):
                 fail('仅学号栏、姓名推断或纠错记忆关联的照片支持安全改选；原有人工归属不能覆盖。',409)
             original=row(conn,'submissions',photo['submission_id'])
             from grading_jobs import active_submission_job
@@ -761,7 +891,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                 fail('答卷正在后台处理中，请结束后再改选。',409)
             if original['assignment_student_id']==rid:
                 return jsonify(submission_id=original['id'],page_id=photo['page_id'],photo=photo_dict(photo),submission=submission_detail(conn,original['id']))
-            if photo.get('identity_source')!='machine' or details.get('method') not in ('inferred','memory','band','ai_identity'):
+            if photo.get('identity_source')!='machine' or details.get('method') not in allowed:
                 fail('照片已由教师更正归属，不能再次自动覆盖。',409)
             assignment=row(conn,'assignments',photo['assignment_id'])
             if row(conn,'classes',assignment['class_id'])['archived']:

@@ -59,7 +59,7 @@ def register(app, db, row, submission_summaries):
         peers = {qid:Counter() for qid in questions}
         for student in roster:
             detail = submissions.get(student['submission_id'])
-            if not student['exempt'] and detail and detail['grading_state']=='final':
+            if not student['exempt'] and detail and not detail.get('capture_hold') and detail['grading_state']=='final':
                 for r in detail['reviews']:
                     if r['kind']=='grammar':
                         peers[r['question_id']][normalize_for_kind(r['transcript'],r['kind']).lower()] += 1
@@ -75,7 +75,7 @@ def register(app, db, row, submission_summaries):
                 continue
             counts['expected']+=1
             translation = bool(detail and any(q.get('scoring_mode') == 'translation' or q['kind'] in ('summary_cloze','summary','essay') for q in detail['reviews']))
-            if not detail or state not in ('completed','uncertain','ungraded') or (
+            if not detail or detail.get('capture_hold') or state not in ('completed','uncertain','ungraded') or (
                     not detail['is_final'] and detail['grading_state'] != 'final' and not translation):
                 counts[state if state in ('not_uploaded','processing','failed') else 'ungraded']+=1
                 continue
@@ -128,7 +128,8 @@ def register(app, db, row, submission_summaries):
                 mistake['answer_group']=group['id']
             q['common_answers']=sorted(groups.values(),key=lambda g:(-g['count'],g['answer_status'],g['text']))
         counts['identity_photos']=len(pending_identity_photos(conn,[aid]))
-        writing_analysis=build_writing_analysis(conn,roster,questions)
+        eligible = [s for s in roster if not submissions.get(s['submission_id'], {}).get('capture_hold')]
+        writing_analysis=build_writing_analysis(conn,eligible,questions)
         return {'assignment':assignment,'counts':counts,'students':students,
                 'questions':sorted(questions.values(),key=lambda q:(-q['wrong_count'],q['number'])),
                 'writing_analysis':writing_analysis,

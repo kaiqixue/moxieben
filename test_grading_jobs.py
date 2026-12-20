@@ -76,6 +76,206 @@ class GradingJobTests(unittest.TestCase):
         return {'blocks': [{'id': 0, 'text': f'学号：{code} 姓名：{name}', 'box': [0, 0, 600, 40]},
                            {'id': 1, 'text': '1. receive', 'box': [0, 50, 600, 90]}]}
 
+    def capture(self, n, *, session='a'*32, token=None, append_to=None):
+        image = io.BytesIO()
+        Image.new('RGB', (640, 240), (n, 200, 200)).save(image, 'PNG')
+        data = {'image': (io.BytesIO(image.getvalue()), 'photo.png'),
+                'capture_id': session, 'upload_id': token or f'{n:032x}'}
+        if append_to is not None:
+            data['append_to_upload_id'] = f'{append_to:032x}'
+        response = self.client.post(f'/api/assignments/{self.aid}/photos', data=data, headers=self.headers)
+        response.request.environ['wsgi.input'].close()
+        return response
+
+    def finish_capture(self, count):
+        return self.post(f"/api/assignments/{self.aid}/captures/{'a'*32}/finish", {'photo_count':count})
+
+    def test_capture_second_page_follows_parent_and_never_matches_independently(self):
+        cid = self.klass('多页语法测试班')
+        for code, name in [('001','张同学'), ('002','王同学'), ('003','李同学')]:
+            self.post(f'/api/classes/{cid}/members', {'student_code':code,'name':name})
+        tid = self.post('/api/tasks', {'name':'Grammar', 'questions':[
+            {'number':1, 'kind':'grammar', 'answer':'receive', 'points':2}]}).json['id']
+        self.aid = self.post(f'/api/tasks/{tid}/assignments', {'class_ids':[cid]}).json['assignments'][0]['id']
+        path = f'/api/assignments/{self.aid}'
+        unsigned = {'blocks':[{'id':1, 'text':'1. receive', 'box':[0, 50, 600, 90]}]}
+        other = self.ocr('002', '王同学')
+        readings = {1:self.ocr(), 2:other, 3:other, 4:unsigned, 5:other}
+        def read(_, filename, *args, **kwargs):
+            with Image.open(filename) as image:
+                return readings.get(image.convert('RGB').getpixel((0,0))[0], unsigned)
+
+        with patch('settings.recognize_selected', side_effect=read):
+            first = self.capture(1)
+            self.assertEqual(first.status_code, 201, first.json)
+            self.runner.drain()
+            self.assertEqual(self.capture(2, append_to=90).status_code, 409)
+            second = self.capture(2, append_to=1)
+            self.assertEqual(second.status_code, 201, second.json)
+            self.assertEqual(self.capture(2, append_to=1).status_code, 200)
+            self.assertEqual(self.capture(2).status_code, 409)
+            self.assertEqual(self.capture(3, append_to=1).status_code, 409)
+            self.runner.drain()
+            self.assertEqual(self.capture(3).status_code, 201)
+            self.runner.drain()
+            self.assertEqual(self.capture(4).status_code, 201)
+            pending = self.capture(5, append_to=4)
+            self.assertEqual(pending.status_code, 201, pending.json)
+            self.assertEqual(self.finish_capture(5).status_code, 202)
+            self.runner.drain()
+            photos = self.client.get(path+'/photos').json['photos']
+            self.assertIsNotNone(photos[0]['submission_id'])
+            self.assertEqual(photos[0]['submission_id'], photos[1]['submission_id'])
+            self.assertNotEqual(photos[0]['submission_id'], photos[2]['submission_id'])
+            self.assertIsNone(photos[3]['submission_id'])
+            self.assertIsNone(photos[4]['submission_id'])
+            self.assertFalse(photos[1]['identified_text'])
+            self.assertEqual(photos[4]['match_details']['capture']['append_to'], photos[3]['id'])
+            with self.db() as conn:
+                self.assertGreater(conn.execute('SELECT COUNT(*) FROM ocr_runs WHERE page_id=? AND success=1',
+                                               (photos[1]['page_id'],)).fetchone()[0], 0)
+            roster = {s['student_code']:s['id'] for s in self.client.get(path).json['students']}
+            self.assertEqual(self.post(f"/api/batch-photos/{pending.json['id']}/confirm", {
+                'confirmed':True, 'append_page':True, 'assignment_student_id':roster['002']}).status_code, 409)
+            self.assertEqual(self.post(f"/api/batch-photos/{pending.json['id']}/identify", {}).status_code, 409)
+            linked = self.post(f"/api/batch-photos/{photos[3]['id']}/confirm", {
+                'confirmed':True, 'auto_grade':True, 'assignment_student_id':roster['003']})
+            self.assertEqual(linked.status_code, 200, linked.json)
+            self.runner.drain()
+            photos = self.client.get(path+'/photos').json['photos']
+            self.assertEqual(photos[3]['submission_id'], photos[4]['submission_id'])
+            with self.db() as conn:
+                latest = conn.execute('SELECT errors FROM grading_jobs WHERE submission_id=? ORDER BY id DESC LIMIT 1',
+                                      (photos[3]['submission_id'],)).fetchone()
+                self.assertEqual(json.loads(latest['errors']), [])
+
+    def test_continuous_capture_grades_before_last_upload_and_drains_once(self):
+        cid = self.klass('连拍测试班')
+        names = ['张同学', '王同学', '李同学', '赵同学']
+        answers = []
+        for n, name in enumerate(names, 1):
+            code = f'{n:03d}'
+            self.post(f'/api/classes/{cid}/members', {'student_code':code, 'name':name})
+            answers.append(self.ocr(code, name))
+        tid = self.post('/api/tasks', {'name':'Grammar', 'questions':[
+            {'number':1, 'kind':'grammar', 'answer':'receive', 'points':2}]}).json['id']
+        self.aid = self.post(f'/api/tasks/{tid}/assignments', {'class_ids':[cid]}).json['assignments'][0]['id']
+        path = f'/api/assignments/{self.aid}'
+        with patch('settings.recognize_selected', side_effect=answers) as ocr:
+            first = self.capture(1)
+            self.assertEqual(first.status_code, 201, first.json)
+            self.assertIsNotNone(self.job())
+            for _ in range(6):
+                if self.job()['stage'] == 'grading':
+                    break
+                self.runner.run_next()
+            self.assertEqual(self.job()['stage'], 'grading')
+            second = self.capture(2)
+            self.assertEqual(second.status_code, 201, second.json)
+            self.assertEqual(self.capture(2).json['id'], second.json['id'])
+            self.assertEqual(self.capture(3, token=f'{2:032x}').status_code, 409)
+            self.assertEqual(self.capture(3, session='b'*32).status_code, 409)
+            self.assertEqual(self.capture(3).status_code, 201)
+            self.assertEqual(self.client.get(path+'/photos').json['summary']['processing_photos'], 2)
+            self.runner.drain()
+            self.assertEqual(ocr.call_count, 3)
+            self.assertEqual(self.job()['state'], 'done')
+            self.assertEqual(self.finish_capture(4).status_code, 409)
+            self.assertEqual(self.capture(4).status_code, 201)
+            self.assertEqual(self.finish_capture(4).status_code, 202)
+            self.assertFalse(self.client.get(path+'/photos').json['photos'][0]['is_final'])
+            self.runner.drain()
+            self.assertEqual(self.finish_capture(4).status_code, 200)
+            self.assertEqual(self.capture(4).status_code, 200)
+            self.assertEqual(self.capture(5).status_code, 409)
+            self.runner.drain()
+            self.assertEqual(ocr.call_count, 4)
+        photos = self.client.get(path+'/photos').json['photos']
+        self.assertEqual([p['score'] for p in photos], [2]*4)
+        self.assertTrue(all(p['is_final'] for p in photos))
+        self.assertEqual(len({p['submission_id'] for p in photos}), 4)
+        with self.db() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) FROM submissions').fetchone()[0], 4)
+            self.assertEqual(conn.execute('SELECT count(*) FROM grading_jobs').fetchone()[0], 3)
+
+    def test_capture_late_duplicate_blocks_final_score_until_teacher_resolves(self):
+        path = f'/api/assignments/{self.aid}'
+        with patch('settings.recognize_selected', side_effect=[
+                self.ocr(), self.ocr(), {'blocks':[]}, self.ocr('002','王同学')]):
+            self.capture(1)
+            self.runner.drain()
+            first = self.client.get(path+'/photos').json['photos'][0]
+            self.assertEqual(first['score'], 2)
+            self.assertFalse(first['is_final'])
+            duplicate = self.capture(2).json['id']
+            self.capture(3)
+            self.capture(4)
+            self.runner.drain()
+        self.assertEqual(self.finish_capture(4).status_code, 200)
+        photos = self.client.get(path+'/photos').json['photos']
+        self.assertEqual(photos[0]['capture_hold'], 'duplicate')
+        self.assertIsNone(photos[0]['score'])
+        self.assertFalse(photos[0]['is_final'])
+        self.assertEqual(photos[1]['match_details']['method'], 'duplicate')
+        self.assertIsNone(photos[1]['submission_id'])
+        self.assertIsNone(photos[2]['submission_id'])
+        self.assertTrue(photos[3]['is_final'])
+        self.assertEqual(self.client.get(path).json['counts']['completed'], 1)
+        self.assertEqual(self.client.get(path+'/analysis').json['counts']['final'], 1)
+        export = self.client.get(f'/assignments/{self.aid}/grades.csv').get_data(as_text=True)
+        self.assertEqual(export.count('最终成绩'), 1)
+        self.assertEqual(self.post(f'/api/batch-photos/{duplicate}/exclude', {'excluded':True}).status_code, 200)
+        self.assertEqual(self.client.get(path).json['counts']['completed'], 2)
+
+    def test_capture_restart_preserves_backlog_and_skips_uncertain_ocr(self):
+        self.assertEqual(self.capture(1, session='bad').status_code, 400)
+        first = self.capture(1).json['id']
+        second = self.capture(2).json['id']
+        job = self.job()
+        self.assertEqual(self.finish_capture(3).status_code, 409)
+        self.assertEqual(self.post(f'/api/batch-photos/{second}/identify', {}).status_code, 409)
+        with self.db() as conn:
+            conn.execute("UPDATE batch_photos SET status='identifying' WHERE id=?", (first,))
+        self.restart()
+        self.assertEqual(self.job()['state'], 'interrupted')
+        self.assertEqual(self.capture(3).status_code, 409)
+        self.assertEqual(self.capture(2).json['id'], second)
+        self.assertEqual(self.post(f"/api/grading-jobs/{job['id']}/resume", {}).status_code, 202)
+        with patch('settings.recognize_selected', return_value=self.ocr('002','王同学')) as ocr:
+            self.runner.drain()
+            self.assertEqual(ocr.call_count, 1)
+        self.assertEqual(self.finish_capture(2).status_code, 200)
+        photos = self.client.get(f'/api/assignments/{self.aid}/photos').json['photos']
+        self.assertEqual(photos[0]['status'], 'error')
+        self.assertIsNone(photos[0]['submission_id'])
+        self.assertTrue(photos[1]['is_final'])
+
+    def test_capture_leaves_older_unassigned_ocr_untouched(self):
+        previous = self.photo()
+        with patch('settings.recognize_selected', return_value=self.ocr()):
+            self.post(f'/api/batch-photos/{previous}/identify', {'defer_link':True})
+        before = self.client.get(f'/api/batch-photos/{previous}').json
+        self.capture(1)
+        with patch('settings.recognize_selected', return_value=self.ocr('002','王同学')) as ocr:
+            self.runner.drain()
+            self.assertEqual(ocr.call_count, 1)
+        self.assertEqual(self.finish_capture(1).status_code, 200)
+        self.assertEqual(self.client.get(f'/api/batch-photos/{previous}').json, before)
+
+    def test_capture_late_match_cannot_replace_teacher_confirmed_photo(self):
+        path = f'/api/assignments/{self.aid}'
+        rid = self.client.get(path).json['students'][0]['id']
+        original = self.photo()
+        sid = self.post(f'/api/batch-photos/{original}/confirm',
+                        {'confirmed': True, 'assignment_student_id': rid}).json['submission_id']
+        before = self.client.get(f'/api/submissions/{sid}').json
+        self.capture(1)
+        with patch('settings.recognize_selected', return_value=self.ocr()):
+            self.runner.drain()
+        self.assertEqual(self.finish_capture(1).status_code, 200)
+        self.assertEqual(self.client.get(f'/api/submissions/{sid}').json, before)
+        self.assertIsNone(self.client.get(path+'/photos').json['photos'][1]['submission_id'])
+
     def test_snapshot_and_active_start_are_idempotent_and_complete_without_browser(self):
         self.assertIsNone(self.job())
         self.photo()

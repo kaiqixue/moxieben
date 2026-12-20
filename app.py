@@ -121,8 +121,25 @@ _COMPRESSIBLE_MIMETYPES = frozenset({
 _GZIP_ACCEPT_RE = re.compile(r'\bgzip\b(?!\s*;\s*q=0(?:\.0+)?\b)', re.IGNORECASE)
 
 
+def static_asset_version():
+    revision = hashlib.sha256()
+    for asset in sorted((Path(__file__).parent / 'static').iterdir()):
+        if asset.is_file() and asset.suffix in ('.js', '.css', '.webmanifest', '.png'):
+            revision.update(asset.name.encode())
+            revision.update(asset.read_bytes())
+    return revision.hexdigest()[:16]
+
+
+_STATIC_ASSET_VERSION = static_asset_version()
+
+
 def create_app(config=None):
     app = Flask(__name__)
+
+    @app.url_defaults
+    def version_static_url(endpoint, values):
+        if endpoint == 'static' and not values.get('v'):
+            values['v'] = _STATIC_ASSET_VERSION
     @app.url_defaults
     def _static_asset_version(endpoint, values):
         if endpoint == 'static' and 'filename' in values and not values.get('v'):
@@ -430,7 +447,7 @@ def create_app(config=None):
                 return redirect('/admin')
             if not getattr(g, 'teacher_id', None):
                 fail('此账号不能进入教学工作台。', 403)
-            enabled = {'index', 'list_classes', 'create_class', 'get_class', 'update_class',
+            enabled = {'index', 'teacher_session', 'list_classes', 'create_class', 'get_class', 'update_class',
                        'list_tasks', 'import_word', 'import_task_text', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
                        'get_writing','save_writing_points','save_writing_anchors','grade_writing','confirm_writing','undo_writing',
                        'create_member', 'update_member', 'transfer_member', 'import_members',
@@ -438,7 +455,7 @@ def create_app(config=None):
                        'save_answer_card_format', 'set_assignment_archive', 'append_assignment_student',
                        'exempt_student', 'roster_submission', 'link_submission', 'get_submission',
                        'assignment_grades', 'assignment_grades_xlsx', 'workbench_assignments',
-                       'grades', 'sheet', 'answer_card', 'upload_batch_photos',
+                       'grades', 'sheet', 'answer_card', 'upload_batch_photos', 'finish_capture',
                        'list_batch_photos', 'batch_photo_detail', 'batch_photo_image',
                        'match_batch_photos', 'exclude_photo', 'identify_batch_photo',
                        'confirm_batch_photo', 'reassign_photo', 'review_photo_identity', 'retry_photo_identity', 'identity_review_image', 'get_image', 'page_preview',
@@ -599,6 +616,9 @@ def create_app(config=None):
         result['history_count'] = conn.execute('SELECT COUNT(*) FROM review_events WHERE submission_id=?', (sid,)).fetchone()[0]
         job = grading_jobs.active_submission_job(conn, sid, ('queued','running','interrupted'))
         result['processing_job'] = grading_jobs.GradingJobs.dto(job) if job else None
+        held = capture_holds(conn, [sid])
+        if sid in held:
+            result['capture_hold'] = held[sid]
         result = finish_submission(result,saved,questions(conn,result['task_id']),assignment_peers(conn))
         records = conn.execute('''SELECT v.* FROM visual_suggestions v WHERE v.id IN (
             SELECT MAX(id) FROM visual_suggestions WHERE submission_id=? GROUP BY question_id)''', (sid,)).fetchall()
@@ -618,11 +638,15 @@ def create_app(config=None):
         def counts(aid, qid):
             if aid not in cache:
                 grouped = defaultdict(Counter)
-                for r in conn.execute("""SELECT r.question_id,r.transcript FROM assignment_students a
+                rows = conn.execute("""SELECT s.id,r.question_id,r.transcript FROM assignment_students a
                         JOIN submissions s ON s.assignment_student_id=a.id
                         JOIN reviews r ON r.submission_id=s.id JOIN questions q ON q.id=r.question_id
                         WHERE a.assignment_id=? AND a.exempt=0 AND q.kind='grammar'
-                        AND s.grading_state='final' AND r.transcript!=''""",(aid,)):
+                        AND s.grading_state='final' AND r.transcript!=''""",(aid,)).fetchall()
+                held = capture_holds(conn, {r['id'] for r in rows})
+                for r in rows:
+                    if r['id'] in held:
+                        continue
                     grouped[r['question_id']][normalize_for_kind(r['transcript'],'grammar').lower()] += 1
                 cache[aid] = grouped
             return cache[aid][qid]
@@ -674,6 +698,33 @@ def create_app(config=None):
             review['uncertain'] = not review['graded']
         return review
 
+    def capture_holds(conn, ids):
+        if not ids:
+            return {}
+        holds = {}
+        # Keep machine marks intact. A later photo can contest an earlier match
+        # until the teacher excludes the duplicate or assigns it elsewhere.
+        marks = ','.join('?' for _ in ids)
+        for r in conn.execute(f"""SELECT p.submission_id, json_extract(p.match_details,'$.capture.closed') closed,
+                EXISTS(SELECT 1 FROM grading_jobs j WHERE j.assignment_id=p.assignment_id AND j.state!='done'
+                    AND json_extract(j.options,'$.capture_id')=json_extract(p.match_details,'$.capture.id')
+                ) processing,
+                EXISTS(SELECT 1 FROM batch_photos other WHERE other.assignment_id=p.assignment_id
+                    AND other.submission_id IS NULL AND other.excluded=0
+                    AND ((p.identity_source='machine' AND other.suggested_student_id=s.assignment_student_id
+                        AND json_extract(other.match_details,'$.method')='duplicate')
+                        OR json_extract(other.match_details,'$.capture.append_to')=p.id)
+                    AND json_extract(other.match_details,'$.capture.id')=json_extract(p.match_details,'$.capture.id')
+                ) disputed
+            FROM batch_photos p JOIN submissions s ON s.id=p.submission_id
+            WHERE p.submission_id IN ({marks}) AND (p.identity_source='machine' OR EXISTS(
+                SELECT 1 FROM batch_photos child WHERE child.assignment_id=p.assignment_id
+                    AND json_extract(child.match_details,'$.capture.append_to')=p.id AND child.excluded=0))
+            AND json_extract(p.match_details,'$.capture.id') IS NOT NULL""", list(ids)):
+            if r['disputed'] or not r['closed'] or r['processing']:
+                holds[r['submission_id']] = 'duplicate' if r['disputed'] else 'open'
+        return holds
+
     def finish_submission(result, saved, question_rows, peer_counts):
         """One scoring/state calculation shared by full reviews and list summaries."""
         reviews = []
@@ -689,7 +740,9 @@ def create_app(config=None):
         result['question_count'] = len(reviews)
         manual_final = all(r['confirmed'] for r in reviews) and not any(p['needs_review'] for p in result['pages'])
         result['is_final'] = (result['grading_state'] == 'final' or (result['grading_state'] == 'idle' and manual_final))
-        result['is_final'] = result['is_final'] and all(r['graded'] for r in reviews)
+        result['is_final'] = result['is_final'] and not result.get('capture_hold') and all(r['graded'] for r in reviews)
+        if result.get('capture_hold') == 'duplicate':
+            result['score'] = None
         result['status'] = 'confirmed' if result['is_final'] else 'pending'
         result['machine_graded_count'] = sum(r['graded'] and bool(r['auto_result']) for r in reviews)
         result['teacher_reviewed_count'] = result['confirmed_count']
@@ -740,6 +793,8 @@ def create_app(config=None):
                 WHERE s.id IN ({marks}) ORDER BY j.id DESC''',ids):
             if results[r['sid']]['processing_job'] is None:
                 results[r['sid']]['processing_job']=grading_jobs.GradingJobs.dto(r)
+        for sid, hold in capture_holds(conn, ids).items():
+            results[sid]['capture_hold'] = hold
         peer_counts = assignment_peers(conn)
         return {sid:finish_submission(result,saved[sid],question_rows[result['task_id']],peer_counts) for sid,result in results.items()}
 
@@ -781,9 +836,17 @@ def create_app(config=None):
                                teacher_login_enabled=teacher_auth.auth_required(app),
                                settings_available=True,
                                tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),
+                               capture_owner=f"teacher-{g.teacher_id}" if tenant_mode else 'local',
                                scoring_v2_enabled=app.config.get('SCORE_V2_ENABLED',False),
                                practice_enabled=app.config.get('PRACTICE_ENABLED',False),
                                practice_mock=app.config.get('PRACTICE_MOCK',False))
+
+    @app.get('/api/teacher-session')
+    def teacher_session():
+        supplied = request.headers.get('X-CSRF-Token', '')
+        session_token = teacher_auth.csrf_token(app)
+        return jsonify(owner=f"teacher-{g.teacher_id}" if tenant_mode else 'local',
+                       same_session=secrets.compare_digest(supplied.encode(), session_token.encode()))
 
     @app.get('/api/health')
     def health():

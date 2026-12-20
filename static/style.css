@@ -161,6 +161,19 @@ input[type=range]{padding:0;min-height:20px;accent-color:var(--blue)}
 #toast.error{background:#a43c4b}
 dialog{border:1px solid var(--border);border-radius:16px;width:min(550px,90vw);padding:26px;color:var(--ink);box-shadow:0 20px 70px #172c4930}
 dialog::backdrop{background:#172c4960}
+html:not(.pwa-browser) [data-pwa-install]{display:none!important}
+.teacher-session-paused body > :not(#teacher-session-curtain){display:none!important}
+#teacher-session-curtain::backdrop{background:var(--surface-bg,#F3F5F8)}
+#teacher-session-retry[hidden]{display:none}
+#capture-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:16px;overflow:auto}
+.capture-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.capture-heading h2{margin:0}
+.capture-preview{display:grid;place-items:center;min-height:120px;background:#101825;border-radius:10px;overflow:hidden}
+.capture-preview video{display:block;width:100%;height:min(42dvh,360px);object-fit:contain}
+.capture-preview [hidden],#capture-dialog [hidden]{display:none}
+.capture-controls{display:grid;gap:8px;margin-top:12px}
+.capture-controls p{margin:0}
+.capture-controls .btn{min-height:44px}
 .dialog-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:21px}
 .guide-steps{padding-left:24px}
 .guide-steps li{padding-left:7px;margin-bottom:17px;color:var(--content-secondary)}

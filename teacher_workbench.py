@@ -12,7 +12,7 @@ import writing_grading
 def submission_attention(detail):
     """Completion describes grading; attention describes evidence still worth checking."""
     pages = detail['pages']
-    if not has_submission_content(detail) or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
+    if detail.get('capture_hold') == 'open' or not has_submission_content(detail) or detail['grading_state'] == 'running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in pages):
         return {'failed':False, 'ungraded':False, 'uncertain':0, 'attention':False}
     uncertain = sum(q['uncertain'] for q in detail['reviews'])
     confirmed = all(q['confirmed'] for q in detail['reviews'])
@@ -32,7 +32,7 @@ def has_submission_content(detail):
 
 def recognition_status(detail):
     attention = submission_attention(detail)
-    processing = detail['grading_state']=='running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in detail['pages'])
+    processing = detail.get('capture_hold') == 'open' or detail['grading_state']=='running' or (detail.get('processing_job') or {}).get('state') in ('queued','running') or any(p['status']=='running' for p in detail['pages'])
     state = ('not_uploaded' if not has_submission_content(detail) else 'processing' if processing else
              'failed' if attention['failed'] else 'uncertain' if attention['uncertain'] else
              'completed' if detail['is_final'] else 'ungraded')
@@ -56,7 +56,9 @@ def processing_identity_photo_ids(conn, assignment_ids):
     """Only an active job's identity/matching snapshot is still system-owned."""
     if not assignment_ids:
         return set()
-    return {r[0] for r in conn.execute(f'''SELECT DISTINCT p.id FROM batch_photos p
+    waiting = {r[0] for r in conn.execute(f'''SELECT id FROM batch_photos WHERE status='capture_waiting'
+        AND assignment_id IN ({','.join('?' for _ in assignment_ids)}) AND excluded=0''', assignment_ids)}
+    return waiting | {r[0] for r in conn.execute(f'''SELECT DISTINCT p.id FROM batch_photos p
         JOIN grading_jobs j ON j.assignment_id=p.assignment_id
         JOIN json_each(j.photo_ids) ids ON ids.value=p.id
         LEFT JOIN assignment_students s ON s.id=p.suggested_student_id

@@ -32,6 +32,9 @@ const identityRequests = new Map();
 function identityEvidenceHTML(photo, reason = '', candidates = true) {
   const r=photo.identity_review||{},local=identityRequests.get(photo.id)||{},busy=local.busy||r.status==='requesting';
   const original=photo.url||`/api/batch-photos/${Number(photo.id)}/image`;
+  if(photo.match_details?.capture?.append_to){
+    return `<section class="identity-evidence" data-identity-evidence="${photo.id}" aria-label="补拍第二页"><a class="identity-original" href="${escapeHTML(original)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(original)}" alt="补拍的第二页，点击放大" loading="lazy"></a><div class="identity-evidence-body"><p>${escapeHTML(photo.match_details.reason)}</p>${candidates?`<button type="button" class="btn small" data-class-action="batch-confirm" data-id="${photo.id}">核对第二页</button>`:''}</div></section>`;
+  }
   const crop=r.crop?.url,src=crop||original;
   const names=(photo.identity_names||[]).join('、')||photo.match_details?.observed_name||'未读到';
   const code=photo.identity_codes?.join('、')||photo.match_details?.identity_band?.code||photo.match_details?.identity_band?.observed_suffix||'未读到';
@@ -168,7 +171,7 @@ function identityLearningHTML(photo) {
 }
 function identityPayload(form) {
   return {assignment_student_id:Number(form.elements.assignment_student_id.value),confirmed:form.elements.confirmed.checked,
-    remember_identity:form.elements.remember_identity.checked,observed_name:form.elements.observed_name.value.trim(),
+    remember_identity:!!form.elements.remember_identity?.checked,observed_name:form.elements.observed_name?.value.trim() || '',
     append_page:!!form.elements.append_page?.checked,auto_grade:true};
 }
 function updateIdentityLearning(form) {
@@ -221,6 +224,19 @@ async function openBatchIdentity(id, reassign = false) {
   }
   if (reassign && !inferredPhoto(photo)) throw new Error('只有机器推断、学号栏、AI 身份关联或纠错记忆关联的照片可以使用此更正入口。');
   if (!reassign && (photo.submission_id || photo.excluded || photo.processing_identity || photo.status==='identifying')) throw new Error('照片已关联、已排除或正在处理，请重新读取名单。');
+  const parentId=photo.match_details?.capture?.append_to;
+  if(parentId){
+    const parent=classUI.batchPhotos.find(p=>p.id===parentId);
+    const student=parent?.submission_id&&classUI.data.students.find(s=>s.submission_id===parent.submission_id&&!s.exempt);
+    const preview=identityEvidenceHTML(photo,'',false);
+    const original=`<a href="/api/batch-photos/${parentId}/image" target="_blank" rel="noreferrer">查看首页 #${parentId}</a>`;
+    const check=parent&&!parent.excluded&&!parent.processing_identity&&!parent.submission_id
+      ? `<button type="button" class="btn" data-class-action="batch-confirm" data-id="${parentId}">先核对首页</button>` : '';
+    classDialog(`照片 #${id} · 补拍第二页`, student
+      ? `<form id="class-batch-confirm" data-photo-id="${id}" class="form-grid" data-class-dirty>${preview}${original}<input type="hidden" name="assignment_student_id" value="${student.id}"><input type="checkbox" name="append_page" checked hidden><label class="inline-check"><input name="confirmed" type="checkbox" required>我已核对两张照片，确认追加到 ${escapeHTML(student.student_code)} ${escapeHTML(student.name)} 的答卷</label><button class="btn primary" type="submit">确认追加并批改</button></form>`
+      : `${preview}${original}<p class="notice">请先确认首页的学生归属，再核对这张第二页。</p>${check}`);
+    return;
+  }
   const next=!reassign && pendingIdentityPhotos().some(p=>p.id!==id);
   classDialog(`照片 #${photo.id} · ${reassign ? '更正机器归属' : '核对归属'}`, `<form id="${reassign ? 'class-batch-reassign' : 'class-batch-confirm'}" data-photo-id="${photo.id}" data-continue="${next ? '1':'0'}" class="form-grid" data-class-dirty>${identityConfirmationHTML(photo,classUI.data.students,reassign)}<button class="btn primary" type="submit">${reassign ? '确认更正并重新批改' : next ? '确认并下一张' : '确认归属并加入答卷'}</button></form>`);
 }
@@ -419,7 +435,7 @@ function renderBatchPhotos() {
     const student = (photo.submission_id && classUI.data.students.find(s => s.submission_id === photo.submission_id)) || classUI.data.students.find(s => s.id === photo.suggested_student_id);
     const scoreHTML = photo.submission_id ? `<div class="batch-photo-score"><strong>${photo.score == null ? '尚未出成绩' : `${photo.is_final ? '最终成绩' : '暂定成绩'} ${numberText(photo.score)} / ${numberText(photo.total_points)}`}</strong>${photo.grading_source ? `<span class="muted tiny">${escapeHTML(photo.grading_source)}</span>` : ''}${recognitionHTML({...photo,id:photo.submission_id},'assignment')}</div>` : '';
     const evidence = `<a href="${escapeHTML(photo.url)}" target="_blank" rel="noreferrer"><img src="${escapeHTML(photo.url)}" alt="照片 #${photo.id} 原图" loading="lazy"></a><p class="batch-text">${escapeHTML(photo.evidence_loaded===false ? '展开后读取已保存的识别文字。' : photo.identified_text || '尚无识别文字。')}</p>`;
-    return `<article class="batch-photo" data-batch-photo="${photo.id}"><div><strong>照片 #${photo.id}</strong> <span class="muted tiny">${photo.answer_layout === 'separate' ? '独立答题卡' : '原文作答'}</span> <span class="badge ${photo.submission_id ? 'green' : 'amber'}">${labels[photo.status] || '待处理'}</span></div>${photo.submission_id && student ? `<a class="batch-student" href="/students/${student.student_id}" data-nav><span>关联学生</span><strong>${escapeHTML(student.name)}</strong><span>学号 ${escapeHTML(student.student_code)}</span></a>` : ''}${scoreHTML}${photo.submission_id?identityMatchHTML(photo):''}${!photo.submission_id?identityEvidenceHTML(photo):''}${photo.submission_id ? `<details><summary>查看照片与识别原文</summary>${evidence}</details>` : ''}${!photo.submission_id && student ? `<p class="tiny">建议核对：${escapeHTML(student.student_code)} ${escapeHTML(student.name)}</p>` : ''}${photo.error ? `<p class="notice error">${escapeHTML(photo.error)}</p>` : ''}<div class="button-row">${!photo.submission_id ? `<button class="btn small" data-class-action="batch-identify" data-id="${photo.id}" ${state.busy || ['queued','running'].includes(classUI.job?.state) ? 'disabled' : ''}>${photo.status === "identified" ? "继续处理" : "重试识别"}</button><button class="btn small primary" data-class-action="batch-confirm" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>选择学生</button><button class="btn small" data-class-action="batch-exclude" data-id="${photo.id}">排除本张</button>` : classLink(`/submissions/${photo.submission_id}`,'查看成绩 / 改判 →')}${inferredPhoto(photo) ? `<button class="btn small" data-class-action="batch-reassign" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>更正机器归属</button>` : ''}</div></article>`;
+    return `<article class="batch-photo" data-batch-photo="${photo.id}"><div><strong>照片 #${photo.id}</strong> <span class="muted tiny">${photo.answer_layout === 'separate' ? '独立答题卡' : '原文作答'}</span> <span class="badge ${photo.submission_id ? 'green' : 'amber'}">${labels[photo.status] || '待处理'}</span></div>${photo.submission_id && student ? `<a class="batch-student" href="/students/${student.student_id}" data-nav><span>关联学生</span><strong>${escapeHTML(student.name)}</strong><span>学号 ${escapeHTML(student.student_code)}</span></a>` : ''}${scoreHTML}${photo.submission_id?identityMatchHTML(photo):''}${!photo.submission_id?identityEvidenceHTML(photo):''}${photo.submission_id ? `<details><summary>查看照片与识别原文</summary>${evidence}</details>` : ''}${!photo.submission_id && student ? `<p class="tiny">建议核对：${escapeHTML(student.student_code)} ${escapeHTML(student.name)}</p>` : ''}${photo.error ? `<p class="notice error">${escapeHTML(photo.error)}</p>` : ''}<div class="button-row">${!photo.submission_id ? `${!photo.match_details?.capture?.append_to ? `<button class="btn small" data-class-action="batch-identify" data-id="${photo.id}" ${state.busy || ['queued','running'].includes(classUI.job?.state) ? 'disabled' : ''}>${photo.status === "identified" ? "继续处理" : "重试识别"}</button>` : ''}<button class="btn small primary" data-class-action="batch-confirm" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>选择学生</button><button class="btn small" data-class-action="batch-exclude" data-id="${photo.id}">排除本张</button>` : classLink(`/submissions/${photo.submission_id}`,'查看成绩 / 改判 →')}${inferredPhoto(photo) ? `<button class="btn small" data-class-action="batch-reassign" data-id="${photo.id}" ${state.busy ? 'disabled' : ''}>更正机器归属</button>` : ''}</div></article>`;
   }).join('')}</div>` : '<span class="muted">没有符合筛选的照片。</span>');
 }
 

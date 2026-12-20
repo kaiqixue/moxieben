@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
+  {% if capture_owner %}<meta name="capture-owner" content="{{ capture_owner }}">{% endif %}
+  {% if teacher_login_enabled %}<meta name="teacher-login" content="{{ url_for('teacher_login') }}">{% endif %}
+  {% include 'pwa_head.html' %}
   {% if practice_enabled %}<meta name="practice-enabled" content="enabled">{% endif %}
   {% if practice_mock %}<meta name="practice-mock" content="enabled">{% endif %}
   {% if practice_mock and config.get('PRACTICE_LOCAL_OCR_PREVIEW') and not config.get('PRODUCTION_MODE') %}<meta name="practice-local-ocr" content="enabled">{% endif %}
@@ -30,6 +33,7 @@
   <script src="{{ url_for('static', filename='practice-image.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
   <script src="{{ url_for('static', filename='practice-samples.js', v=config.get('PRACTICE_RELEASE', '')) }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='pwa.js') }}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -46,6 +50,7 @@
         <a class="nav-item" href="/settings" data-nav aria-label="图片识别设置" title="图片识别设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10"/></svg><span class="nav-label">图片识别设置</span></a>{% endif %}
         {% if tenant_mode %}<button class="nav-item" id="change-password-button" aria-label="修改密码" title="修改密码"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="nav-label">修改密码</span></button>{% endif %}
         <button class="nav-item" id="guide-button" aria-label="操作指南" title="操作指南"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0"/></svg><span class="nav-label">操作指南</span></button>
+        <button class="nav-item" type="button" data-pwa-install>安装到桌面</button>
       </div></details>
     </nav>
     <div class="sidebar-note"><span class="privacy-dot"></span><strong>{{ '个人空间 · 数据隔离' if tenant_mode else '本地工作空间' }}</strong><p>AI 建议须教师确认后入成绩</p></div>
@@ -69,6 +74,18 @@
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="review-undo" class="review-undo" role="status" aria-live="polite" hidden></div>
+  <dialog id="pwa-install-dialog" aria-labelledby="pwa-title">
+    <h2 id="pwa-title">安装批改台</h2>
+    <p id="pwa-install-steps"></p>
+    <form method="dialog"><button class="btn primary" type="submit">知道了</button></form>
+  </dialog>
+  {% if teacher_login_enabled %}
+  <dialog id="teacher-session-curtain" aria-labelledby="teacher-session-title">
+    <h2 id="teacher-session-title">确认登录状态</h2>
+    <p id="teacher-session-message" role="status">正在核对会话…</p>
+    <button class="btn primary" type="button" id="teacher-session-retry" hidden>重新核对</button>
+  </dialog>
+  {% endif %}
   <dialog id="guide-dialog" aria-labelledby="guide-title"><div class="dialog-header"><h2 id="guide-title">英语智能批改使用指南</h2><button class="icon-button" id="close-guide" aria-label="关闭操作指南">×</button></div><ol class="guide-steps"><li><strong>单独批改（文字 / 拍照速批）</strong><p>点击左侧「单独批改」，可直接粘贴文本或上传手写作业图，一键批改高考作文、上海概要写作（A–F 六档）与中译英，并导出学生版 PDF 反馈单。</p></li><li><strong>建立班级与学生名单</strong><p>在「班级与学生」中新建班级，粘贴学号和姓名，预览后确认导入。</p></li><li><strong>新建并布置作业</strong><p>点击「新建作业」选择题型（概要写作、应用文写作、中译英、默写或综合卷），自动带入默认评分标准与满分，勾选班级一步布置。</p></li><li><strong>全班批量批改与集中复核</strong><p>在班级作业页上传学生照片或逐生录入文字，一键生成全班 AI 建议分；老师核对后可单个或勾选批量采纳、改判，并一键导出全班学生版 PDF。</p></li><li><strong>班级讲评与反馈校准</strong><p>进入「班级讲评」查看全班分档分布、高频共性错因与要点覆盖率；遇到评分偏差可随时点「反馈问题」直达管理员收件箱。</p></li></ol><p class="notice">写作、概要与中译英的 AI 建议分仅作参考，须教师确认后才计入正式成绩；默写题按精确匹配与可接受写法自动判分。</p></dialog>
   {% if tenant_mode %}
   <dialog id="change-password-dialog" aria-labelledby="change-password-title">
