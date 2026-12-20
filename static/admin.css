@@ -44,7 +44,7 @@ body.admin-body{
 .admin-main{max-width:1320px;margin:0 auto;padding:22px 24px 48px}
 .admin-kpi-grid{
   display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(185px,1fr));
+  grid-template-columns:repeat(4,minmax(0,1fr));
   gap:14px;
   margin-bottom:20px;
 }
@@ -57,6 +57,10 @@ body.admin-body{
 .kpi-card span{display:block;font-size:12px;color:var(--adm-muted)}
 .kpi-card strong{display:block;font-size:24px;margin:4px 0 2px;font-variant-numeric:tabular-nums;color:#0F172A}
 .kpi-card small{font-size:12px;color:var(--adm-muted)}
+.admin-scope{margin:0 2px 18px;color:var(--adm-muted);font-size:12px}
+.admin-scope summary{cursor:pointer}
+@media(max-width:1000px){.admin-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.admin-kpi-grid{grid-template-columns:minmax(0,1fr)}}
 
 .admin-tabs{
   display:flex;flex-wrap:wrap;gap:8px;
