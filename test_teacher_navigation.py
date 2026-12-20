@@ -1,5 +1,6 @@
 """Navigation snapshots and archive protection use temporary SQLite only."""
 import json
+import re
 import sqlite3
 import threading
 import unittest
@@ -122,8 +123,10 @@ class TeacherNavigationTests(unittest.TestCase):
         sql = [' '.join(q.split()).lower() for q in queries]
         self.assertEqual(sum(q.startswith('select * from submissions where id in') for q in sql), 1)
         self.assertFalse(any(q.startswith(('insert ', 'update ', 'delete ', 'replace ')) for q in sql))
+        # An SQL scalar for the capture hold is fine. Returning the full evidence is not.
         self.assertFalse(any('select p.*' in q or 'select * from assignment_students' in q or
-                             'select id,success,result from ocr_runs' in q or 'p.match_details' in q for q in sql))
+                             'select id,success,result from ocr_runs' in q or
+                             'match_details' in re.sub(r"json_extract\([^()]+\)", '', q) for q in sql))
         self.assertEqual(set(summary), {'id','class_id','class_name','class_archived','archived','task_id','task_name','term',
             'created_at','expected','submitted','completed','attention_items','attention_submissions',
             'pending_identity_photos','processing','failed','ungraded','uncertain_questions','first_uncertain','status','pending_ai_confirmations','task_kinds'})
