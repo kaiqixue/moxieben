@@ -302,6 +302,88 @@ class PlatformAdminTests(unittest.TestCase):
         self.assertEqual(other['cost_rmb'], 0.0)
         self.assertEqual(other['total'], 600)
 
+    def test_formal_work_ocr_and_activity_without_trial_scoring(self):
+        from datetime import datetime, timezone
+        task = self._post(self.teacher_a, '/api/tasks', dict(name='语法作业', questions=[
+            dict(number=1, kind='grammar', answer='when', variants=[], points=1),
+        ])).json
+        tid = task['id']
+        ids = [self._post(self.teacher_a, f'/api/tasks/{tid}/submissions', dict(student_code=str(i))).json['id']
+               for i in range(4)]
+        stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            for sid in ids[:3]:
+                pid = conn.execute('INSERT INTO pages(submission_id,original,image,width,height,status,needs_review,created_at) '
+                                   "VALUES(?,'synthetic.png','synthetic.png',100,100,'done',0,?)", (sid, stamp)).lastrowid
+                for success, result in [(1, {'provider':'paddle_cloud'}), (0, {'error':'mock failure'})]:
+                    conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,?,?)',
+                                 (pid, stamp, success, json.dumps(result)))
+            conn.execute("UPDATE reviews SET transcript='when',confirmed=1 WHERE submission_id=?", (ids[0],))
+            conn.execute("UPDATE submissions SET grading_state='running' WHERE id=?", (ids[2],))
+            # A placeholder without pages/text must not count as a received answer sheet.
+            conn.execute("UPDATE submissions SET updated_at=? WHERE id=?", (stamp, ids[3]))
+
+        response = self.admin.get('/api/admin/overview')
+        self.assertEqual(response.status_code, 200, response.json)
+        ov = response.json
+        self.assertEqual(ov['sessions_total'], 0)
+        self.assertEqual(ov['teachers_active_7d'], 1)
+        self.assertEqual(ov['work']['tasks_total'], 1)
+        self.assertEqual(ov['work']['submissions_total'], 3)
+        self.assertEqual(ov['work']['completed_total'], 1)
+        self.assertEqual(ov['work']['attention_submissions'], 1)
+        self.assertEqual(ov['work']['processing_total'], 1)
+        self.assertEqual(ov['ocr'], dict(records_total=6, succeeded=3, failed=3,
+                                         cloud_records=3, local_records=0, unknown_records=3))
+        self.assertIsNone(ov['estimated_cost_rmb'])
+        teachers = {t['email']: t for t in self.admin.get('/api/admin/teachers').json['teachers']}
+        a, b = teachers['zhang@school.test'], teachers['li@school.test']
+        self.assertEqual(a['work']['by_kind'], {'grammar':3})
+        self.assertEqual(a['work']['submissions_total'], 3)
+        self.assertEqual(a['last_active_at'], stamp)
+        self.assertEqual(a['ocr'], ov['ocr'])
+        self.assertEqual(b['work'], {})
+        self.assertEqual(b['ocr'], {})
+        self.assertIsNone(b['last_active_at'])
+        self.assertIsNone(b['estimated_cost_rmb'])
+
+        # Independent trial text must never increase formal homework counts.
+        self._seed_summary_session(self.teacher_b, 'separate-trial')
+        ov = self.admin.get('/api/admin/overview').json
+        self.assertEqual(ov['work']['tasks_total'], 1)
+        self.assertEqual(ov['work']['submissions_total'], 3)
+        self.assertEqual(ov['sessions_total'], 1)
+        self.assertEqual(ov['teachers_active_7d'], 2)
+
+    def test_usage_missing_unpriced_and_partial_estimate(self):
+        import platform_admin
+        # No token metadata must remain visible as an unestimated receipt.
+        self._seed_summary_session(self.teacher_a, 'missing-usage')
+        ov = self.admin.get('/api/admin/overview').json
+        self.assertEqual(ov['usage_records'], 1)
+        self.assertEqual(ov['missing_usage_records'], 1)
+        self.assertEqual(ov['unpriced_calls'], 1)
+        self.assertIsNone(ov['estimated_cost_rmb'])
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            aid = conn.execute('SELECT id FROM scoring_attempts').fetchone()[0]
+            for model, usage in [('custom-model', dict(total_tokens=150)),
+                                 ('deepseek-flash', dict(prompt_tokens=100, completion_tokens=50, total_tokens=150))]:
+                conn.execute('INSERT INTO scoring_receipts(attempt_id,usage_json,created_at) VALUES(?,?,?)',
+                             (aid, json.dumps(dict(model=model, usage=usage)), '2026-12-19T01:00:00+00:00'))
+        ov = self.admin.get('/api/admin/overview').json
+        self.assertEqual(ov['usage_records'], 3)
+        self.assertEqual(ov['unpriced_calls'], 2)
+        self.assertEqual(ov['priced_calls'], 1)
+        self.assertEqual(ov['missing_usage_records'], 1)
+        self.assertEqual(ov['tokens_total'], 300)
+        self.assertGreater(ov['estimated_cost_rmb'], 0)
+        teacher = next(t for t in self.admin.get('/api/admin/teachers').json['teachers'] if t['email']=='zhang@school.test')
+        for key in ('estimated_cost_rmb', 'usage_records', 'missing_usage_records', 'priced_calls', 'unpriced_calls'):
+            self.assertEqual(teacher[key], ov[key])
+        with closing(sqlite3.connect(':memory:')) as conn:
+            empty, _ = platform_admin._collect_usage_by_owner(conn)
+        self.assertIsNone(platform_admin._cost_summary(empty)['estimated_cost_rmb'])
+
     def test_self_service_password_change_and_favicon(self):
         # Favicon accessible without auth (zero 403 in browser logs)
         anon = self.app.test_client()

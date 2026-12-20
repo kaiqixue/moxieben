@@ -2215,7 +2215,7 @@ def create_app(config=None):
 
     if tenant_mode:
         import platform_admin
-        platform_admin.register(app, db, now)
+        platform_admin.register(app, db, now, submission_summaries)
     return app
 
 

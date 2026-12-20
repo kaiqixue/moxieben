@@ -34,6 +34,11 @@
       <article class="kpi-card"><span>加载中…</span><strong>—</strong></article>
     </section>
 
+    <details class="admin-scope">
+      <summary>费用仅覆盖部分已记录评分，OCR 费用未统计。查看统计范围</summary>
+      <p>评分费用只汇总已保存的文字评分回执与图片直批记录，姓名核验、AI 复核及连接测试的用量尚未完整记录。无可估算用量时显示“费用未统计”；有金额时仅代表已记录部分，实际账单以服务商为准。OCR 单独展示答卷页面的识别记录，含复用结果，不等于实际调用次数；尚未归属的照片识别和姓名局部复读未计入。</p>
+    </details>
+
     <nav class="admin-tabs" role="tablist" aria-label="管理模块">
       <button type="button" role="tab" class="admin-tab is-active" data-tab="feedback" aria-selected="true">
         教师反馈收件箱 <span id="tab-open-badge" class="tab-pill" hidden>0</span>
@@ -100,11 +105,11 @@
           <thead>
             <tr>
               <th>教师账号</th>
-              <th>最近活跃</th>
-              <th>批改量（总 / 近7日）</th>
-              <th>成功 / 失败</th>
+              <th>最近业务活动</th>
+              <th>正式作业与独立试批</th>
+              <th>已记录 AI 评分</th>
               <th>教师改分均差</th>
-              <th>估算费用 / Token</th>
+              <th>评分用量与 OCR 记录</th>
               <th>AI / OCR 配置</th>
               <th>操作</th>
             </tr>
@@ -114,7 +119,7 @@
           </tbody>
         </table>
       </div>
-      <p class="admin-footnote">安全提示：管理台仅展示模型/服务配置状态，不展示任何教师明文 API Key 或密码；抽查试卷为只读审计，不修改教师原始评分。费用按 DeepSeek 官方分时牌价（含缓存命中与高峰/空闲时段）估算，含文字与图片直批回执，实际账单以服务商为准。</p>
+      <p class="admin-footnote">正式答卷按实际照片或已录入文本去重统计，排除独立试批和免交答卷；近 7 日新增按答卷创建时间统计。批改完成与待核对沿用老师端口径，已完成答卷仍可能有待核对项。同份答卷可包含多种题型。最近业务活动包括创建任务、上传、批改和后台处理。费用沿用系统现有模型价格配置估算，部分记录缺少用量或价格，历史用量无法完整还原。管理台不展示明文 API Key 或密码，抽查为只读操作。</p>
     </section>
 
     <section id="panel-failures" class="admin-panel" role="tabpanel" hidden>

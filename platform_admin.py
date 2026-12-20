@@ -113,22 +113,21 @@ def _extract_tokens(usage_raw):
 
 def _collect_usage_by_owner(conn):
     """Aggregate token usage & estimated DeepSeek RMB cost across text receipts and image grading imports."""
-    totals = dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0, priced_calls=0, unpriced_calls=0)
+    totals = dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0,
+                  records_total=0, priced_calls=0, unpriced_calls=0, missing_usage=0)
     per_owner = {}
 
     def add(uid, m):
-        if m['total'] <= 0 and not m['priced']:
-            return
-        bucket = per_owner.setdefault(uid, dict(total=0, prompt=0, cache_hit=0, cache_miss=0, completion=0, cost_rmb=0.0))
+        bucket = per_owner.setdefault(uid, dict.fromkeys(totals, 0))
+        for target in (totals, bucket):
+            target['records_total'] += 1
+            target['priced_calls' if m['priced'] else 'unpriced_calls'] += 1
+            target['missing_usage'] += int(m['total'] <= 0)
         for k in ('total', 'prompt', 'cache_hit', 'cache_miss', 'completion'):
             totals[k] += m[k]
             bucket[k] += m[k]
         totals['cost_rmb'] += m['cost_rmb']
         bucket['cost_rmb'] += m['cost_rmb']
-        if m['priced']:
-            totals['priced_calls'] += 1
-        else:
-            totals['unpriced_calls'] += 1
 
     if _has_table(conn, 'scoring_receipts') and _has_table(conn, 'scoring_attempts'):
         for r in conn.execute(
@@ -145,12 +144,111 @@ def _collect_usage_by_owner(conn):
             "WHERE json_extract(result,'$.purpose') IN ('translation_image','practice_image')"
         ):
             res = _safe_json(r['result'], {})
-            if isinstance(res.get('usage'), dict):
-                add(r['owner_id'], _usage_metrics(
-                    dict(model=res.get('model', ''), usage=res['usage']),
-                    created_at=r['created_at'] or '',
-                    fallback_model=res.get('model', ''),
-                ))
+            add(r['owner_id'], _usage_metrics(
+                dict(model=res.get('model', ''), usage=res.get('usage')),
+                created_at=r['created_at'] or '', fallback_model=res.get('model', ''),
+            ))
+    return totals, per_owner
+
+
+def _cost_summary(usage):
+    """A partial estimate is never a statement of the account's total bill."""
+    return dict(
+        estimated_cost_rmb=round(usage['cost_rmb'], 4) if usage.get('priced_calls') else None,
+        usage_records=usage.get('records_total', 0),
+        priced_calls=usage.get('priced_calls', 0),
+        unpriced_calls=usage.get('unpriced_calls', 0),
+        missing_usage_records=usage.get('missing_usage', 0),
+    )
+
+
+def _collect_work_by_owner(conn, submission_summaries, since):
+    import teacher_workbench
+
+    totals = dict(tasks_total=0, assignments_total=0, submissions_total=0, submissions_7d=0,
+                  completed_total=0, attention_submissions=0, processing_total=0, identity_photos=0)
+    per_owner = {}
+
+    def bucket(uid):
+        return per_owner.setdefault(uid, dict.fromkeys(totals, 0) | {'last_active_at': '', 'by_kind': {}})
+
+    def touch(uid, ts):
+        if ts:
+            # Normalize legacy timestamps before comparing UTC activity dates.
+            try:
+                dt = datetime.fromisoformat(ts.replace('Z', '+00:00'))
+            except (ValueError, AttributeError):
+                return
+            ts = dt.replace(tzinfo=dt.tzinfo or timezone.utc).astimezone(timezone.utc).isoformat(timespec='seconds')
+            bucket(uid)['last_active_at'] = max(bucket(uid)['last_active_at'], ts)
+
+    practice_filter = ('WHERE NOT EXISTS(SELECT 1 FROM practice_sessions p WHERE p.task_id=t.id)'
+                       if _has_table(conn, 'practice_sessions') else '')
+    tasks = {}
+    for r in conn.execute(f'SELECT t.id,t.owner_id,t.created_at FROM tasks t {practice_filter}'):
+        tasks[r['id']] = r['owner_id']
+        bucket(r['owner_id'])['tasks_total'] += 1
+        touch(r['owner_id'], r['created_at'])
+    assignments = {}
+    for r in conn.execute('SELECT id,task_id,owner_id,created_at FROM assignments'):
+        if r['task_id'] in tasks:
+            assignments[r['id']] = r['owner_id']
+            bucket(r['owner_id'])['assignments_total'] += 1
+            touch(r['owner_id'], r['created_at'])
+    ids = [r['id'] for r in conn.execute('SELECT id,task_id FROM submissions') if r['task_id'] in tasks]
+    # Reuse the teacher workbench's scoring and attention rules, including capture holds.
+    for start in range(0, len(ids), 400):
+        for s in submission_summaries(conn, ids[start:start + 400]).values():
+            uid = s['owner_id']
+            touch(uid, s['updated_at'])
+            if (s.get('identity') or {}).get('exempt') or not teacher_workbench.has_submission_content(s):
+                continue
+            b = bucket(uid)
+            b['submissions_total'] += 1
+            b['submissions_7d'] += int(s['created_at'] >= since)
+            b['completed_total'] += int(s['is_final'])
+            b['attention_submissions'] += int(s['recognition']['needs_attention'])
+            b['processing_total'] += int(s['recognition']['state'] == 'processing')
+            for kind in {('translation' if q.get('scoring_mode') == 'translation' else q['kind']) for q in s['reviews']}:
+                b['by_kind'][kind] = b['by_kind'].get(kind, 0) + 1
+    for p in teacher_workbench.pending_identity_photos(conn, list(assignments)):
+        bucket(assignments[p['assignment_id']])['identity_photos'] += 1
+
+    # Business activity includes uploads, marking and background work, independently of trial scoring.
+    for table, time_column in (('batch_photos', 'updated_at'), ('grading_jobs', 'updated_at'),
+                               ('practice_sessions', 'created_at'), ('submissions', 'updated_at'),
+                               ('practice_feedback', 'created_at'),
+                               ('submission_feedback', 'created_at')):
+        if _has_table(conn, table):
+            for r in conn.execute(f'SELECT owner_id,MAX({time_column}) AS at FROM {table} GROUP BY owner_id'):
+                touch(r['owner_id'], r['at'])
+    for r in conn.execute('SELECT s.owner_id,MAX(e.created_at) AS at FROM review_events e '
+                          'JOIN submissions s ON s.id=e.submission_id GROUP BY s.owner_id'):
+        touch(r['owner_id'], r['at'])
+    if _has_table(conn, 'scoring_attempts'):
+        for r in conn.execute('SELECT owner_teacher_id,MAX(created_at) AS at FROM scoring_attempts GROUP BY owner_teacher_id'):
+            touch(r['owner_teacher_id'], r['at'])
+    for b in per_owner.values():
+        for key in totals:
+            totals[key] += b[key]
+    return totals, per_owner
+
+
+def _collect_ocr_by_owner(conn):
+    """Saved page OCR records can include reused results; these are not billable call counts."""
+    totals = dict(records_total=0, succeeded=0, failed=0, cloud_records=0, local_records=0, unknown_records=0)
+    per_owner = {}
+    for r in conn.execute('SELECT s.owner_id,o.success,o.result FROM ocr_runs o '
+                          'JOIN pages p ON p.id=o.page_id JOIN submissions s ON s.id=p.submission_id'):
+        result = _safe_json(r['result'], {})
+        provider = result.get('provider') if isinstance(result, dict) else None
+        category = ('cloud_records' if provider in ('paddle_cloud', 'openai_compatible', 'vlm_direct') else
+                    'local_records' if provider == 'local' else 'unknown_records')
+        b = per_owner.setdefault(r['owner_id'], dict.fromkeys(totals, 0))
+        for target in (totals, b):
+            target['records_total'] += 1
+            target['succeeded' if r['success'] else 'failed'] += 1
+            target[category] += 1
     return totals, per_owner
 
 
@@ -215,7 +313,7 @@ def _teacher_config_summary(conn, uid):
                 ocr_check=services.last_check(conn, 'ocr', ocr, uid, ai))
 
 
-def register(app, db, stamp):
+def register(app, db, stamp, submission_summaries):
     before = set(app.view_functions)
 
     @app.get('/admin')
@@ -238,7 +336,6 @@ def register(app, db, stamp):
 
             sessions_total = 0
             sessions_7d = 0
-            teachers_active_7d = 0
             sessions_by_kind = {'essay': 0, 'translation': 0, 'summary': 0, 'summary_cloze': 0}
             comparisons_total = 0
             deltas = []
@@ -250,14 +347,12 @@ def register(app, db, stamp):
                     "FROM practice_sessions p JOIN questions q ON q.id=p.question_id"
                 ).fetchall()
                 sessions_total = len(rows)
-                active_ids = set()
                 for r in rows:
                     k = r['kind']
                     if k in sessions_by_kind:
                         sessions_by_kind[k] += 1
                     if (r['created_at'] or '') >= since_7d:
                         sessions_7d += 1
-                        active_ids.add(r['owner_id'])
                     comp = _safe_json(r['comparison'], {})
                     if isinstance(comp, dict) and isinstance(comp.get('score_cents'), int):
                         comparisons_total += 1
@@ -265,7 +360,6 @@ def register(app, db, stamp):
                         ai_cents = _score_cents_from_result(k, ai_res)
                         if ai_cents is not None:
                             deltas.append(comp['score_cents'] - ai_cents)
-                teachers_active_7d = len(active_ids)
 
             attempts_total = attempts_succeeded = attempts_failed = attempts_unknown = 0
             recent_failures = []
@@ -293,6 +387,10 @@ def register(app, db, stamp):
 
             usage_totals, _ = _collect_usage_by_owner(conn)
             tokens_total = usage_totals['total']
+            work, activity = _collect_work_by_owner(conn, submission_summaries, since_7d)
+            teacher_ids = {t['id'] for t in teachers}
+            teachers_active_7d = sum(b['last_active_at'] >= since_7d for uid, b in activity.items() if uid in teacher_ids)
+            ocr, _ = _collect_ocr_by_owner(conn)
 
             fb_total = fb_open = fb_progress = fb_resolved = 0
             for tbl in ('practice_feedback', 'submission_feedback'):
@@ -329,9 +427,9 @@ def register(app, db, stamp):
             tokens_cache_miss=usage_totals['cache_miss'],
             tokens_completion=usage_totals['completion'],
             cache_hit_rate=cache_hit_rate,
-            estimated_cost_rmb=round(usage_totals['cost_rmb'], 4),
-            priced_calls=usage_totals['priced_calls'],
-            unpriced_calls=usage_totals['unpriced_calls'],
+            **_cost_summary(usage_totals),
+            work=work,
+            ocr=ocr,
             comparisons_total=comparisons_total,
             avg_score_delta_cents=avg_delta_cents,
             feedback_total=fb_total,
@@ -379,6 +477,8 @@ def register(app, db, stamp):
                         st['last_at'] = r['last_at'] or ''
 
             _, usage_by_owner = _collect_usage_by_owner(conn)
+            _, work_by_owner = _collect_work_by_owner(conn, submission_summaries, since_7d)
+            _, ocr_by_owner = _collect_ocr_by_owner(conn)
 
             fb_by_owner = {}
             for tbl in ('practice_feedback', 'submission_feedback'):
@@ -420,6 +520,8 @@ def register(app, db, stamp):
                 fb = fb_by_owner.get(uid, dict(total=0, open=0))
                 cfg = _teacher_config_summary(conn, uid)
                 u_usage = usage_by_owner.get(uid, dict(total=0, cost_rmb=0.0))
+                work = work_by_owner.get(uid, {})
+                last_active = max(last_active, work.get('last_active_at', ''))
                 items.append(dict(
                     id=uid,
                     name=u['name'],
@@ -434,7 +536,9 @@ def register(app, db, stamp):
                     attempts_failed=ast['failed'],
                     attempts_unknown=ast['unknown'],
                     tokens_total=u_usage['total'],
-                    estimated_cost_rmb=round(u_usage['cost_rmb'], 4),
+                    **_cost_summary(u_usage),
+                    work={k: v for k, v in work.items() if k != 'last_active_at'},
+                    ocr=ocr_by_owner.get(uid, {}),
                     comparisons_count=comp_count,
                     avg_delta_cents=round(sum(deltas) / len(deltas)) if deltas else None,
                     feedback_total=fb['total'],

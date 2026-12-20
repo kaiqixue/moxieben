@@ -17,6 +17,9 @@
   const statusLabels = { open: '待处理', in_progress: '处理中', resolved: '已解决' };
   const statusPill = { open: 'is-err', in_progress: 'is-warn', resolved: 'is-ok' };
   const bandLabels = { b1: '一档', b2: '二档', b3: '三档', b4: '四档', b5: '五档', A: 'A档', B: 'B档', C: 'C档', D: 'D档', E: 'E档', F: 'F档' };
+  const costEstimate = d => d.estimated_cost_rmb == null ? '费用未统计' : `¥${Number(d.estimated_cost_rmb).toFixed(4)}`;
+  const usageNote = d => `已记录评分 ${d.usage_records || 0} 条 · 已估算 ${d.priced_calls || 0} 条 · 未估算 ${d.unpriced_calls || 0} 条`;
+  const workKinds = by => Object.entries(by || {}).map(([k, n]) => `${esc(({...kindLabels, grammar:'语法', word:'单词', phrase:'短语', sentence:'句子'})[k] || k)} ${n}`).join(' · ') || '暂无已收答卷';
 
   let teachersCache = [];
   let overviewCache = null;
@@ -54,7 +57,8 @@
     const delta = d.avg_score_delta_cents == null
       ? '—'
       : `${d.avg_score_delta_cents > 0 ? '+' : ''}${money(d.avg_score_delta_cents)} 分`;
-    const by = d.sessions_by_kind || {};
+    const work = d.work || {};
+    const ocr = d.ocr || {};
     $('#admin-kpi-grid').innerHTML = `
       <article class="kpi-card">
         <span>教师账号</span>
@@ -62,12 +66,17 @@
         <small>近 7 日活跃 ${d.teachers_active_7d} 位 · 禁用 ${d.teachers_disabled}</small>
       </article>
       <article class="kpi-card">
-        <span>累计试批试卷</span>
-        <strong>${d.sessions_total}</strong>
-        <small>近 7 日 ${d.sessions_7d} · 作文 ${by.essay || 0} / 翻译 ${by.translation || 0} / 概要 ${by.summary || 0}</small>
+        <span>正式作业已收答卷</span>
+        <strong>${work.submissions_total || 0} 份</strong>
+        <small>任务 ${work.tasks_total || 0} · 班级作业 ${work.assignments_total || 0} · 近 7 日新增 ${work.submissions_7d || 0}<br>批改完成 ${work.completed_total || 0} · 待核对答卷 ${work.attention_submissions || 0}<br>处理中 ${work.processing_total || 0} · 待归属照片 ${work.identity_photos || 0}</small>
       </article>
       <article class="kpi-card">
-        <span>AI 评分成功率</span>
+        <span>独立试批</span>
+        <strong>${d.sessions_total} 份</strong>
+        <small>近 7 日 ${d.sessions_7d} · ${workKinds(d.sessions_by_kind)}</small>
+      </article>
+      <article class="kpi-card">
+        <span>已记录 AI 评分成功率</span>
         <strong>${rate}</strong>
         <small>成功 ${d.attempts_succeeded} · 失败 ${d.attempts_failed} · 未知 ${d.attempts_unknown}</small>
       </article>
@@ -82,9 +91,14 @@
         <small>基于 ${d.comparisons_total} 份教师调分记录</small>
       </article>
       <article class="kpi-card">
-        <span>DeepSeek 估算费用</span>
-        <strong>¥${Number(d.estimated_cost_rmb || 0).toFixed(4)}</strong>
-        <small>${Number(d.tokens_total || 0).toLocaleString()} tokens${d.cache_hit_rate != null ? ` · 缓存命中 ${(d.cache_hit_rate * 100).toFixed(0)}%` : ''}</small>
+        <span>已记录评分估算费用</span>
+        <strong>${costEstimate(d)}</strong>
+        <small>${Number(d.tokens_total || 0).toLocaleString()} 已记录 tokens<br>${usageNote(d)}<br>用量缺失 ${d.missing_usage_records || 0} 条 · 统计范围有限</small>
+      </article>
+      <article class="kpi-card">
+        <span>已保存 OCR 识别记录</span>
+        <strong>${ocr.records_total || 0} 条</strong>
+        <small>成功 ${ocr.succeeded || 0} · 失败 ${ocr.failed || 0}<br>云服务 ${ocr.cloud_records || 0} · 本地 ${ocr.local_records || 0} · 来源未知 ${ocr.unknown_records || 0}<br>费用未统计 · 含复用记录</small>
       </article>
     `;
 
@@ -115,7 +129,8 @@
     const list = teachersCache.filter(t => !q || t.name.toLowerCase().includes(q) || t.email.toLowerCase().includes(q));
     const tbody = $('#admin-teachers-tbody');
     tbody.innerHTML = list.length ? list.map(t => {
-      const k = t.by_kind || {};
+      const work = t.work || {};
+      const ocr = t.ocr || {};
       const delta = t.avg_delta_cents == null ? '—' : `${t.avg_delta_cents > 0 ? '+' : ''}${money(t.avg_delta_cents)} 分 (${t.comparisons_count})`;
       const aiTag = serviceTag('AI', t.ai_source, t.ai_configured, t.ai_model, t.ai_check);
       const ocrTag = serviceTag('OCR', t.ocr_source, t.ocr_configured, t.ocr_provider, t.ocr_check);
@@ -128,8 +143,8 @@
           </td>
           <td>${esc(fmtDate(t.last_active_at))}</td>
           <td>
-            <strong>${t.sessions_total}</strong> <span class="muted">/ 近7日 ${t.sessions_7d}</span>
-            <br><span class="muted small-text">作 ${k.essay || 0} · 译 ${k.translation || 0} · 概 ${k.summary || 0}</span>
+            <strong>${work.submissions_total || 0} 份正式答卷</strong> <span class="muted">/ 近7日 ${work.submissions_7d || 0}</span>
+            <br><span class="muted small-text">任务 ${work.tasks_total || 0} · 班级作业 ${work.assignments_total || 0}<br>完成 ${work.completed_total || 0} · 待核对 ${work.attention_submissions || 0} · 处理中 ${work.processing_total || 0}<br>待归属照片 ${work.identity_photos || 0}<br>${workKinds(work.by_kind)}<br>独立试批 ${t.sessions_total} / 近7日 ${t.sessions_7d}</span>
           </td>
           <td>
             <span class="pill is-ok">${t.attempts_succeeded}</span>
@@ -137,7 +152,7 @@
             ${t.attempts_unknown ? `<span class="pill is-warn">未知 ${t.attempts_unknown}</span>` : ''}
           </td>
           <td>${esc(delta)}</td>
-          <td><strong>¥${Number(t.estimated_cost_rmb || 0).toFixed(4)}</strong><br><span class="muted small-text">${Number(t.tokens_total || 0).toLocaleString()} tokens</span></td>
+          <td><strong>${costEstimate(t)}</strong><br><span class="muted small-text">${Number(t.tokens_total || 0).toLocaleString()} 已记录 tokens<br>${usageNote(t)}<br>用量缺失 ${t.missing_usage_records || 0} 条<br>OCR 记录 ${ocr.records_total || 0} · 成功 ${ocr.succeeded || 0} / 失败 ${ocr.failed || 0}<br>OCR 费用未统计</span></td>
           <td>${aiTag}<div class="muted small-text">姓名核验 · ${t.signature_policy==='platform'?'平台统一开启':t.signature_policy==='off'?'统一关闭':t.ai_enabled?'教师开启':'教师关闭'}</div><div class="muted small-text">批改复核${t.ai_enabled ? '已开启' : '已关闭'}</div><br>${ocrTag}</td>
           <td class="admin-actions-cell">
             <button type="button" class="adm-btn small primary" data-inspect-teacher="${t.id}" data-teacher-name="${esc(t.name)}">抽查记录</button>
