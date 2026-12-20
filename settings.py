@@ -60,6 +60,31 @@ def read_platform_ai_review(db):
     return config | {'limit': None, 'configuration_source': 'platform'}
 
 
+def signature_policy(conn):
+    row = conn.execute("SELECT value FROM settings WHERE key='platform:signature_policy'").fetchone()
+    return row['value'] if row else ('platform' if current_app.config.get('PRODUCTION_MODE') else 'teacher')
+
+
+def signature_service(db):
+    with db() as conn:
+        policy = signature_policy(conn)
+    if policy == 'teacher':
+        config = read_ai_review(db)
+        return config if config.get('enabled') else None
+    if policy != 'platform':
+        return None
+    config = read_platform_ai_review(db)
+    if current_app.config.get('PRODUCTION_MODE'):
+        from production import hostname, validate_outbound_url
+        address = config.get('base_url', '')
+        host = urlsplit(address).hostname
+        if not hostname(host or ''):
+            return None
+        validate_outbound_url(address, [host], resolve=False)
+        config['outbound_hosts'] = [host]
+    return config
+
+
 def read_ai_review(db, *, owner=None):
     production = current_app.config.get('PRODUCTION_MODE')
     platform = dict(AI_DEFAULTS, **(current_app.config.get('VISUAL_REVIEW_CONFIG') or {}),

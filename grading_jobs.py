@@ -497,7 +497,13 @@ class GradingJobs:
                     cfg = read_settings(self.db)
                     if cfg['provider'] in ('auto','paddle_cloud') and cfg.get('paddle_token'):
                         options['auto_signature_ids'] = auto_ids
-                if not self.app.extensions['read_ai_review']()['enabled']:
+                if self.app.config.get('PRODUCTION_MODE'):
+                    from settings import signature_service
+                    visual = signature_service(self.db)
+                    pending = [p['id'] for p in rows if not p['reviewed'] and
+                               (p['id'] in options.get('auto_signature_ids', []) or visual)]
+                    options['automatic_signatures'] = True
+                elif not self.app.extensions['read_ai_review']()['enabled']:
                     pending = options.get('auto_signature_ids', [])
             if pending:
                 options.update(identity_review_ids=pending, identity_review_cursor=0)
@@ -520,7 +526,7 @@ class GradingJobs:
         cursor = options.get('identity_review_cursor', 0)
         is_signature_batch = bool(options.get('signature_ids') or options.get('auto_signature_ids'))
         label = '批量签名复读' if is_signature_batch else 'AI 身份复核'
-        if cursor >= len(ids) or not (is_signature_batch or options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
+        if cursor >= len(ids) or not (is_signature_batch or options.get('automatic_signatures') or options.get('identity_review_only') or self.app.extensions['read_ai_review']()['enabled']):
             options['identity_review_done'] = True
             self.save(job, stage='matching', options=json.dumps(options), completed=0, total=1,
                       message=f'{label}已结束，正在按名单统一核对归属。')

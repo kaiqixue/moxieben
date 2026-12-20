@@ -209,7 +209,7 @@ def _teacher_config_summary(conn, uid):
     provider = ocr['provider']
     ocr_ok = {'paddle_cloud': paddle, 'openai_compatible': vision, 'vlm_direct': ai_ok,
               'auto': paddle or vision or ai_ok, 'local': ocr.get('local_available', False)}.get(provider, False)
-    return dict(ai_configured=ai_ok, ai_enabled=bool(ai.get('enabled')), ai_model=ai['model'] if ai_ok else '', ai_source=ai['configuration_source'],
+    return dict(signature_policy=services.signature_policy(conn), ai_configured=ai_ok, ai_enabled=bool(ai.get('enabled')), ai_model=ai['model'] if ai_ok else '', ai_source=ai['configuration_source'],
                 ai_check=services.last_check(conn, 'ai', ai, uid),
                 ocr_configured=ocr_ok, ocr_provider=provider, ocr_source=ocr['configuration_source'],
                 ocr_check=services.last_check(conn, 'ocr', ocr, uid, ai))
@@ -894,14 +894,17 @@ def register(app, db, stamp):
         cfg = services.read_platform_ai_review(db)
         with db() as conn:
             check = services.last_check(conn, 'ai', cfg)
-        return jsonify(services.public_ai_review(cfg) | {'check': check})
+            policy = services.signature_policy(conn)
+        return jsonify(services.public_ai_review(cfg) | {'check': check, 'signature_policy':policy})
 
     @app.post('/api/admin/ai-settings')
     def admin_save_ai_settings():
         import settings as settings_mod
         payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or set(payload) - (set(settings_mod.AI_DEFAULTS) | {'clear_key'}):
+        if not isinstance(payload, dict) or set(payload) - (set(settings_mod.AI_DEFAULTS) | {'clear_key','signature_policy'}):
             abort(400, description='AI 配置参数无效')
+        if 'signature_policy' in payload and payload['signature_policy'] not in ('platform','teacher','off'):
+            abort(400, description='请选择有效的姓名核验方式。')
         config = settings_mod.read_platform_ai_review(db)
         if 'enabled' in payload:
             if type(payload['enabled']) is not bool:
@@ -938,7 +941,10 @@ def register(app, db, stamp):
         stored = {k: config[k] for k in settings_mod.AI_DEFAULTS}
         with db() as conn:
             conn.execute('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)', ('platform:ai_review', json.dumps(stored)))
-        return jsonify(settings_mod.public_ai_review(settings_mod.read_platform_ai_review(db)))
+            if 'signature_policy' in payload:
+                conn.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('platform:signature_policy',?)",
+                             (payload['signature_policy'],))
+        return admin_get_ai_settings()
 
     @app.post('/api/admin/ai-settings/test')
     def admin_test_ai_settings():

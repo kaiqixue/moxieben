@@ -164,6 +164,14 @@
         <label style="display:flex;align-items:center;gap:8px;font-weight:600">
           <input type="checkbox" name="enabled"> 启用平台共享 AI 批改服务
         </label>
+        <label class="field">疑难姓名自动核验
+          <select name="signature_policy" required>
+            <option value="platform">平台统一开启（所有教师使用平台接口）</option>
+            <option value="teacher">按教师设置（跟随个人自动 AI 复核开关）</option>
+            <option value="off">统一关闭自动姓名核验</option>
+          </select>
+        </label>
+        <p class="muted">适用于现有和新教师。签名复读仍不确定时才发送签名小图，可能计费。统一开启时独立于批改开关，冲突交由教师确认。</p>
         <label class="field">接口地址（Base URL）
           <input name="base_url" type="url" maxlength="500" placeholder="例如：https://api.deepseek.com/v1">
         </label>

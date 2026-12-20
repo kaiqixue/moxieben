@@ -432,11 +432,17 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                 fail('正在复读签名，请等待完成；不会重复请求。' if prior_corner else 'AI 正在复核身份，请等待完成；不会重复请求。',409)
             if retry and (not prior or prior.get('status') not in ('error','unknown','inconclusive','completed')):
                 fail('没有可重试的身份复读记录。',409)
-            config=settings.read_settings(db) if corner else settings.read_ai_review(db)
+            vision_only = not corner and job_id and json.loads(active['options']).get('automatic_signatures')
+            if vision_only:
+                config = settings.signature_service(db)
+                if not config:
+                    return jsonify(photo_dict(photo))
+            else:
+                config=settings.read_settings(db) if corner else settings.read_ai_review(db)
             if corner and (config['provider'] not in ('auto','paddle_cloud') or not config.get('paddle_token')):
                 fail('签名局部复读需要已配置的 PaddleOCR 服务。',400)
             automatic_corner = corner and job_id and pid in json.loads(active['options']).get('auto_signature_ids', [])
-            if job_id and not automatic_corner and not config.get('enabled') and not json.loads(active['options']).get('identity_review_only'):
+            if job_id and not vision_only and not automatic_corner and not config.get('enabled') and not json.loads(active['options']).get('identity_review_only'):
                 fail('自动 AI 身份复读已关闭，本次不会请求模型。',409)
             if not corner and not all(config.get(k) for k in ('base_url','model','api_key')):
                 fail('AI 地址、模型或 API Key 未配置完整，请先保存设置。',400)
@@ -447,7 +453,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             students=[s for s in assignment_students(conn,photo['assignment_id']) if not s['exempt']]
             original_evidence=photo_evidence(json.loads(photo['blocks']),students,assignment)
             used=occupied_students(conn,photo['assignment_id'])
-            png,crop=identity_review.identity_image(raw,json.loads(photo['blocks']),rotation=rotation,corner=corner)
+            png,crop=identity_review.identity_image(raw,json.loads(photo['blocks']),rotation=rotation,corner=corner or vision_only)
             review=dict(status='requesting',reason=('签名局部复读请求已发出；若处理中断，不会自动重复计费，请人工核对。'
                         if corner else '身份复读请求已发出；若处理中断，不会自动重复计费，请人工核对。'),
                         read_name='',read_code='',read_class='',confidence='unreadable',model=config['paddle_model'] if corner else config['model'],crop=crop,
@@ -472,9 +478,14 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                     review['corner_text'] = result['name']
                     result = identity_review.corroborate_signature(result, original_evidence, students, votes)
             review['views']=[dict(result=result,crop=crop)]
-            if automatic_corner and result['confidence'] != 'high' and not original_evidence['blocked'] and not original_evidence['code']:
-                visual = settings.read_ai_review(db)
-                if visual.get('enabled') and all(visual.get(k) for k in ('base_url','model','api_key')):
+            if vision_only:
+                # A single model must also agree with the original page.
+                check = identity_review.signature_reading([{'text':result['name']}], original_evidence, students)
+                if check['confidence'] != 'high' or result['student_code']:
+                    result = dict(result, confidence='low')
+            if corner and (automatic_corner or app.config.get('PRODUCTION_MODE')) and result['confidence'] != 'high' and not original_evidence['blocked'] and not original_evidence['code']:
+                visual = settings.signature_service(db)
+                if visual and all(visual.get(k) for k in ('base_url','model','api_key')):
                     try:
                         second = identity_review.transcribe(visual, png)
                         review['views'].append(dict(result=second,crop=crop))
@@ -496,7 +507,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                           reason='已复读身份原文，须经本班名单与原始证据核对。' if conclusive else '身份文字不清或证据不足，仅供人工核对。')
             if any(v['result'].get('class_name') and v['result']['class_name']!=klass['name'] for v in review['views']):
                 review.update(class_conflict=True,reason='AI 读到的班级与当前班级不一致，请人工核对。')
-            candidate=None if corner else identity_review.verification_candidate(original_evidence,review,students,used=used)
+            candidate=None if corner or vision_only else identity_review.verification_candidate(original_evidence,review,students,used=used)
             if candidate and candidate['id'] not in used:
                 detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)
                 verification=dict(status='requesting',candidate_id=candidate['id'],candidate_name=candidate['name'],
@@ -512,7 +523,7 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                     review.update(status='completed',reason='签名候选核验已完成，须经本班唯一性与照片冲突检查。')
                 elif verification['status']=='error':
                     review['reason']='自由复读已保留，签名候选核验失败，交由教师确认。'
-            elif not corner:
+            elif not corner and not vision_only:
                 roster_names=identity_review.roster_verification_names(original_evidence,review,students,used=used)
                 if roster_names:
                     detail,detail_crop=identity_review.identity_image(raw,json.loads(photo['blocks']),signature=True,rotation=rotation)

@@ -138,7 +138,7 @@
           </td>
           <td>${esc(delta)}</td>
           <td><strong>¥${Number(t.estimated_cost_rmb || 0).toFixed(4)}</strong><br><span class="muted small-text">${Number(t.tokens_total || 0).toLocaleString()} tokens</span></td>
-          <td>${aiTag}<div class="muted small-text">自动 AI 复核${t.ai_enabled ? '已开启' : '已关闭'}</div><br>${ocrTag}</td>
+          <td>${aiTag}<div class="muted small-text">姓名核验 · ${t.signature_policy==='platform'?'平台统一开启':t.signature_policy==='off'?'统一关闭':t.ai_enabled?'教师开启':'教师关闭'}</div><div class="muted small-text">批改复核${t.ai_enabled ? '已开启' : '已关闭'}</div><br>${ocrTag}</td>
           <td class="admin-actions-cell">
             <button type="button" class="adm-btn small primary" data-inspect-teacher="${t.id}" data-teacher-name="${esc(t.name)}">抽查记录</button>
             <button type="button" class="adm-btn small" data-reset-pwd="${t.id}" data-teacher-name="${esc(t.name)}">重置密码</button>
@@ -405,6 +405,7 @@
     try {
       const cfg = await api('/api/admin/ai-settings');
       $('#admin-ai-status').textContent = checkText(cfg.check);
+      form.elements.signature_policy.value = cfg.signature_policy;
       form.elements.enabled.checked = Boolean(cfg.enabled);
       form.elements.base_url.value = cfg.base_url || '';
       form.elements.model.value = cfg.model || '';
@@ -665,6 +666,7 @@
     try {
       const body = {
         enabled: f.elements.enabled.checked,
+        signature_policy: f.elements.signature_policy.value,
         base_url: f.elements.base_url.value.trim(),
         model: f.elements.model.value.trim(),
         clear_key: f.elements.clear_key.checked,

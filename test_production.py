@@ -156,6 +156,14 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(send(admin, 'admin/ai-settings/test', {}).status_code, 200)
         self.assertTrue(statuses()['second']['ocr_check']['ok'])
         self.assertTrue(statuses()['second']['ai_check']['ok'])
+        self.assertEqual(statuses()['first']['signature_policy'], 'platform')
+        self.assertEqual(send(teacher,'admin/ai-settings',{'signature_policy':'off'}).status_code,403)
+        self.assertEqual(send(admin,'admin/ai-settings',{'signature_policy':'other'}).status_code,400)
+        for policy in ('off','teacher','platform'):
+            response = send(admin,'admin/ai-settings',{'signature_policy':policy})
+            self.assertEqual(response.json['signature_policy'],policy)
+            self.assertEqual(statuses()['second']['signature_policy'],policy)
+            self.assertNotIn('synthetic-secret',response.get_data(as_text=True))
         self.assertEqual(send(teacher, 'settings', {'paddle_token':'personal'}, 'PATCH').status_code, 200)
         self.assertIsNone(statuses()['first']['ocr_check'])
         with patch('paddle_cloud.test_connection',side_effect=ValueError('synthetic-secret')):
