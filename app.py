@@ -1,5 +1,6 @@
 """Teacher-owned local dictation workflow. Start with: python app.py"""
 import csv
+import gzip
 import ocr_anomaly
 import hashlib
 import io
@@ -108,6 +109,18 @@ def local_tenant_dir():
     return None
 
 
+_COMPRESSIBLE_MIMETYPES = frozenset({
+    'text/html',
+    'text/css',
+    'text/plain',
+    'text/javascript',
+    'application/javascript',
+    'application/json',
+    'image/svg+xml',
+})
+_GZIP_ACCEPT_RE = re.compile(r'\bgzip\b(?!\s*;\s*q=0(?:\.0+)?\b)', re.IGNORECASE)
+
+
 def create_app(config=None):
     app = Flask(__name__)
     @app.url_defaults
@@ -208,7 +221,35 @@ def create_app(config=None):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'same-origin'
         response.headers['X-Frame-Options'] = 'DENY'
-        response.headers['Cache-Control'] = 'no-store'
+        if request.endpoint == 'static' and response.status_code == 200:
+            response.headers['Cache-Control'] = 'public, max-age=86400' if request.args.get('v') else 'public, max-age=300'
+        elif request.endpoint == 'favicon' and response.status_code == 200 and 'Cache-Control' in response.headers:
+            pass
+        else:
+            response.headers['Cache-Control'] = 'no-store'
+        if (response.status_code == 200 and request.method != 'HEAD'
+                and 'Content-Encoding' not in response.headers
+                and 'Range' not in request.headers
+                and response.mimetype in _COMPRESSIBLE_MIMETYPES
+                and _GZIP_ACCEPT_RE.search(request.headers.get('Accept-Encoding', ''))):
+            clen = response.calculate_content_length()
+            if clen is None or 512 <= clen <= 2 * 1024 * 1024:
+                old_body = response.response if response.direct_passthrough else None
+                if response.direct_passthrough:
+                    response.direct_passthrough = False
+                raw = response.get_data()
+                if len(raw) >= 512:
+                    compressed = gzip.compress(raw, compresslevel=6)
+                    if len(compressed) < len(raw):
+                        if callable(getattr(old_body, 'close', None)):
+                            old_body.close()
+                        response.set_data(compressed)
+                        response.headers['Content-Encoding'] = 'gzip'
+                        response.headers['Content-Length'] = str(len(compressed))
+                        response.vary.add('Accept-Encoding')
+                        etag = response.headers.get('ETag')
+                        if etag and not etag.startswith('W/'):
+                            response.headers['ETag'] = 'W/' + etag
         return response
 
     @app.errorhandler(HTTPException)

@@ -3,6 +3,7 @@
 }
 {$APP_HOST} {
 	tls {$CADDY_TLS:internal}
+	encode zstd gzip
 	request_body {
 		max_size 10747904
 	}

@@ -484,6 +484,41 @@ class WebsiteTests(unittest.TestCase):
         money = dict(q,context='Cost (1) ____ dollars are needed today.')
         self.assertEqual(grammar_candidates([money],[page(1,'Cost (1) $100 dollars are needed today.')])[0]['transcript'],'$100')
 
+    def test_static_caching_and_gzip_compression(self):
+        import gzip
+        static_gz = self.client.get('/static/style.css?v=123', headers={'Accept-Encoding': 'gzip, deflate'})
+        self.assertEqual(static_gz.status_code, 200)
+        self.assertEqual(static_gz.headers.get('Cache-Control'), 'public, max-age=86400')
+        self.assertEqual(static_gz.headers.get('Content-Encoding'), 'gzip')
+        self.assertIn('Accept-Encoding', static_gz.headers.get('Vary', ''))
+        expected_css = (Path(__file__).resolve().parent / 'static' / 'style.css').read_bytes()
+        self.assertEqual(gzip.decompress(static_gz.get_data()), expected_css)
+
+        static_plain = self.client.get('/static/style.css', headers={'Accept-Encoding': 'identity'})
+        self.assertEqual(static_plain.status_code, 200)
+        self.assertEqual(static_plain.headers.get('Cache-Control'), 'public, max-age=300')
+        self.assertIsNone(static_plain.headers.get('Content-Encoding'))
+        static_plain.close()
+
+        favicon = self.client.get('/favicon.ico')
+        self.assertEqual(favicon.status_code, 200)
+        self.assertEqual(favicon.headers.get('Cache-Control'), 'public, max-age=86400')
+
+        page = self.client.get('/', headers={'Accept-Encoding': 'gzip'})
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers.get('Cache-Control'), 'no-store')
+        self.assertEqual(page.headers.get('Content-Encoding'), 'gzip')
+        self.assertIn('<!doctype html', gzip.decompress(page.get_data()).decode('utf-8').lower())
+
+        api = self.client.get('/api/tasks', headers={'Accept-Encoding': 'gzip'})
+        self.assertEqual(api.status_code, 200)
+        self.assertEqual(api.headers.get('Cache-Control'), 'no-store')
+
+        image = self.client.get('/static/images/teacher-desk.png', headers={'Accept-Encoding': 'gzip'})
+        self.assertEqual(image.status_code, 200)
+        self.assertIsNone(image.headers.get('Content-Encoding'))
+        image.close()
+
 
 if __name__ == '__main__':
     unittest.main()
