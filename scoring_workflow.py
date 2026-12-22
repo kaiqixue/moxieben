@@ -316,7 +316,13 @@ def register(app,db,row,stamp,uploads=None):
             chosen=value.get('question_ids',sorted(ids))
             if not isinstance(chosen,list) or not chosen or any(type(i) is not int or i not in ids for i in chosen) or len(chosen)!=len(set(chosen)):
                 abort(400,description='请选择本作业的英语评分题')
-            if any(q['id'] in chosen and q['scoring_mode']=='translation' and not q.get('scoring_standard_id') for q in questions):
+            def needs_rubric(q):
+                if q['id'] not in chosen or q['scoring_mode']!='translation' or q.get('scoring_standard_id'):
+                    return False
+                if aid or not sids:
+                    return True
+                return bool(conn.execute('SELECT 1 FROM reviews WHERE submission_id=? AND question_id=? AND confirmed=0',(sid,q['id'])).fetchone())
+            if any(needs_rubric(q) for q in questions):
                 abort(409,description='请先逐题确认翻译评分细则')
             signature=fingerprint(dict(scope=dict(submission_id=sid,assignment_id=aid),payload=value))
             for saved in conn.execute("SELECT * FROM grading_jobs WHERE owner_id=? AND stage='scoring' ORDER BY id DESC",(owner,)):
