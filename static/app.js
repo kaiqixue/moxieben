@@ -197,6 +197,64 @@ async function api(path, options = {}) {
   return data;
 }
 
+function feedbackPage(){
+  const path=location.pathname, tab=new URLSearchParams(location.search).get('tab');
+  if(path.endsWith('/analysis'))return '讲评';
+  if(path.startsWith('/assignments/'))return ({upload:'上传照片',attention:'识别与归属',grades:'成绩复核'})[tab||'grades']||'作业管理';
+  if(path==='/tasks/new')return '新建作业';
+  return ({'':'工作台',tasks:'作业管理',assignments:'作业管理',classes:'班级管理',settings:'设置','ai-settings':'设置',practice:'单独批改',submissions:'答卷详情'})[path.split('/')[1]]||'其他页面';
+}
+const feedbackDialog=$('#site-feedback');
+if(feedbackDialog){
+  const dlg=feedbackDialog,form=$('form',dlg),message=form.elements.message,submit=$('[type=submit]',form);
+  const status=$('[role=status]',form),cancel=$('[data-cancel]',form),items=$('[data-items]',dlg);
+  let current=null;
+  function edit(item){
+    current=item;
+    message.value=item?.message||'';
+    $('[data-page]',dlg).textContent=item?.page||feedbackPage();
+    cancel.hidden=!item;
+    submit.textContent=item?'保存修改':'提交反馈';
+    status.textContent='';
+    dlg.scrollTop=0;
+    message.focus();
+  }
+  async function historyList(){
+    items.textContent='正在读取…';
+    try{
+      const data=await api('/api/site-feedback');
+      items.innerHTML=data.items.map((x,i)=>`<article><small>${escapeHTML(x.page)} · ${escapeHTML(x.created_at.slice(0,10))} · ${({open:'待处理',in_progress:'处理中',resolved:'已处理'})[x.status]}</small><p>${escapeHTML(x.message)}</p>${x.status==='open'?'<button class="btn small" type="button" data-edit="'+i+'">修改</button>':''}</article>`).join('')||'还没有反馈。';
+      for(const btn of $$('[data-edit]',items))btn.onclick=()=>{
+        if(submit.disabled)return;
+        if(message.value.trim()&&message.value!==current?.message&&!confirm('放弃当前未保存的内容？'))return;
+        edit(data.items[Number(btn.dataset.edit)]);
+      };
+    }catch(e){items.textContent=e.message;}
+  }
+  $('#site-feedback-open').onclick=()=>{
+    if(!current&&!message.value)$('[data-page]',dlg).textContent=feedbackPage();
+    dlg.showModal();
+    if($('details',dlg).open)historyList();
+  };
+  $('[data-dismiss]',dlg).onclick=()=>dlg.close();
+  $('details',dlg).ontoggle=e=>{if(e.target.open)historyList();};
+  cancel.onclick=()=>edit(null);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    if(!message.value.trim()){status.textContent='请先写下反馈内容。';return;}
+    submit.disabled=cancel.disabled=message.readOnly=true;
+    const body={message:message.value.trim()};
+    if(!current)body.page=$('[data-page]',dlg).textContent;
+    try{
+      await api('/api/site-feedback'+(current?'/'+current.id:''),{method:current?'PATCH':'POST',body});
+      const notice=current?'反馈已修改':'反馈已提交';
+      edit(null);dlg.close();toast(notice);
+    }catch(error){status.textContent=error.message;}
+    finally{submit.disabled=cancel.disabled=message.readOnly=false;}
+  };
+}
+
 function hasDirty() { return state.newTaskDirty || state.drafts.size > 0 || Translation.hasDirty() || Writing.hasDirty() || (typeof Practice!=='undefined'&&Practice.hasDirty()); }
 async function navigate(path, replace = false) {
   return Nav.go(path,replace);
@@ -521,7 +579,7 @@ async function createTask(form) {
   if (autoBind && Array.isArray(data.questions)) {
     for (const q of data.questions) {
       const kind = q.scoring_mode === 'translation' ? 'translation' : q.kind;
-      if (['essay', 'summary', 'translation'].includes(kind)) {
+      if (['essay', 'summary'].includes(kind)) {
         try { await Scoring.bindClassroomStandard(q.id, kind === 'summary' ? collected.wordPolicy : ''); autoBoundCount++; } catch {}
       }
     }
@@ -530,19 +588,20 @@ async function createTask(form) {
   if ($('#answer-word-file')) $('#answer-word-file').value = '';
   state.newTaskDirty = false;
   state.busy = false;
+  const confirmTranslation = typeof Scoring !== 'undefined' && Scoring.enabled() && data.questions?.some(q=>q.scoring_mode==='translation');
   const allAiScoring = Array.isArray(data.questions) && data.questions.length > 0 && data.questions.every(q => q.scoring_mode === 'translation' || ['essay', 'summary', 'summary_cloze'].includes(q.kind));
   if (class_ids.length) {
     try {
       const assigned = await api(`/api/tasks/${data.id}/assignments`, {method:'POST',body:{class_ids}});
       await navigate(assigned.assignments.length === 1 ? `/assignments/${assigned.assignments[0].id}?tab=${allAiScoring ? 'grades' : 'upload'}` : '/assignments?all=1');
-      toast(autoBoundCount ? `作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。` : '作业已创建并布置。');
+      toast(confirmTranslation ? '已创建作业，请逐题确认翻译细则后再批改。' : autoBoundCount ? `作业已创建、布置并自动启用 ${autoBoundCount} 道新版课堂标准。` : '作业已创建并布置。');
     } catch (error) {
       await navigate(`/tasks/${data.id}`);
       toast(`试题已保存，班级布置未确认。请在此核对布置结果，无需重新创建。${error.message}`, true);
     }
   } else {
     await navigate(`/tasks/${data.id}`);
-    toast(autoBoundCount ? `试题模板已保存并自动启用 ${autoBoundCount} 道新版课堂标准，随时可布置给班级。` : '试题模板已保存，随时可布置给班级。');
+    toast(confirmTranslation ? '已保存，请逐题确认翻译细则。' : autoBoundCount ? `试题模板已保存并自动启用 ${autoBoundCount} 道新版课堂标准，随时可布置给班级。` : '试题模板已保存，随时可布置给班级。');
   }
 }
 
@@ -813,7 +872,7 @@ function reviewHTML(q) {
   const cleanTranscript = (q.transcript || '').trim();
   const canAddVariant = !q.uncertain && ['word', 'phrase', 'grammar'].includes(q.kind) && !q.matched && cleanTranscript && /^[A-Za-z0-9\s'’\-.,]+$/.test(cleanTranscript);
   const variantBtn = canAddVariant ? `<button type="button" class="btn small" data-action="add-variant" data-id="${q.question_id}" data-variant="${escapeHTML(cleanTranscript)}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>将「${escapeHTML(cleanTranscript.slice(0, 24))}」加入本题可接受答案（全班生效）</button>` : '';
-  const body = active ? `<div class="review-body">${contextHTML(q)}<div class="expected quick-expected"><span class="muted">标准答案</span> <strong>${escapeHTML(q.answer)}</strong>${q.variants?.length ? `<div class="variants">可接受：${q.variants.map(escapeHTML).join(' / ')}</div>` : ''}</div><p class="machine">机器识别：${escapeHTML(q.auto_result?.transcript ?? q.machine_text) || '未取得作答文字，请查看左侧原图'}</p>${recognitionEvidenceHTML(q)}<div id="visual-review">${visualReviewHTML(q)}</div>${q.uncertain ? '<p class="quick-review-hint">请对照原图直接判定，无需先输入答案。</p>' : ''}${decisionLabel ? `<p class="notice teacher-verdict">${decisionLabel} · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)} 分。${q.confirmed_blank ? '' : '原始识别保留，未补录的文字不代表未作答。'}</p>` : ''}<div class="quick-verdict" aria-label="教师直接判定"><p class="tiny muted">${attentionContext?'核对原图后点击，即保存并进入下一项':'核对原图后点击即保存，留在当前题目'}</p><div class="quick-verdict-buttons"><button class="btn verdict-correct" data-action="quick-correct" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判对并下一项':'判为正确'} · ${numberText(q.points)} 分</button><button class="btn verdict-incorrect" data-action="quick-incorrect" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判错并下一项':'判为错误'} · 0 分</button><button class="btn" data-action="quick-blank" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>未作答 · 0 分</button>${variantBtn}</div></div><details class="review-details" ${dirty || (!q.auto_result && !q.graded && !q.teacher_decision) ? 'open' : ''}><summary>修改识别文字 / 部分给分 / 更多设置</summary><fieldset class="review-edit-fields" aria-label="修改本题作答与分数">${q.auto_result?.reason ? `<p class="tiny muted">识别说明：${escapeHTML(q.auto_result.reason)}</p>` : ''}<div class="region-label"><span>已关联 ${d.regions.length} 个段落参考区域</span><button class="text-button" data-action="clear-regions" data-id="${q.question_id}">清除关联</button></div><label class="field teacher-transcript"><span>教师确认转录 <small>评分依据</small></span><textarea data-field="transcript" aria-label="第 ${q.number} 题教师确认转录" rows="3" ${d.confirmed_blank ? 'disabled' : ''}>${escapeHTML(d.transcript)}</textarea></label>${!q.machine_text ? '<div class="notice warn">机器识别为空，不等于学生未作答。请对照原图确认。</div>' : ''}${dirty ? '<div class="diff">已修改，请保存后更新差异与得分。</div>' : `<div class="diff" aria-label="文字差异">${q.teacher_decision ? '教师已按原图判定，本题成绩不依赖机器转录。' : waiting ? '尚未取得本题作答，暂不比较答案。' : diffHTML(q.diff)}</div>`}<label class="inline-check"><input type="checkbox" data-field="confirmed_blank" ${d.confirmed_blank ? 'checked' : ''}>经原图核对，确认本题未作答</label><div class="manual-row"><label class="field">手动分数（选填）<input data-field="score_override" type="number" min="0" max="${q.points}" step="0.01" placeholder="自动评分" value="${d.score_override ?? ''}"></label><label class="field">改分理由（改分时必填）<input data-field="reason" maxlength="1000" placeholder="例如：原卷书写正确，识别有误" value="${escapeHTML(d.reason)}"></label></div><div class="review-actions"><button class="btn small" data-action="save-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>${q.auto_result || q.graded ? '保存修改（立即更新成绩）' : '保存草稿'}</button><button class="btn small primary" data-action="confirm-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>确认本题并保存 ✓</button>${attentionQueue ? `<button class="btn small primary" data-action="save-next-attention" data-id="${q.question_id}">保存并下一条异常</button>` : ''}<button class="text-button" data-action="defer-review" data-id="${q.question_id}">跳过本题</button></div></fieldset></details></div>` : `<div class="review-summary">${summary}<button class="btn small" data-action="focus-question" data-id="${q.question_id}">查看并处理 →</button></div>`;
+  const body = active ? `<div class="review-body">${contextHTML(q)}<div class="expected quick-expected"><span class="muted">标准答案</span> <strong>${escapeHTML(q.answer)}</strong>${q.variants?.length ? `<div class="variants">可接受：${q.variants.map(escapeHTML).join(' / ')}</div>` : ''}</div><p class="machine">机器识别：${escapeHTML(q.auto_result?.transcript ?? q.machine_text) || '未取得作答文字，请查看左侧原图'}</p>${recognitionEvidenceHTML(q)}<div id="visual-review">${visualReviewHTML(q)}</div>${q.uncertain ? `<p class="quick-review-hint">${escapeHTML(q.auto_result?.reason || '请对照原图直接判定，无需先输入答案。')}</p>` : ''}${decisionLabel ? `<p class="notice teacher-verdict">${decisionLabel} · ${q.score==null?'待核对':numberText(q.score)} / ${numberText(q.points)} 分。${q.confirmed_blank ? '' : '原始识别保留，未补录的文字不代表未作答。'}</p>` : ''}<div class="quick-verdict" aria-label="教师直接判定"><p class="tiny muted">${attentionContext?'核对原图后即保存并进入下一项 · 1 判对 · 2 判错 · 3 跳过':'核对原图后点击即保存，留在当前题目'}</p><div class="quick-verdict-buttons"><button class="btn verdict-correct" data-action="quick-correct" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判对并下一项':'判为正确'} · ${numberText(q.points)} 分</button><button class="btn verdict-incorrect" data-action="quick-incorrect" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>${attentionContext?'判错并下一项':'判为错误'} · 0 分</button><button class="btn" data-action="quick-blank" data-id="${q.question_id}" ${state.busy || isGrading(state.submission) ? 'disabled' : ''}>未作答 · 0 分</button>${variantBtn}</div></div><details class="review-details" ${dirty || (!q.auto_result && !q.graded && !q.teacher_decision) ? 'open' : ''}><summary>修改识别文字 / 部分给分 / 更多设置</summary><fieldset class="review-edit-fields" aria-label="修改本题作答与分数">${q.auto_result?.reason ? `<p class="tiny muted">识别说明：${escapeHTML(q.auto_result.reason)}</p>` : ''}<div class="region-label"><span>已关联 ${d.regions.length} 个段落参考区域</span><button class="text-button" data-action="clear-regions" data-id="${q.question_id}">清除关联</button></div><label class="field teacher-transcript"><span>教师确认转录 <small>评分依据</small></span><textarea data-field="transcript" aria-label="第 ${q.number} 题教师确认转录" rows="3" ${d.confirmed_blank ? 'disabled' : ''}>${escapeHTML(d.transcript)}</textarea></label>${!q.machine_text ? '<div class="notice warn">机器识别为空，不等于学生未作答。请对照原图确认。</div>' : ''}${dirty ? '<div class="diff">已修改，请保存后更新差异与得分。</div>' : `<div class="diff" aria-label="文字差异">${q.teacher_decision ? '教师已按原图判定，本题成绩不依赖机器转录。' : waiting ? '尚未取得本题作答，暂不比较答案。' : diffHTML(q.diff)}</div>`}<label class="inline-check"><input type="checkbox" data-field="confirmed_blank" ${d.confirmed_blank ? 'checked' : ''}>经原图核对，确认本题未作答</label><div class="manual-row"><label class="field">手动分数（选填）<input data-field="score_override" type="number" min="0" max="${q.points}" step="0.01" placeholder="自动评分" value="${d.score_override ?? ''}"></label><label class="field">改分理由（改分时必填）<input data-field="reason" maxlength="1000" placeholder="例如：原卷书写正确，识别有误" value="${escapeHTML(d.reason)}"></label></div><div class="review-actions"><button class="btn small" data-action="save-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>${q.auto_result || q.graded ? '保存修改（立即更新成绩）' : '保存草稿'}</button><button class="btn small primary" data-action="confirm-review" data-id="${q.question_id}" ${state.busy ? 'disabled' : ''}>确认本题并保存 ✓</button>${attentionQueue ? `<button class="btn small primary" data-action="save-next-attention" data-id="${q.question_id}">保存并下一条异常</button>` : ''}<button class="text-button" data-action="defer-review" data-id="${q.question_id}">跳过本题</button></div></fieldset></details></div>` : `<div class="review-summary">${summary}<button class="btn small" data-action="focus-question" data-id="${q.question_id}">查看并处理 →</button></div>`;
   return `<article class="review-card ${active ? 'active' : ''} ${q.confirmed ? 'is-confirmed' : ''}" data-question-id="${q.question_id}"><div class="review-head" data-action="focus-question" data-id="${q.question_id}" tabindex="0" role="button" aria-label="查看第 ${q.number} 题 · ${escapeHTML(fullStatus)}"><h3><span class="question-number">${String(q.number).padStart(2,'0')}</span> ${kindNames[q.kind] || '题目'} ${badge(status,statusClass,`data-review-state ${status?'':'hidden'} title="${escapeHTML(fullStatus)}"`)}</h3><span class="score">${q.score==null?'待核对':waiting?'—':numberText(q.score)}<small> / ${numberText(q.points)}</small></span></div>${body}</article>`;
 }
 function diffHTML(diff = []) {
@@ -1364,6 +1423,17 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || state.busy) return;
   if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('.review-head')) { event.preventDefault(); focusQuestion(Number(event.target.dataset.id)); return; }
   if (!state.submission || event.target.closest('input,textarea,select,button,a,summary,[role="button"],[role="link"]') || event.target.isContentEditable) return;
+  if (attentionContext && ['1','2','3'].includes(event.key)) {
+    if (event.repeat || state.draw || attentionContext.loading || attentionLoadError || !attentionQueue?.items.some(i => i.submission_id === state.submission.id && i.question_id === state.activeQuestion) || hasDirty()
+        || isGrading(state.submission) || $('dialog[open], [aria-modal="true"], #class-dialog')) return;
+    const action = {'1':'quick-correct','2':'quick-incorrect','3':'defer-review'}[event.key];
+    const button = $(`.review-card.active [data-action="${action}"][data-id="${state.activeQuestion}"]`);
+    if (button && !button.disabled && button.closest('.review-body') && $('.review-card.active .quick-verdict')) {
+      event.preventDefault();
+      button.click();
+    }
+    return;
+  }
   const questions = reviewQuestions(), current = questions.findIndex(q => q.question_id === state.activeQuestion);
   if (event.key === 'ArrowLeft') { event.preventDefault(); const q = questions[Math.max(0,current-1)]; if (q) focusQuestion(q.question_id); }
   if (event.key === 'ArrowRight') { event.preventDefault(); const q = questions[Math.min(questions.length-1,current+1)]; if (q) focusQuestion(q.question_id); }

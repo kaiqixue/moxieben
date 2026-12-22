@@ -2,6 +2,21 @@
 
 dialog[data-score-dialog] { max-width: min(900px, 94vw); }
 dialog[data-score-dialog] form { min-width: 0; }
+dialog.quick-score { width:min(450px,94vw); max-height:92dvh; padding:20px; border:0; border-radius:18px; overflow-wrap:anywhere; }
+.quick-score form { display:grid; gap:12px; }
+.quick-score :is(h3,p,ul) { margin:0; }
+.quick-score .quick-answer { padding:12px; background:#f1f5fa; color:#213751; border-radius:10px; max-height:24vh; overflow:auto; line-height:1.5; }
+.quick-answer p { margin-top:6px; }
+.quick-step,.quick-picks { display:grid; gap:6px; grid-template-columns:48px 1fr 48px; }
+.quick-picks { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.quick-step input { min-width:0; text-align:center; font-size:24px; font-weight:650; }
+.quick-score .btn { min-height:42px; padding:6px 9px; }
+.quick-picks .btn { min-width:0; padding:4px; }
+.quick-picks [aria-pressed=true] { background:#19478d; color:white; }
+.quick-score summary { cursor:pointer; color:#234f88; padding:6px 0; }
+.quick-score textarea { min-height:46px; }
+.quick-score [role=alert]:empty { display:none; }
+.quick-score .button-row { justify-content:flex-end; gap:6px; }
 dialog[data-score-dialog] pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 #scoring-overview .table-wrap { max-width: 100%; }
 #scoring-overview td { vertical-align: top; }

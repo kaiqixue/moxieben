@@ -30,7 +30,14 @@ jobs:
           node --check static/classes.js
           node --check static/workbench.js
           node --check static/workspace.js
+          node --check static/scoring.js
+          node --check static/translation.js
+          node --check static/analysis.js
+          node --check static/admin.js
+          node --check static/task-create.js
           node test_ai_review_ui.cjs
+          node test_manual_analysis_ui.cjs
+          node test_scoring_overview_ui.cjs
       - name: Set up Buildx for the runtime only
         id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

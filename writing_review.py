@@ -322,6 +322,8 @@ def register(app,db,row,detail,stamp):
                 record,saved=latest(conn,sid,qid)
                 if (type(data.get('event_id')) is not int or not record or record['id']!=data['event_id'] or saved['action']!='writing_ai_result'
                         or saved.get('error') or saved['input_hash']!=input_hash(q,before,conn)):fail('写作建议已失效，请重新生成。',409)
+                from scoring_workflow import check_adoption
+                check_adoption(conn,sid,qid,saved['result'])
                 if before['confirmed'] or saved['result']['score'] is None:
                     fail('已有教师成绩或内容要点需要人工复核，不能采纳建议。',409)
                 if app.config.get('SCORE_V2_ENABLED'):

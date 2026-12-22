@@ -12,7 +12,7 @@ const Workspace=(()=>{
     const source=Nav.assignmentReturn().path.split('?')[0];
     const label=source==='/'?'返回工作台':source.startsWith('/classes/')?'返回班级':'返回作业管理';
     return heading(data.task_name,`${data.class_name} · ${data.term||'本次作业'}${archived?' · 已归档，仅可查看':''}`,`<button class="btn" type="button" data-assignment-return>${label}</button>`)+
-      `<nav class="workspace-nav" data-workspace-nav aria-label="本次班级作业">${[['upload','上传照片'],['grades',archived?'历史成绩':'成绩'],['attention','待核对'],['analysis','讲评']].filter(([name])=>!archived||['grades','analysis'].includes(name)).map(([name,label])=>`<a data-nav href="${escapeHTML(name==='analysis'?analysisHref(data.id):href(data,name))}" ${name===active?'aria-current="page"':''}>${label}${name==='attention'?` <span data-workspace-count class="${data.counts?.attention_items>0?'has-items':''}">${data.counts?.attention_items??'—'}</span>`:''}</a>`).join('')}</nav>`;
+      `<nav class="workspace-nav" data-workspace-nav aria-label="本次班级作业">${[['upload','上传照片'],['grades',archived?'历史成绩':'成绩'],['attention',data.is_pure_ai_scoring?'识别与归属':'待核对'],['analysis','讲评']].filter(([name])=>!archived||['grades','analysis'].includes(name)).map(([name,label])=>`<a data-nav href="${escapeHTML(name==='analysis'?analysisHref(data.id):href(data,name))}" ${name===active?'aria-current="page"':''}>${label}${name==='attention'?` <span data-workspace-count class="${data.counts?.attention_items>0?'has-items':''}">${data.counts?.attention_items??'—'}</span>`:''}</a>`).join('')}</nav>`;
   }
   function normalize(){
     const p=new URLSearchParams(location.search);let changed=false;
@@ -38,7 +38,7 @@ const Workspace=(()=>{
     if(n('identity_photos')>0)parts.push(`归属待确认 ${n('identity_photos')} 张照片`);
     if(n('ungraded_submissions')>0)parts.push(`待计分 ${n('ungraded_submissions')} 份答卷`);
     const empty=n('submitted')===0&&count===0;
-    const title=unknown?'状态暂不可用':count>0?`待核对 ${count} 项`:processing>0?'后台正在处理':empty?'还没有照片':'未发现识别异常，可按需抽查';
+    const title=unknown?'状态暂不可用':count>0?`${data.is_pure_ai_scoring?'识别与归属待核对':'待核对'} ${count} 项`:processing>0?'后台正在处理':empty?'还没有照片':'未发现识别异常，可按需抽查';
     const detail=unknown?'待核对数量尚未取得，请重新读取状态。':count>0?parts.join(' · ')||'照片、答卷与题目的具体项目见待核对列表。':processing>0?'处理完成后自动更新成绩，无需重复上传。':empty?'上传本次照片后会自动批改。':'点击名单中的学生查看原图与本次作答。';
     return `<section class="exception-band ${unknown?'is-unknown':count>0?'':processing>0?'is-processing':'is-clear'}" id="assignment-exceptions" aria-label="本次需要处理的项目" role="status" aria-live="polite" aria-atomic="true"><div class="exception-main"><span class="exception-dot" aria-hidden="true"></span><strong>${title}</strong><span class="exception-detail">${escapeHTML(detail)}</span>${processing>0?`<span class="badge blue" data-processing>后台处理中 ${processing} 份答卷</span>`:''}</div>${count>0?`<a class="btn small" href="${escapeHTML(href(data,'attention'))}" data-nav>核对异常</a>`:''}</section>`;
   }
@@ -84,7 +84,7 @@ const Workspace=(()=>{
   }
   function uploadPage(data){
     const target=data.students.find(s=>s.id===Number(new URLSearchParams(location.search).get('student'))&&!s.exempt);
-    return cardSettings(data)+`<section class="card"><div class="card-header"><div><h2>上传本次照片</h2><p>选择后先检查文件，再提交。照片交给后台后可以离开。</p><p>未自动匹配的照片（包括未署名且未匹配的照片）会进入「待核对」，请查看原图并手动选择学生认领。仅需匿名试批时，可前往<a href="/practice?view=samples" data-nav>批量样本批改（免名单）</a>。</p></div></div><div class="card-content form-grid">${target?`<div id="upload-target" class="notice">指定学生：<strong>${escapeHTML(target.student_code)} ${escapeHTML(target.name)}</strong><p>上传后仍须对照原图明确确认归属，不会自动覆盖识别结果。</p><button class="btn small" data-upload-cancel-target>取消指定</button></div>`:''}${answerLayoutField('batch-answer-layout')}${uploadZone({id:'batch-photo-input',multiple:!target})}<div id="upload-file-list" role="status" aria-live="polite"></div><div class="button-row"><button class="btn primary" data-workspace-upload>上传并自动批改</button></div><div id="batch-progress" tabindex="-1" role="status" aria-live="polite"></div><div id="batch-job-status" role="status" aria-live="polite"></div><details class="more-operations"><summary>更多操作 · 识别维护</summary><p class="tiny muted">未匹配的 PaddleOCR 照片会自动复读一次左上角签名，疑难签名小图按管理员设置交给 AI 核验，可能消耗额度。重复照片请人工确认。</p><div class="button-row"><button class="btn" data-class-action="batch-signature">批量复读左上角签名</button><button class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button><button class="btn" data-class-action="batch-identify-all">重试未完成识别</button><button class="btn" data-class-action="batch-match">重新匹配已有文字</button><button class="btn" data-class-action="batch-grade-all">重试未出成绩答卷</button></div></details></div></section>${archive()}`;
+    return cardSettings(data)+`<section class="card"><div class="card-header"><div><h2>上传本次照片</h2><p>选择后先检查文件，再提交。全部照片确认上传后再离开本页。</p><p>未自动匹配的照片（包括未署名且未匹配的照片）会进入「待核对」，请查看原图并手动选择学生认领。仅需匿名试批时，可前往<a href="/practice?view=samples" data-nav>批量样本批改（免名单）</a>。</p></div></div><div class="card-content form-grid">${target?`<div id="upload-target" class="notice">指定学生：<strong>${escapeHTML(target.student_code)} ${escapeHTML(target.name)}</strong><p>上传后仍须对照原图明确确认归属，不会自动覆盖识别结果。</p><button class="btn small" data-upload-cancel-target>取消指定</button></div>`:''}${answerLayoutField('batch-answer-layout')}${uploadZone({id:'batch-photo-input',multiple:!target})}<div id="upload-file-list" role="status" aria-live="polite"></div><div class="button-row"><button class="btn primary" data-workspace-upload>上传并自动批改</button></div><div id="batch-progress" tabindex="-1" role="status" aria-live="polite"></div><div id="batch-job-status" role="status" aria-live="polite"></div><details class="more-operations"><summary>更多操作 · 识别维护</summary><p class="tiny muted">未匹配的 PaddleOCR 照片会自动复读一次左上角签名，疑难签名小图按管理员设置交给 AI 核验，可能消耗额度。重复照片请人工确认。</p><div class="button-row"><button class="btn" data-class-action="batch-signature">批量复读左上角签名</button><button class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button><button class="btn" data-class-action="batch-identify-all">重试未完成识别</button><button class="btn" data-class-action="batch-match">重新匹配已有文字</button><button class="btn" data-class-action="batch-grade-all">重试未出成绩答卷</button></div></details></div></section>${archive()}`;
   }
   function capturePanel(data){
     if(!captureOwner||data.archived||new URLSearchParams(location.search).has('student'))return '';
@@ -261,6 +261,10 @@ const Workspace=(()=>{
   function attention(data,keepCrops=false){
     const panel=$('#attention-results');if(!panel)return;classUI.attention=data;
     if(!$('#batch-job-status')) panel.insertAdjacentHTML('beforebegin', '<div id="batch-job-status" role="status" aria-live="polite"></div>');
+    const missing = Number(data.recoverable || 0);
+    $('#grade-missing')?.remove();
+    if(missing && !classUI.data?.class_archived && !classUI.data?.archived)
+      panel.insertAdjacentHTML('beforebegin', `<div id="grade-missing" class="notice warn">${missing} 份答卷已识别但尚未批改。仅使用已有识别结果，不调用云端服务。 <button type="button" class="btn primary" data-class-action="batch-missing">一键补批</button></div>`);
     if(!$('#ai-review-remaining')) panel.insertAdjacentHTML('beforebegin', '<p class="muted tiny">启用 AI 复核后，批改完成会自动复核；点击此按钮将优先用已保存的 AI 结果本地结算，仅对缺失或失败项补调模型。</p><button id="ai-review-remaining" class="btn" data-class-action="batch-ai-review">智能复核待核对项</button>');
     if(!$('#identity-review-remaining'))panel.insertAdjacentHTML('beforebegin','<button id="signature-review-remaining" class="btn" data-class-action="batch-signature">批量复读左上角签名</button><button id="identity-review-remaining" class="btn" data-class-action="batch-identity-review">AI复核待归属照片</button>');
     $('#identity-review-remaining').disabled=!!classUI.data?.class_archived||state.busy||['queued','running'].includes(classUI.job?.state)||!data.summary.identity_photos;
@@ -312,7 +316,7 @@ const Workspace=(()=>{
       const copy=$('[data-class-action=copy-unsubmitted]',old);
       if(copy)copy.disabled=!unsubmittedStudents(data).length;
       mountRecognitionList('assignment',data.students);
-      await Translation.mountAssignment(data);
+      await Translation.mountAssignment(data,background);
       const count=$('[data-workspace-count]');if(count){updateVisualNumber(count,data.counts?.attention_items??'—');count.classList.toggle('has-items',data.counts?.attention_items>0);}
     }
     await loadAssignmentWorkbench(data.id,true);return true;
@@ -719,6 +723,7 @@ const Workspace=(()=>{
     const count=status=>upload.entries.filter(e=>e.status===status).length;
     const unknown=count('unknown'), failed=count('failed'), confirmed=count('confirmed'), pending=count('pending');
     panel.innerHTML=upload.entries.length?`已确认上传 ${confirmed} 张；未提交 ${pending} 张；上传中 ${count('uploading')} 张；明确失败 ${failed} 张；响应未确认 ${unknown} 张。`:'';
+    if(pending&&!unknown&&!count('uploading')&&confirmed)panel.insertAdjacentHTML('beforeend',`<p class="notice warn">还有 ${pending} 张未提交。请留在此页，等后台处理结束后点击「上传并自动批改」继续。</p>`);
     if(upload.entries.some(e=>e.status==='failed'&&!e.file))panel.insertAdjacentHTML('beforeend','<p class="notice warn">请重新选择失败照片的原文件，再点击重试。也可移除无需处理的记录。</p>');
     if(upload.entries.some(e=>e.status==='failed'&&e.file))panel.insertAdjacentHTML('beforeend',` <button class="btn small" data-upload-retry ${state.busy||blocked()?'disabled':''}>重试失败照片</button>`);
     if(unknown){

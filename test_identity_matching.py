@@ -10,6 +10,16 @@ import test_batch
 
 
 class IdentityMatchingTests(unittest.TestCase):
+    def test_dash_in_name_is_only_a_manual_hint(self):
+        from identity_matching import identity_evidence
+        roster = [dict(id=1,student_code='001',name='林一川')]
+        for dash in '-－—–':
+            evidence = identity_evidence([dict(text='林'+dash+'川')], roster)
+            self.assertIsNone(evidence['exact_id'])
+            self.assertFalse(evidence['candidates'][0]['auto_eligible'])
+        for text in ('林-江', '林-川\n周-文', '学号：999\n林-川'):
+            self.assertFalse(identity_evidence([dict(text=text)],roster)['candidates'])
+
     setUp = test_batch.BatchTests.setUp
     post = test_batch.BatchTests.post
     klass = test_batch.BatchTests.klass

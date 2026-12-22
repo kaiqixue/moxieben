@@ -1,0 +1,717 @@
+@charset "UTF-8";
+/*
+ * Mobile-first App Shell & Spacious Card Layer (<= 680px only)
+ * Keeps desktop (> 680px) completely untouched while giving mobile browsers,
+ * PWA installs, and WebView wrappers a calm, airy, single-hand app experience.
+ */
+
+@media (max-width: 680px) {
+  :root {
+    --mobile-tabbar-h: 64px;
+    --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --mobile-safe-top: env(safe-area-inset-top, 0px);
+    --mobile-card-radius: 16px;
+    --mobile-btn-radius: 12px;
+    --mobile-shadow-card: 0 2px 12px rgba(15, 44, 89, 0.05);
+    --mobile-shadow-float: 0 10px 30px rgba(15, 44, 89, 0.16);
+  }
+
+  body {
+    background: #F2F5F9;
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---- 1. Bottom App Tab Bar (replaces cramped top stacked sidebar) ---- */
+  .sidebar {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
+    height: auto;
+    min-height: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom));
+    padding: 6px 8px calc(6px + var(--mobile-safe-bottom));
+    flex-direction: row;
+    align-items: center;
+    justify-content: stretch;
+    gap: 0;
+    background: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border-right: 0;
+    border-bottom: 0;
+    border-top: 1px solid rgba(221, 227, 236, 0.9);
+    box-shadow: 0 -4px 18px rgba(15, 44, 89, 0.06);
+    z-index: 25;
+  }
+
+  .sidebar .brand,
+  .sidebar .workspace-label,
+  .sidebar .sidebar-note,
+  .sidebar .sidebar-footer {
+    display: none;
+  }
+
+  .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+    align-items: stretch;
+  }
+
+  .sidebar nav > .nav-item,
+  .sidebar .nav-more > summary.nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 50px;
+    min-width: 0;
+    padding: 6px 2px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--content-muted);
+    background: transparent;
+    box-shadow: none;
+    text-align: center;
+  }
+
+  .sidebar nav > .nav-item .nav-icon,
+  .sidebar .nav-more > summary.nav-item .nav-icon {
+    width: 21px;
+    height: 21px;
+  }
+
+  .sidebar nav > .nav-item .nav-label,
+  .sidebar .nav-more > summary.nav-item .nav-label {
+    font-size: 11px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .sidebar nav > .nav-item.active {
+    background: #E9F0FA;
+    color: var(--accent-primary);
+    box-shadow: none;
+  }
+
+  .sidebar .nav-more {
+    position: static;
+    margin-left: 0;
+    display: flex;
+  }
+
+  .sidebar .nav-more > summary::after {
+    display: none;
+  }
+
+  .sidebar .nav-more[open] > summary.nav-item {
+    background: #E9F0FA;
+    color: var(--accent-primary);
+  }
+
+  .sidebar .nav-menu {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom) + 10px);
+    min-width: 196px;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    gap: 4px;
+    border: 1px solid rgba(221, 227, 236, 0.95);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.98);
+    box-shadow: var(--mobile-shadow-float);
+    z-index: 30;
+  }
+
+  .sidebar .nav-menu .nav-item {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 11px;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--content-primary);
+  }
+
+  .sidebar .nav-menu .nav-item .nav-label {
+    font-size: 14px;
+  }
+
+  /* ---- 2. Clean Sticky Top Header & Airy Shell ---- */
+  .app-shell {
+    margin-left: 0;
+    padding-top: 0;
+    padding-bottom: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom) + 18px);
+    min-height: 100dvh;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    height: auto;
+    min-height: 52px;
+    padding: calc(8px + var(--mobile-safe-top)) 16px 8px;
+    background: rgba(242, 245, 249, 0.9);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(221, 227, 236, 0.7);
+    gap: 10px;
+  }
+
+  .breadcrumb {
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--content-primary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .local-badge {
+    flex-shrink: 0;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .teacher-logout .btn {
+    min-height: 44px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    background: #fff;
+  }
+
+  main {
+    padding: 16px 16px 24px;
+  }
+
+  .page-footer {
+    display: none;
+  }
+
+  /* Lift floating toasts & undo bar above the bottom tab bar */
+  #toast {
+    left: 50%;
+    bottom: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom) + 14px);
+    width: calc(100% - 32px);
+    border-radius: 14px;
+    padding: 12px 16px;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  #toast:has(+ #review-undo:not([hidden])) {
+    bottom: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom) + 92px);
+  }
+
+  .review-undo {
+    left: 50%;
+    width: calc(100% - 28px);
+    bottom: calc(var(--mobile-tabbar-h) + var(--mobile-safe-bottom) + 14px);
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: var(--mobile-shadow-float);
+  }
+
+  /* ---- 3. Typography, Spacing & Modern Card Rhythm ---- */
+  h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin-bottom: 4px;
+  }
+
+  h2 {
+    font-size: 17px;
+    font-weight: 650;
+  }
+
+  .subtitle {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--content-muted);
+  }
+
+  .page-heading {
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .page-heading .button-row {
+    position: relative;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .page-heading .button-row > .btn {
+    flex: 1 1 auto;
+  }
+
+  .page-heading .action-menu {
+    position: static;
+  }
+
+  .page-heading .action-menu-content {
+    left: auto;
+    right: 0;
+    max-width: 100%;
+  }
+
+  .card {
+    border-radius: var(--mobile-card-radius);
+    border: 1px solid rgba(221, 227, 236, 0.85);
+    box-shadow: var(--mobile-shadow-card);
+    margin-bottom: 18px;
+  }
+
+  .card-header {
+    padding: 16px 18px;
+    gap: 10px;
+    border-bottom-color: rgba(221, 227, 236, 0.7);
+  }
+
+  .card-content {
+    padding: 18px;
+  }
+
+  .btn {
+    min-height: 46px;
+    padding: 10px 16px;
+    border-radius: var(--mobile-btn-radius);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .btn.small {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .btn:not(:disabled):active {
+    transform: scale(0.985);
+  }
+
+  .notice {
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  /* Segmented workspace nav pill */
+  .workspace-nav {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: #E6ECF4;
+    border-radius: 14px;
+    margin-bottom: 16px;
+    border: 0;
+  }
+
+  .workspace-nav a {
+    flex: 1;
+    justify-content: center;
+    padding: 10px 6px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--content-secondary);
+    border: 0;
+  }
+
+  .workspace-nav a[aria-current="page"] {
+    background: #fff;
+    color: var(--accent-primary);
+    box-shadow: 0 2px 6px rgba(15, 44, 89, 0.08);
+  }
+
+  /* Airy workbench & class cards */
+  .workbench-overview {
+    padding: 14px 16px;
+    border-radius: var(--mobile-card-radius);
+    gap: 12px;
+    margin-bottom: 16px;
+    background: #fff;
+    border: 1px solid rgba(221, 227, 236, 0.85);
+    box-shadow: var(--mobile-shadow-card);
+  }
+
+  .workbench-quick {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .workbench-quick .btn {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+
+  .workbench-cards {
+    padding: 14px;
+    gap: 14px;
+  }
+
+  .workbench-assignment,
+  .class-tile {
+    border-radius: var(--mobile-card-radius);
+    padding: 18px;
+    box-shadow: var(--mobile-shadow-card);
+    border: 1px solid rgba(221, 227, 236, 0.85);
+  }
+
+  .workbench-todo {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .workbench-recent-row {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  .class-grid {
+    padding: 0 16px 18px;
+    gap: 14px;
+  }
+
+  .class-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .class-counts button {
+    background: #F7F9FC;
+    border: 1px solid rgba(221, 227, 236, 0.8);
+    border-radius: 14px;
+    padding: 12px 8px;
+    min-height: 68px;
+  }
+
+  .stats {
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .stat {
+    border-radius: 14px;
+    padding: 14px 12px;
+    box-shadow: var(--mobile-shadow-card);
+  }
+
+  /* ---- 4. Focused Identity Confirmation Cards (待核对姓名专项优化) ---- */
+  .attention-list {
+    gap: 16px;
+    margin-top: 16px;
+  }
+
+  .attention-item {
+    padding: 18px 16px;
+    border-radius: var(--mobile-card-radius);
+    background: #fff;
+    border: 1px solid rgba(221, 227, 236, 0.9);
+    box-shadow: var(--mobile-shadow-card);
+    gap: 14px;
+  }
+
+  .identity-attention > strong {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--content-primary);
+    margin-bottom: 14px;
+  }
+
+  .identity-evidence {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .identity-original {
+    gap: 8px;
+  }
+
+  .identity-original img,
+  .batch-photo .identity-original img,
+  .batch-photo img {
+    height: 240px;
+    border-radius: 14px;
+    background: #F1F5F9;
+    border: 1px solid #DCE3ED;
+  }
+
+  .identity-readings {
+    gap: 10px;
+  }
+
+  .identity-readings > div {
+    padding: 10px 14px;
+    background: #F7F9FC;
+    border-radius: 12px;
+    border: 1px solid rgba(221, 227, 236, 0.7);
+  }
+
+  .identity-inline-candidates {
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .identity-inline-candidates > strong {
+    font-size: 14px;
+    color: var(--content-secondary);
+  }
+
+  .identity-inline-candidates > div,
+  .identity-other-candidates > div {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #F7F9FC;
+    border: 1px solid #E2E8F0;
+  }
+
+  .identity-inline-candidates .btn,
+  .identity-other-candidates .btn {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 650;
+    background: #EAF1FB;
+    color: var(--accent-primary);
+    border-color: #BDD0EA;
+  }
+
+  .identity-inline-candidates .btn:not(:disabled):active,
+  .identity-other-candidates .btn:not(:disabled):active {
+    background: #DCE8F8;
+  }
+
+  .identity-other-candidates {
+    margin-top: 6px;
+  }
+
+  .identity-other-candidates summary {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #F7F9FC;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--content-secondary);
+  }
+
+  .batch-grid {
+    gap: 16px;
+  }
+
+  .batch-photo {
+    padding: 16px;
+    border-radius: var(--mobile-card-radius);
+    background: #fff;
+    box-shadow: var(--mobile-shadow-card);
+    gap: 12px;
+  }
+
+  /* ---- 5. Focused Review & Quick Verdict Cards (复核卡片专项优化) ---- */
+  .review-image-card {
+    position: static;
+    margin-bottom: 16px;
+  }
+
+  .photo-scroll {
+    height: 320px;
+    min-height: 260px;
+    padding: 10px;
+    background: #EDF1F7;
+  }
+
+  .review-workspace-bar {
+    padding: 14px 16px;
+    border-radius: var(--mobile-card-radius);
+    box-shadow: var(--mobile-shadow-card);
+    margin-bottom: 16px;
+  }
+
+  .review-card {
+    border-radius: var(--mobile-card-radius);
+    box-shadow: var(--mobile-shadow-card);
+  }
+
+  .review-head {
+    padding: 16px;
+  }
+
+  .review-body {
+    padding: 18px 16px;
+  }
+
+  .quick-expected {
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: #EEF4FC;
+    border: 1px solid #D3E1F4;
+    margin-bottom: 14px;
+  }
+
+  .quick-expected strong {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 20px;
+    line-height: 1.4;
+  }
+
+  .machine {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--content-secondary);
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #F7F9FC;
+    margin: 0 0 12px;
+  }
+
+  .quick-review-hint {
+    padding: 12px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    margin-bottom: 14px;
+  }
+
+  .quick-verdict {
+    margin: 16px 0;
+  }
+
+  .quick-verdict-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .quick-verdict-buttons .btn {
+    min-height: 52px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 650;
+    padding: 10px 12px;
+  }
+
+  .quick-verdict-buttons .verdict-correct {
+    box-shadow: 0 3px 10px rgba(22, 101, 52, 0.22);
+  }
+
+  .quick-verdict-buttons .btn:nth-child(n+3) {
+    grid-column: 1 / -1;
+    min-height: 46px;
+  }
+
+  /* Tuck secondary editing controls neatly */
+  .review-details {
+    margin-top: 14px;
+    padding: 6px 12px;
+    border-top: 0;
+    border-radius: 14px;
+    background: #F7F9FC;
+    border: 1px solid rgba(221, 227, 236, 0.8);
+  }
+
+  .review-details > summary {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--content-secondary);
+    padding: 8px 4px;
+  }
+
+  .quick-grid {
+    gap: 16px;
+  }
+
+  .quick-card {
+    padding: 16px;
+    border-radius: var(--mobile-card-radius);
+    background: #fff;
+    box-shadow: var(--mobile-shadow-card);
+    gap: 12px;
+  }
+
+  .quick-crop {
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .quick-crop img {
+    height: 230px;
+  }
+
+  .quick-actions {
+    gap: 10px;
+    padding-top: 6px;
+  }
+
+  .quick-actions .btn {
+    min-height: 48px;
+    border-radius: 12px;
+  }
+
+  /* ---- 6. Clean Mobile Capture Sheet (连拍弹窗同步升级) ---- */
+  #capture-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 20px;
+    padding: 16px;
+  }
+
+  .capture-preview {
+    border-radius: 16px;
+    min-height: 160px;
+  }
+
+  .capture-controls {
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .capture-controls .btn {
+    min-height: 50px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+
+  /* ---- 7. Modal Dialogs ---- */
+  dialog {
+    width: calc(100vw - 24px);
+    border-radius: 20px;
+    padding: 20px;
+  }
+}
+
+@media (max-width: 680px) and (prefers-reduced-motion: reduce) {
+  .btn:not(:disabled):active {
+    transform: none;
+  }
+}

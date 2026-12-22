@@ -75,8 +75,22 @@ def validate(value):
     if not isinstance(policy,dict) or set(policy)-{
             'requirements','special_cases','criteria','source_text','template','slots','task_prompt',
             'word_min','word_max','word_penalty_cents','copying_limit','copying_penalty_cents','subcriteria',
-            'word_count_penalty_enabled','essay_prompt_template','summary_word_policy','summary_prompt_template'}:
+            'word_count_penalty_enabled','essay_prompt_template','shanghai_essay_caps','summary_word_policy','summary_prompt_template',
+            'points_rules','translation_evidence_first'}:
         raise ValueError('评分规则字段无效')
+    if 'points_rules' in policy:
+        import translation_points
+        if value['question_type']!='translation':
+            raise ValueError('逐点评分只用于中译英')
+        question=dict(scoring_mode='translation',source_text=policy['source_text'],points=cents_to_points(total))
+        if translation_points.definition(question,policy['points_rules'],validate=False,version=source.get('source_version'))!=value:
+            raise ValueError('评分档位与教师确认的细则不符')
+    if 'translation_evidence_first' in policy and (value['question_type']!='translation' or policy['translation_evidence_first'] is not True):
+        raise ValueError('扣分证据优先仅适用于中译英')
+    if 'shanghai_essay_caps' in policy and (policy['shanghai_essay_caps'] is not True or
+            value['question_type']!='essay' or dimensions!=dict(content=1000,language=1000,organization=500)
+            or (policy.get('word_min'),policy.get('word_max'))!=(120,150)):
+        raise ValueError('上海作文限分仅适用于120–150词、10+10+5分的作文')
     if not isinstance(policy.get('requirements',''),str) or len(policy.get('requirements',''))>10000:
         raise ValueError('评分要求无效')
     if not isinstance(policy.get('task_prompt',''),str) or len(policy.get('task_prompt',''))>4000:raise ValueError('写作题目无效')
@@ -239,6 +253,14 @@ def draft_for_question(question):
 
 def migrate(conn):
     """Caller owns the transaction. Additive and safe to roll back before commit."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS classroom_calls(
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, unit TEXT NOT NULL, signature TEXT NOT NULL, started_at TEXT NOT NULL,
+        raw TEXT, usage TEXT, PRIMARY KEY(task_id,kind,unit))""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS teacher_translations(
+        owner INTEGER NOT NULL, source TEXT NOT NULL, keyword TEXT NOT NULL,
+        answer TEXT NOT NULL, basis TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY(owner,source,keyword,answer))""")
     for table,columns in {
         'questions':(('scoring_standard_id','TEXT'),('scoring_standard_version','INTEGER'),
                      ('scoring_standard_revision','INTEGER NOT NULL DEFAULT 0')),
@@ -285,6 +307,40 @@ def load(conn,sid,version,owner):
     if record is None:
         abort(404,description='没有找到评分标准')
     return dto(record)
+
+
+def classroom_call(db,stamp,task_id,kind,unit,signature,send):
+    # Reserve the request before network I/O. A missing receipt never implies a free retry.
+    key=(task_id,kind,unit)
+    with db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        saved=conn.execute('SELECT signature,raw,usage FROM classroom_calls WHERE task_id=? AND kind=? AND unit=?',key).fetchone()
+        if saved:
+            if saved[0]!=signature or saved[1] is None:
+                raise ValueError('已有请求，参数变化或扣费状态未知，已暂停重发')
+            return saved[1],json.loads(saved[2])
+        reserve_call(conn,stamp,key,signature)
+    usage={}
+    try:
+        raw=send(usage)
+        if not isinstance(raw,str):raise ValueError()
+    except Exception:
+        raise ValueError('请求状态未知，已暂停该项，未自动重试') from None
+    with db() as conn:
+        conn.execute('UPDATE classroom_calls SET raw=?,usage=? WHERE task_id=? AND kind=? AND unit=?',
+                     (raw,canonical(usage),*key))
+    return raw,usage
+
+
+def reserve_call(conn,stamp,key,signature):
+    import os
+    if str(key[0])==os.getenv('TRANSLATION_ACCEPTANCE_TASK'):
+        limit={'rubric':3,'photo':23,'score':72}[key[1]]
+        count=conn.execute('SELECT count(*) FROM classroom_calls WHERE task_id=? AND kind=?',key[:2]).fetchone()[0]
+        if count>=limit:raise ValueError('本类调用已达验收预算上限')
+    if not conn.execute('INSERT OR IGNORE INTO classroom_calls(task_id,kind,unit,signature,started_at) VALUES(?,?,?,?,?)',
+                        (*key,signature,stamp())).rowcount:
+        raise ValueError('已登记该项，禁止重复请求')
 
 
 def register(app,db,row,stamp):
@@ -390,13 +446,77 @@ def register(app,db,row,stamp):
                 result['audit']=audit_translation_rubric(record['definition'])
             return jsonify(result)
 
+    def translation_question(conn,qid):
+        q=dict(row(conn,'questions',qid))
+        row(conn,'tasks',q['task_id'])
+        if q.get('scoring_mode')!='translation':abort(400,description='仅限中译英')
+        return q
+
+    @app.post('/api/questions/<int:qid>/points-draft')
+    def points_draft(qid):
+        import settings,translation_points
+        from scoring_snapshot import fingerprint
+        data=body(('rules','expected_revision','confirm_send'))
+        if data.get('confirm_send') is not True:abort(400,description='请先确认发送题目')
+        with db() as conn:
+            q=translation_question(conn,qid)
+            if q['scoring_standard_revision']!=data.get('expected_revision'):abort(409,description='请刷新评分版本')
+        rules=data.get('rules')
+        import translation_grading as tr
+        try:
+            total=tr.points_to_cents(q['points'])
+            if (not isinstance(rules,dict) or len(canonical(rules))>8000 or rules['mode'] not in ('practice','exam')
+                or not isinstance(rules['keyword'],str) or not isinstance(rules['instructions'],str)
+                or not isinstance(data.get('expected_revision'),int)):raise ValueError()
+            step=tr._integer(rules['step'],1,total)
+            if any(tr._integer(rules[k],0,total)%step for k in ('reverse','isolated','reserve','penalty')):raise ValueError()
+            if not rules['penalty'] or not rules['reserve'] or rules['reserve']%rules['penalty'] or total%step or total-rules['reserve']<step*(3 if rules['keyword'] else 1):raise ValueError()
+        except (ValueError,TypeError,KeyError):
+            abort(400,description='请核对预算、步长和指定词部分分后再起草')
+        config=settings.read_ai_review(db)
+        if not all(config.get(k) for k in ('api_key','model','base_url')):abort(409,description='请先配置评分模型')
+        prompt=translation_points.draft_prompt(q,rules)
+        def send(usage):
+            return settings._chat(config,None,prompt,timeout=60,response_metadata=usage,scoring=True).replace(config['api_key'],'[REDACTED]')
+        try:
+            with db() as conn:
+                saved=conn.execute("SELECT raw,usage FROM classroom_calls WHERE task_id=? AND kind='rubric' AND unit=?",
+                    (q['task_id'],str(qid))).fetchone()
+            if saved:
+                if not saved[0]:abort(409,description='原请求状态未知，已暂停重发')
+                raw,usage=saved[0],json.loads(saved[1])
+            else:
+                raw,usage=classroom_call(db,stamp,q['task_id'],'rubric',str(qid),fingerprint(prompt),send)
+            preview=translation_points.draft_preview(raw,q,rules)
+        except (KeyError,TypeError,ValueError) as error:
+            abort(409,description=str(error) if isinstance(error,ValueError) else '草稿结构异常，请手动填写')
+        return jsonify(**preview,usage=usage,reused=bool(saved))
+
+    @app.route('/api/questions/<int:qid>/personal-translations',methods=['GET','POST'])
+    def personal_translations(qid):
+        with db() as conn:
+            q=translation_question(conn,qid)
+            if request.method=='POST':
+                data=body(('answer','basis','keyword'))
+                if any(not isinstance(data.get(k),str) or len(data[k])>limit for k,limit in [('answer',4000),('basis',2000),('keyword',100)]):
+                    abort(400,description='请核对译文、适用条件和指定词')
+                answer,basis=data['answer'].strip(),data['basis'].strip()
+                if not answer or not basis:abort(400,description='请填写译文及适用依据')
+                keyword=data['keyword']
+                conn.execute('INSERT OR IGNORE INTO teacher_translations VALUES(?,?,?,?,?,?)',
+                    (owner(),q['source_text'],keyword.strip().casefold(),answer,basis,stamp()))
+            else:keyword=request.args.get('keyword','')
+            return jsonify(items=[dict(r) for r in conn.execute(
+                'SELECT answer,basis FROM teacher_translations WHERE owner=? AND source=? AND keyword=? ORDER BY created_at DESC LIMIT 30',
+                (owner(),q['source_text'],keyword.strip().casefold()))])
+
     @app.get('/api/questions/<int:qid>/scoring-standard')
     def question_scoring_standard(qid):
         with db() as conn:
             q=row(conn,'questions',qid)
             row(conn,'tasks',q['task_id'])
             standard=load(conn,q['scoring_standard_id'],q['scoring_standard_version'],owner()) if q.get('scoring_standard_id') else None
-            return jsonify(standard=standard,binding_revision=q.get('scoring_standard_revision',0),draft=draft_for_question(q),
+            return jsonify(standard=standard,requirements=q.get('translation_requirements',''),binding_revision=q.get('scoring_standard_revision',0),draft=draft_for_question(q),
                 template_revision=__import__('scoring_snapshot').fingerprint(standard['definition']['policy']['template']) if standard and standard['question_type']=='summary_cloze' else None)
 
     @app.post('/api/questions/<int:qid>/scoring-standard')
@@ -430,7 +550,9 @@ def register(app,db,row,stamp):
     def question_bind_classroom_standard(qid):
         """One-click publish & bind the latest classroom trial rubric (essay v3 / Shanghai summary A-F / translation v2)."""
         import practice_direct
-        value=body(('instructions','word_policy','expected_revision'))
+        value=body(('instructions','word_policy','expected_revision','points_rules','fusion'))
+        if type(value.get('fusion',False)) is not bool:
+            abort(400,description='请核对融合评分选项')
         instructions=value.get('instructions','')
         word_policy=value.get('word_policy','')
         if not isinstance(instructions,str) or len(instructions)>4000:
@@ -446,6 +568,8 @@ def register(app,db,row,stamp):
             kind='translation' if q.get('scoring_mode')=='translation' else q['kind']
             if kind not in ('essay','summary','translation'):
                 abort(400,description='一键课堂新版标准仅适用于作文、概要写作与中译英')
+            if kind=='translation' and 'points_rules' not in value:
+                abort(409,description='中译英请逐题确认评分细则，不能自动套用旧标准')
             eff=instructions.strip()
             if kind=='summary' and word_policy:
                 policy_labels=dict(
@@ -455,7 +579,13 @@ def register(app,db,row,stamp):
                 )
                 eff='\n'.join(part for part in (policy_labels[word_policy],eff) if part)
             try:
-                definition=practice_direct.definition(q,eff)
+                if 'points_rules' in value:
+                    import translation_points
+                    if 'expected_revision' not in value:abort(400,description='请先刷新评分版本')
+                    version=translation_points.VERSION if value.get('fusion') else translation_points.V2
+                    definition=translation_points.definition(q,value['points_rules'],version=version)
+                else:
+                    definition=practice_direct.definition(q,eff)
             except (ValueError,TypeError,KeyError) as error:
                 abort(400,description=str(error))
             sid='std_'+uuid4().hex
@@ -472,6 +602,8 @@ def register(app,db,row,stamp):
                 app.extensions['translation_publish_standard'](conn,q,standard)
             conn.execute("""UPDATE questions SET scoring_standard_id=?,scoring_standard_version=?,
               scoring_standard_revision=scoring_standard_revision+1 WHERE id=?""",(sid,1,qid))
-            return jsonify(standard=standard,binding_revision=q.get('scoring_standard_revision',0)+1)
+            recalculated=app.extensions['translation_reweight'](conn,qid) if 'points_rules' in value else 0
+            return jsonify(standard=standard,recalculated=recalculated,binding_revision=q.get('scoring_standard_revision',0)+1)
+
 
     app.extensions['scoring_endpoints']=set(app.view_functions)-before

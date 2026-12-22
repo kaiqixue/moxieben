@@ -221,6 +221,8 @@ def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
         family = set(reference - ENGLISH_FUNCTION_WORDS)
         for root in roots:
             family.update(_family(root))
+        if len(roots) == 1 and sum(w in _family(roots[0]) for w in words) > 1:
+            reasons.append('multiple_inflections')
         found = False
         for token in words:
             if token in family:
@@ -258,6 +260,27 @@ def detect_ocr_anomaly(transcript, question, *, peer_counts=None):
     if typo:
         return dict(is_ood=False,reasons=['possible_spelling'],severity='none')
     return clear
+
+def single_read_risk(text, question):
+    """Flag a plausible misread, never substitute the reference answer."""
+    answers = accepted(question)
+    if not answers or compare(text, answers[0], answers[1:], kind='grammar')['matched']:
+        return
+    word, target = text.lower(), answers[0].lower()
+    if word == target:
+        return
+    number = re.escape(str(question.get('number') or ''))
+    following = re.search(r'[（(]\s*'+number+r'\s*[)）]\s*_{2,}\s*([a-z]+)\b',
+                          question.get('context') or '', re.I)
+    if following and following[1].lower() == word:
+        return '识别文字与空格后的印刷词相同，请核对是否串入题干。'
+    if word in {'a '+target, 'an '+target, 'the '+target}:
+        return '答案前多出冠词，请核对是否有划掉的文字。'
+    if len(word) >= 8 and word.isalpha() and target in (word+'d', word+'ed'):
+        return '长词末尾可能被截断，请核对过去式或分词词尾。'
+    if word in {'why','where','when','what','which'} and target in {'why','where','when','what','which'}:
+        return '仅有一次识别，疑问词容易混读，请核对手写答案。'
+
 
 def flag_decision(decision, report):
     if not decision.get('uncertain') and report['reasons'] == ['rare_spelling']:

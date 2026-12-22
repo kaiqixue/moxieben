@@ -88,6 +88,20 @@ class TaskMaterialTests(unittest.TestCase):
         self.assertEqual(draft['questions'][1]['scoring_mode'], 'translation')
         self.assertEqual(draft['questions'][3]['writing_config']['word_max'], 60)
 
+    def test_summary_cloze_preserves_explicit_multiline_template_separately_from_directions(self):
+        template = 'The students {{s1}} together.\nThey {{s2}} confidence.'
+        text = ('概要填空（4分）\n阅读材料：The students worked together and gained confidence.\n'
+                '作答要求：Complete each blank in no more than 60 words.\n'
+                '填空模板：' + template + '\n参考答案：worked; gained')
+        for draft in (self.adapter.preview_text(text, 'summary_cloze'),
+                      self.adapter.preview_word(docx(text), 'practice.docx', 'summary_cloze')):
+            q, = draft['questions']
+            self.assertEqual(q['context'], template)
+            self.assertEqual(q['writing_config']['requirements'], 'Complete each blank in no more than 60 words.')
+            self.assertEqual(q['writing_config']['source_passage'], 'The students worked together and gained confidence.')
+            self.assertEqual(q['answer'], 'worked; gained')
+            self.assertNotIn(q['answer'], draft['passage'])
+
     def test_unknown_mixed_text_requires_teacher_classification_not_a_guessed_type(self):
         draft = self.adapter.preview_text('1. Explain this sentence.\n2. An unfamiliar task.', 'mixed')
         self.assertGreater(draft['unclassified_count'], 0)

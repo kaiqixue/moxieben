@@ -155,11 +155,11 @@ const TaskCreate = (() => {
 
   function footerHTML() {
     const hasScoring = typeof Scoring !== 'undefined' && Scoring.enabled();
-    const showAutoBind = hasScoring && ['summary', 'essay', 'translation', 'mixed'].includes(selected);
+    const showAutoBind = hasScoring && ['summary', 'essay', 'mixed'].includes(selected);
     return `<section class="card" id="tc-submit-bar">
       <div class="tc-footer">
         <div class="tc-footer-options">
-          ${showAutoBind ? '<label class="inline-check"><input id="auto-bind-classroom-standard" type="checkbox" checked>创建后自动启用新版课堂评分标准（上海概要 A–F / 作文三维定档 / 中译英分项）</label>' : ''}
+          ${showAutoBind ? '<label class="inline-check"><input id="auto-bind-classroom-standard" type="checkbox" checked>创建后自动启用新版课堂评分标准（上海概要 A–F / 作文三维定档）</label>' : ''}
           <label class="inline-check" id="word-confirmation" ${importedDraft ? '' : 'hidden'}><input id="word-confirmed" type="checkbox" ${importedDraft ? 'required' : ''}>我已核对自动导入的题型、题目材料、参考答案与分值</label>
           <span class="tiny muted">写作、概要与中译英的 AI 建议分须教师核对后才计入正式成绩。</span>
         </div>
@@ -213,7 +213,7 @@ const TaskCreate = (() => {
     importedDraft = false;
     mode = selected === 'mixed' ? 'word' : 'direct';
     $('#breadcrumb').textContent = '作业管理 / 新建作业';
-    $('#main').innerHTML = heading('新建作业', '选择题型后直接填写或导入试题；勾选班级可一步布置并自动启用新版课堂标准。', '<a class="btn" href="/assignments" data-nav>返回作业管理</a>') +
+    $('#main').innerHTML = heading('新建作业', '选择题型后直接填写或导入试题；勾选班级可一步布置。中译英须逐题确认评分细则，AI 建议需教师复核。', '<a class="btn" href="/assignments" data-nav>返回作业管理</a>') +
       `<div class="tc-shell"><div class="tc-type-bar" id="task-type-cards" role="tablist" aria-label="选择作业题型">${Object.entries(types).map(([id, v]) => `<button type="button" class="tc-type-pill" data-task-type="${id}" aria-pressed="false"><span>${v[0]}</span><small>${v[1]}</small></button>`).join('')}</div><form id="new-task-form"><div id="task-create-classes-slot"></div><div id="task-create-content"></div></form></div>`;
     choose(selected, true);
   }

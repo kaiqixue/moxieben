@@ -195,6 +195,9 @@ def register(app, db, row, stamp, detail):
         if not record:
             return None
         result = json.loads(record['result_json'])
+        if result.get('unit_judgments'):
+            from translation_points import flag_conflicts
+            flag_conflicts(result)
         metadata=json.loads(record['provider_metadata'])
         for key in ('model_name','model_version','prompt_version','rubric_version'):
             result.setdefault(key,metadata.get(key,'unreported'))
@@ -235,7 +238,7 @@ def register(app, db, row, stamp, detail):
                 student_answer=review['transcript'], confirmed_blank=bool(review['confirmed_blank']), revision=review['translation_revision'],
                 rubric=rubric_dto(rubric), ai_result=ai, latest_attempt=run_dto(conn,last,sub,q,review,rubric),
                 teacher_confirmation=json.loads(review['translation_meta']) if review['confirmed'] else None,
-                final_score=review['score_override'] if review['confirmed'] else None, status=status))
+                final_score=review['score_override'] if review['confirmed'] else None, status=status, allow_total_only=True))
             if app.config.get('SCORE_V2_ENABLED'):
                 output[-1]['current_input_hash']=app.extensions['scoring_current_hash'](conn,q,review)
             output[-1]['score_v2']=contract_question(conn,sid,q['id'],output[-1],run=dict(last) if last else None)
@@ -304,6 +307,11 @@ def register(app, db, row, stamp, detail):
         events=[dict(e) for e in conn.execute(
             'SELECT * FROM review_events WHERE submission_id=? AND question_id=? ORDER BY id DESC',(sid,qid))]
         confirmation=contract.matching_confirmation(events,review,'translation')
+        if run and run['state']=='succeeded':
+            from translation_points import flag_conflicts
+            result=json.loads(run['result_json'])
+            if flag_conflicts(result):
+                run=dict(run,result_json=dumps(result))
         return contract.project_translation(q,review,run=run,view=legacy,confirmation=confirmation)
 
     @app.get('/api/submissions/<int:sid>/translation')
@@ -470,6 +478,13 @@ def register(app, db, row, stamp, detail):
         criteria=value.get('criteria',value.get('final_criteria'))
         components=value.get('components',value.get('final_components'))
         score=value.get('score',value.get('final_score'))
+        if value.get('total_only') is True:
+            if set(value)-{'action','total_only','score','reason','request_key','expected_revision'}:
+                raise ValueError()
+            amount=cents(score)
+            if not 0<=amount<=rubric['max_points_cents']:
+                raise ValueError()
+            return dict(suggested_score=amount/100,total_only=True,teacher_override=True)
         if not isinstance(criteria,list) or not isinstance(components,dict):
             raise ValueError()
         by_id={c['criterion_id']:c for c in criteria}
@@ -568,11 +583,15 @@ def register(app, db, row, stamp, detail):
                 if not rubric or rubric['question_hash']!=digest(qsnapshot(q)):
                     abort(409,description='请先发布当前题目的有效细则。')
                 if action=='adopt':
-                    ai=conn.execute('SELECT * FROM translation_ai_runs WHERE id=? AND submission_id=? AND question_id=?',
-                                    (value.get('ai_run_id'),sid,qid)).fetchone()
+                    from scoring_workflow import check_adoption
+                    ai=conn.execute('SELECT * FROM translation_ai_runs WHERE submission_id=? AND question_id=? ORDER BY id DESC LIMIT 1',
+                                    (sid,qid)).fetchone()
+                    if not ai or ai['id']!=value.get('ai_run_id') or ai['state']!='succeeded':
+                        abort(409,description='最新建议已变化，请刷新后核对。')
                     result=run_dto(conn,ai,sub,q,review,rubric)
                     if not result or not result.get('can_adopt'):
                         abort(409,description='建议已过期或需人工核查。')
+                    check_adoption(conn,sid,qid,result)
                     saved_result=json.loads(ai['result_json'])
                     core_input={k:saved_result[k] for k in ('criteria_results','errors','feedback','confidence_level')}
                     result=score_response(core_input,json.loads(rubric['criteria_json']),review['transcript'],q['source_text'])
@@ -583,14 +602,20 @@ def register(app, db, row, stamp, detail):
                     try:
                         result=manual_result(value,json.loads(rubric['criteria_json']),review['transcript'],q['source_text'])
                     except (ValueError,KeyError,TypeError):
+                        if value.get('total_only') is True:
+                            abort(400,description='请只填写有效总分，不能超过满分，最多两位小数。')
                         abort(400,description='请核对每项预算、四维合计与总分；裁量分须填写理由。')
                     source_ai=None
                 score=result['suggested_score']
                 confirmed=True
-                meta=dict(final_score=score,final_components={k:result[k+'_score'] for k in ('semantic','completeness','grammar','expression')},
-                          final_criteria=result['criteria_results'],final_errors=result['errors'],feedback=result['feedback'],
+                meta=dict(final_score=score,
                           source_ai_run_id=source_ai,rubric_id=rubric['id'],actor_id=getattr(g,'teacher_id',None),
                           confirmed_at=stamp(),answer_hash=digest(review['transcript']),teacher_override=result.get('teacher_override',False))
+                if result.get('total_only'):
+                    meta['total_only']=True
+                else:
+                    meta.update(final_components={k:result[k+'_score'] for k in ('semantic','completeness','grammar','expression')},
+                                final_criteria=result['criteria_results'],final_errors=result['errors'],feedback=result['feedback'])
             conn.execute('''UPDATE reviews SET transcript=?,confirmed_blank=?,confirmed=?,teacher_edited=1,score_override=?,
                 translation_meta=?,translation_revision=translation_revision+1,reason=? WHERE submission_id=? AND question_id=?''',
                 (transcript,blank,int(confirmed),score,dumps(meta),reason,sid,qid))

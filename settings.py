@@ -183,7 +183,7 @@ def task_prefers_vlm(conn, task_id):
     )
 
 
-def recognize_selected(db, path, local_recognize, *, layout_detection=True, prefer_vlm=False):
+def recognize_selected(db, path, local_recognize, *, layout_detection=True, prefer_vlm=False, resume_only=False):
     config = read_settings(db)
     provider = config['provider']
     if provider == 'auto':
@@ -195,6 +195,10 @@ def recognize_selected(db, path, local_recognize, *, layout_detection=True, pref
             provider = 'vlm_direct' if has_vlm else ('paddle_cloud' if has_paddle else ('openai_compatible' if has_openai else 'local'))
         else:
             provider = 'paddle_cloud' if has_paddle else ('vlm_direct' if has_vlm else ('openai_compatible' if has_openai else 'local'))
+    if resume_only:
+        if provider != 'paddle_cloud':
+            raise RecognitionError('当前服务不支持取回 PaddleOCR 原任务，未重新提交。')
+        config = dict(config, resume_only=True)
     if provider == 'local':
         if has_app_context() and current_app.config.get('PRODUCTION_MODE'):
             raise RecognitionError('OCR 与 AI 视觉服务均未配置完整，请先在设置中补充凭据。')

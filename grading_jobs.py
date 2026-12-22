@@ -613,6 +613,9 @@ class GradingJobs:
         ids = json.loads(job['grade_ids'])
         cursor = job['grade_cursor']
         if cursor == len(ids):
+            if json.loads(job['options']).get('missing_only'):
+                self.save(job, state='done', completed=cursor, message='已用保存的识别结果补批，请核对成绩。')
+                return
             is_pure_writing_ai = False
             if ids:
                 with self.db() as conn:
@@ -623,6 +626,10 @@ class GradingJobs:
                     if q_rows and all(r['scoring_mode'] == 'translation' or r['kind'] in ('essay', 'summary') for r in q_rows):
                         is_pure_writing_ai = True
             if is_pure_writing_ai and self.app.extensions.get('classroom_photo_transcribe'):
+                if json.loads(job['options']).get('manual_transcription'):
+                    self.save(job, state='done', completed=cursor,
+                              message='照片已保存，自动图片复核未开启。请在成绩页点击「批量识图转写照片」。')
+                    return
                 if json.loads(job['options']).get('capture_id'):
                     # The next photo batch may already own the assignment lock.
                     # Score only this batch's transcribed submissions, never the whole roster.
@@ -673,6 +680,12 @@ class GradingJobs:
         transcribe = self.app.extensions.get('classroom_photo_transcribe') if is_pure_writing_ai else None
         if transcribe:
             res = transcribe(sid)
+            if res.get('skipped') == 'manual_required':
+                options=json.loads(job['options'])
+                options['manual_transcription']=True
+                self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids),
+                          options=json.dumps(options), message='照片已保存，待教师确认转写。')
+                return
             if res.get('error'):
                 self.error(job, f"手写照片识图转写未完成（{res['error']}），原图已保留，可在成绩页重试。", submission_id=sid)
             self.save(job, grade_cursor=cursor+1, completed=cursor+1, total=len(ids), errors=job['errors'],

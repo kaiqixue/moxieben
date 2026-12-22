@@ -155,6 +155,24 @@ class AnswerCardTests(unittest.TestCase):
         self.assertFalse(result['is_final'])
         self.assertTrue(all(not r['confirmed'] for r in result['reviews']))
 
+    def test_printed_lines_and_ambiguous_neighbor_do_not_invent_grades(self):
+        sid=self.submission(self.task())
+        self.seed(self.upload(sid).json['id'],['1. when ___','2.','3. What','___'])
+        crop={'blocks':[{'id':0,'text':'2. What\n3. What','box':[10,10,200,50]}]}
+        with patch('settings.recognize_selected',return_value=crop):
+            result=self.post(f'/api/submissions/{sid}/auto-grade',{}).json
+        self.assertEqual([r['score'] for r in result['reviews']], [1,None,1])
+        self.assertIn('相邻题',result['reviews'][1]['auto_result']['reason'])
+
+    def test_pending_cloud_crop_does_not_resubmit_the_entire_page(self):
+        from settings import RecognitionError
+        sid=self.submission(self.task(1))
+        self.seed(self.upload(sid).json['id'],['1. _____'])
+        with patch('settings.recognize_selected',side_effect=RecognitionError('等待任务超时')) as cloud:
+            result=self.post(f'/api/submissions/{sid}/auto-grade',{}).json
+        self.assertEqual(cloud.call_count,1)
+        self.assertIsNone(result['score'])
+
     def test_missing_card_number_can_use_local_crop_and_saved_region_evidence(self):
         task=self.task(1);sid=self.submission(task);page=self.upload(sid).json
         self.seed(page['id'],['1. _____'])

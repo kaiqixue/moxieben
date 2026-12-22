@@ -19,6 +19,7 @@ HEADINGS = {
 REFERENCE = re.compile(r'^(?:参考译文|参考答案|标准答案|参考范文|参考版本|范文|译文|答案|reference(?: answer| translation)?|sample answer)\s*[:：]\s*(.*)$', re.I)
 SOURCE = re.compile(r'^(?:阅读材料|原文材料|原文|source passage|source material)\s*[:：]\s*(.*)$', re.I)
 REQUIREMENTS = re.compile(r'^(?:写作要求|题目要求|作答要求|要求|题目|写作题目|requirements?|prompt)\s*[:：]\s*(.*)$', re.I)
+TEMPLATE = re.compile(r'^(?:填空模板|cloze template)\s*[:：]\s*(.*)$', re.I)
 
 
 def check_type(value):
@@ -63,7 +64,7 @@ def chunks(lines):
 
 
 def fields(lines):
-    output = dict(prompt=[], source=[], requirements=[], references=[])
+    output = dict(prompt=[], source=[], requirements=[], template=[], references=[])
     target = 'prompt'
     for line in lines:
         match = REFERENCE.fullmatch(line)
@@ -79,6 +80,11 @@ def fields(lines):
         match = REQUIREMENTS.fullmatch(line)
         if match:
             target = 'requirements'
+            output[target].append(match[1])
+            continue
+        match = TEMPLATE.fullmatch(line)
+        if match:
+            target = 'template'
             output[target].append(match[1])
             continue
         if target == 'reference':
@@ -114,6 +120,8 @@ def question_from(lines, kind, title, index, default_points=1):
     elif kind in WRITING_KINDS:
         requirements = data['requirements'] or data['prompt']
         q['context'] = requirements or data['source']
+        if kind == 'summary_cloze' and data['template']:
+            q['context'] = data['template']
         q['writing_config'] = writing_config(requirements, data['source'])
     else:
         q['kind'] = 'unclassified'
@@ -259,7 +267,7 @@ def preview_paragraphs(paragraphs, task_type, filename, answers=None, raw=None, 
     for line in paragraphs:
         if REFERENCE.fullmatch(line):
             in_reference = True
-        elif heading(line) or NUMBERED_LINE.fullmatch(line) or SOURCE.fullmatch(line) or REQUIREMENTS.fullmatch(line):
+        elif heading(line) or NUMBERED_LINE.fullmatch(line) or SOURCE.fullmatch(line) or REQUIREMENTS.fullmatch(line) or TEMPLATE.fullmatch(line):
             in_reference = False
         if not in_reference:
             prompt_lines.append(line)

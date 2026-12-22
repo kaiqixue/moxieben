@@ -218,7 +218,7 @@ def _collect_work_by_owner(conn, submission_summaries, since):
     for table, time_column in (('batch_photos', 'updated_at'), ('grading_jobs', 'updated_at'),
                                ('practice_sessions', 'created_at'), ('submissions', 'updated_at'),
                                ('practice_feedback', 'created_at'),
-                               ('submission_feedback', 'created_at')):
+                               ('submission_feedback', 'created_at'), ('site_feedback','created_at')):
         if _has_table(conn, table):
             for r in conn.execute(f'SELECT owner_id,MAX({time_column}) AS at FROM {table} GROUP BY owner_id'):
                 touch(r['owner_id'], r['at'])
@@ -314,6 +314,39 @@ def _teacher_config_summary(conn, uid):
 
 
 def register(app, db, stamp, submission_summaries):
+    with db() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS site_feedback(
+            id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id),
+            message TEXT NOT NULL,page TEXT NOT NULL,created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',admin_note TEXT NOT NULL DEFAULT '',
+            resolved_at TEXT,resolved_by INTEGER REFERENCES users(id))""")
+
+    @app.route('/api/site-feedback', methods=['GET','POST'])
+    @app.patch('/api/site-feedback/<int:fid>')
+    def site_feedback(fid=None):
+        with db() as conn:
+            if request.method=='GET':
+                rows=conn.execute('SELECT id,message,page,status,created_at FROM site_feedback WHERE owner_id=? ORDER BY id DESC LIMIT 50',(g.teacher_id,))
+                return jsonify(items=[dict(r) for r in rows])
+            data=request.get_json(silent=True)
+            if not isinstance(data,dict) or set(data)!=({'message'} if fid is not None else {'message','page'}):
+                abort(400,description='反馈字段无效')
+            msg=data['message']
+            if not isinstance(msg,str) or not msg.strip() or len(msg)>2000:
+                abort(400,description='请填写 2000 字以内的反馈')
+            if fid is not None:
+                changed=conn.execute("UPDATE site_feedback SET message=? WHERE id=? AND owner_id=? AND status='open'",
+                                     (msg.strip(),fid,g.teacher_id))
+                if not changed.rowcount:
+                    abort(409,description='反馈已处理或不存在，请重新查看。')
+                return jsonify(id=fid)
+            page=data['page']
+            if page not in ('工作台','班级管理','作业管理','新建作业','上传照片','成绩复核','识别与归属','讲评','答卷详情','单独批改','设置','其他页面'):
+                abort(400,description='反馈页面无效')
+            row=conn.execute('INSERT INTO site_feedback(owner_id,message,page,created_at) VALUES(?,?,?,?)',
+                             (g.teacher_id,msg.strip(),page,stamp()))
+            return jsonify(id=row.lastrowid),201
+
     before = set(app.view_functions)
 
     @app.get('/admin')
@@ -393,7 +426,7 @@ def register(app, db, stamp, submission_summaries):
             ocr, _ = _collect_ocr_by_owner(conn)
 
             fb_total = fb_open = fb_progress = fb_resolved = 0
-            for tbl in ('practice_feedback', 'submission_feedback'):
+            for tbl in ('practice_feedback', 'submission_feedback', 'site_feedback'):
                 if _has_table(conn, tbl):
                     for r in conn.execute(f'SELECT status,COUNT(*) AS c FROM {tbl} GROUP BY status'):
                         fb_total += r['c']
@@ -481,7 +514,7 @@ def register(app, db, stamp, submission_summaries):
             _, ocr_by_owner = _collect_ocr_by_owner(conn)
 
             fb_by_owner = {}
-            for tbl in ('practice_feedback', 'submission_feedback'):
+            for tbl in ('practice_feedback', 'submission_feedback', 'site_feedback'):
                 if _has_table(conn, tbl):
                     for r in conn.execute(f'SELECT owner_id,status,COUNT(*) AS c FROM {tbl} GROUP BY owner_id,status'):
                         entry = fb_by_owner.setdefault(r['owner_id'], dict(total=0, open=0))
@@ -722,6 +755,10 @@ def register(app, db, stamp, submission_summaries):
                 f'FROM submission_feedback f JOIN users u ON u.id=f.owner_id {where} ORDER BY f.id DESC LIMIT ?',
                 'classroom',
             ))
+        items.extend(collect(
+            f"SELECT f.id,f.owner_id,f.category,f.message,f.status,f.admin_note,f.resolved_at,f.created_at,NULL AS teacher_score_cents,json_object('kind',f.page) AS context_json,"
+            f"u.name AS teacher_name,u.email AS teacher_email FROM (SELECT *, 'ui_or_feature' AS category FROM site_feedback) f "
+            f"JOIN users u ON u.id=f.owner_id {where} ORDER BY f.id DESC LIMIT ?", 'site'))
         items.sort(key=lambda x: (x['created_at'] or '', x['id']), reverse=True)
         return items[:limit]
 
@@ -737,9 +774,10 @@ def register(app, db, stamp, submission_summaries):
         if not isinstance(data, dict) or not data or set(data) - {'status', 'admin_note', 'source'}:
             abort(400, description='请提供状态或处理备注')
         src = data.get('source', 'practice')
-        if src not in ('practice', 'classroom'):
+        tables={'practice':'practice_feedback','classroom':'submission_feedback','site':'site_feedback'}
+        if not isinstance(src,str) or src not in tables:
             abort(400, description='无效的反馈来源')
-        tbl = 'practice_feedback' if src == 'practice' else 'submission_feedback'
+        tbl = tables[src]
         with db() as conn:
             if not _has_table(conn, tbl):
                 abort(404)

@@ -116,6 +116,20 @@ class TranslationWorkflowTests(unittest.TestCase):
         self.assertEqual(q['latest_attempt']['state'],'failed')
         self.assertIsNone(q['ai_result'])
 
+    def test_total_only_does_not_invent_components(self):
+        q=self.dto()
+        path=f'/api/submissions/{self.sid}/reviews/{self.qid}/translation-confirm'
+        payload=dict(action='manual',expected_revision=q['revision'],total_only=True,request_key='only',score=2.5)
+        for bad in (-1,q['points']+1,True,1.111,None):
+            self.assertEqual(self.post(path,dict(payload,score=bad)).status_code,400)
+        self.assertEqual(self.post(path,dict(payload,criteria=[])).status_code,400)
+        self.assertEqual(self.post(path,payload).status_code,200)
+        confirmed=self.dto()['teacher_confirmation']
+        self.assertEqual(confirmed['final_score'],2.5)
+        self.assertNotIn('final_components',confirmed)
+        self.assertNotIn('final_criteria',confirmed)
+        self.assertEqual(self.post(path,dict(payload,request_key='old',score=0)).status_code,409)
+
     def test_manual_accounting_and_explicit_reopen(self):
         q=self.dto()
         base={'action':'manual','request_key':'manual1','expected_revision':q['revision'],

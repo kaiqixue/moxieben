@@ -470,6 +470,7 @@ class TenantIsolationTests(unittest.TestCase):
             conn.execute("UPDATE batch_photos SET status='identified',blocks=? WHERE id=?",
                          ('[{"id":0,"text":"学号：1001 姓名：测试学生","box":[0,0,99,20]}]', pid))
         self.assertEqual(self.post(self.b, f'/api/assignments/{assignment}/photos/match', {}).status_code, 404)
+        self.assertEqual(self.post(self.b, f'/api/assignments/{assignment}/grade-missing', {}).status_code, 404)
         with patch('settings.recognize_selected', side_effect=AssertionError('unexpected OCR')):
             result = self.post(self.a, f'/api/assignments/{assignment}/photos/match', {})
         self.assertEqual(result.status_code, 200)
@@ -616,3 +617,20 @@ class TenantIsolationTests(unittest.TestCase):
         image_response = self.b.get(f'/api/batch-photos/{b_photo}/image')
         self.assertEqual(image_response.status_code, 200)
         image_response.close()
+
+    def test_concurrent_same_named_classes_remain_private(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        start=Barrier(2)
+        def create(client):
+            start.wait(timeout=5)
+            response=self.post(client,'/api/classes',{'name':'同名测试班'})
+            self.assertEqual(response.status_code,201)
+            return response.json['id']
+        with ThreadPoolExecutor(2) as pool:
+            first,second=pool.map(create,(self.a,self.b))
+        self.assertNotEqual(first,second)
+        for client,own,other in ((self.a,first,second),(self.b,second,first)):
+            self.assertEqual([c['id'] for c in client.get('/api/classes').json['classes']],[own])
+            self.assertEqual(client.patch(f'/api/classes/{other}',json={'name':'误改'},
+                headers={'X-CSRF-Token':self.token(client)}).status_code,404)

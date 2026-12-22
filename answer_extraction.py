@@ -127,6 +127,9 @@ def card_candidates(questions, pages):
     for n, values in found.items():
         item = values[0]
         item['transcript'] = ' '.join(item['transcript'].split())
+        if by_number[n].get('kind') == 'grammar':
+            # OCR sometimes emits the rest of the printed answer line as a separate token.
+            item['transcript'] = re.sub(r'(?<=[A-Za-z]) [_＿]{3,}$', '', item['transcript'])
         if len(values) == 1 and item['transcript'] and not re.search(r'[_＿]', item['transcript']):
             result.append(item)
     return result

@@ -86,8 +86,14 @@ class PaddleCloudTests(unittest.TestCase):
         import paddle_cloud, requests
         submitted=self.response({'data':{'jobId':'j'}})
         done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})
-        for posts,gets in [([requests.Timeout(),submitted],[done,self.result()]),
-                           ([submitted],[requests.ReadTimeout(),done,self.result()]),
+        with patch('paddle_cloud.requests.post',side_effect=requests.Timeout()) as post:
+            with self.assertRaisesRegex(ValueError,'未自动重复提交'):
+                paddle_cloud.recognize(self.path,self.config)
+            post.assert_called_once()
+            with self.assertRaisesRegex(ValueError,'未找到匹配'):
+                paddle_cloud.recognize(self.path,dict(self.config,resume_only=True))
+            post.assert_called_once()
+        for posts,gets in [([submitted],[requests.ReadTimeout(),done,self.result()]),
                            ([submitted],[done,requests.ReadTimeout(),self.result()])]:
             with self.subTest(attempts=len(posts)),patch('paddle_cloud.time.sleep') as wait,patch(
                     'paddle_cloud.requests.post',side_effect=posts) as post,patch('paddle_cloud.requests.get',side_effect=gets):
@@ -333,7 +339,7 @@ class PaddleCloudTests(unittest.TestCase):
                     paddle_cloud.recognize(big_path, self.config, db=db)
             res2 = paddle_cloud.recognize(big_path, self.config, db=db)
             res_stay = paddle_cloud.recognize(stay_path, self.config, db=db)
-            res_small = paddle_cloud.recognize(self.path, self.config, db=db)
+            res_small = paddle_cloud.recognize(self.path, dict(self.config,resume_only=True), db=db)
         self.assertEqual(post_calls.call_count, 3)
         self.assertEqual(res2['job_id'], 'job-v2')
         self.assertEqual(res_stay['job_id'], 'job-stay')

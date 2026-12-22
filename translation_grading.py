@@ -466,6 +466,9 @@ def response_schema_v2(definition):
 
 
 def prompt_v2(question,definition,answer):
+    if 'points_rules' in definition.get('policy',{}):
+        import translation_points
+        return translation_points.prompt(question,definition,answer)
     import practice_direct
     if practice_direct.matches(definition):return practice_direct.prompt(question,definition,answer)
     data=dict(source_text=question['source_text'],reference_translation=question['answer'],
@@ -627,6 +630,9 @@ def _question_overlap_dedup(definition,criteria,normalized,errors,units=()):
 
 
 def score_v2_response(value,definition,answer,source):
+    if 'points_rules' in definition.get('policy',{}):
+        import translation_points
+        return translation_points.score(value,definition,answer,source)
     import practice_direct
     if practice_direct.matches(definition):
         if definition['policy']['source_text']!=source:raise ValueError('标准原文与题目不一致')

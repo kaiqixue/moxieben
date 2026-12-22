@@ -447,7 +447,7 @@ def create_app(config=None):
                 return redirect('/admin')
             if not getattr(g, 'teacher_id', None):
                 fail('此账号不能进入教学工作台。', 403)
-            enabled = {'index', 'teacher_session', 'list_classes', 'create_class', 'get_class', 'update_class',
+            enabled = {'index', 'teacher_session', 'site_feedback', 'list_classes', 'create_class', 'get_class', 'update_class',
                        'list_tasks', 'import_word', 'import_task_text', 'new_task', 'get_task', 'save_paper_mapping', 'new_submission', 'upload', 'create_assignments',
                        'get_writing','save_writing_points','save_writing_anchors','grade_writing','confirm_writing','undo_writing',
                        'create_member', 'update_member', 'transfer_member', 'import_members',
@@ -459,7 +459,7 @@ def create_app(config=None):
                        'list_batch_photos', 'batch_photo_detail', 'batch_photo_image',
                        'match_batch_photos', 'exclude_photo', 'identify_batch_photo',
                        'confirm_batch_photo', 'reassign_photo', 'review_photo_identity', 'retry_photo_identity', 'identity_review_image', 'get_image', 'page_preview',
-                       'assignment_attention', 'task_attention', 'save_review', 'undo_quick_review',
+                       'assignment_attention', 'grade_missing', 'task_attention', 'save_review', 'undo_quick_review',
                        'suggestions', 'extract_answers', 'acknowledge_page', 'report', 'history',
                        'get_grading_job', 'latest_grading_job', 'start_grading_job', 'process_photo',
                        'submission_job', 'start_submission_job', 'resume_grading_job', 'auto_grade', 'start_ai_review_job', 'start_identity_review_job',

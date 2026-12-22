@@ -152,6 +152,22 @@ class PlatformAdminTests(unittest.TestCase):
         self.assertEqual(self.admin.get('/api/practice').status_code, 403)
         self.assertEqual(self.admin.get('/api/tasks').status_code, 403)
 
+    def test_site_feedback_owner_and_admin(self):
+        url='/api/site-feedback'
+        self.assertEqual(self.app.test_client().get(url).status_code,401)
+        self.assertEqual(self._post(self.teacher_a,url,dict(page='工作台',message=' ')).status_code,400)
+        r=self._post(self.teacher_a,url,dict(page='工作台',message='换个位置'))
+        self.assertEqual(r.status_code,201)
+        path=url+'/'+str(r.json['id'])
+        self.assertFalse(self.teacher_b.get(url).json['items'])
+        self.assertEqual(self._patch(self.teacher_b,path,dict(message='改写')).status_code,409)
+        self.assertEqual(self._patch(self.teacher_a,path,dict(message='按钮太小')).status_code,200)
+        item=self.admin.get('/api/admin/feedback?category=ui_or_feature').json['items'][0]
+        self.assertEqual((item['source'],item['message'],item['context']['kind']),('site','按钮太小','工作台'))
+        self.assertEqual(self._patch(self.admin,'/api/admin/feedback/'+str(item['id']),dict(source='site',status='resolved',admin_note='内部')).status_code,200)
+        self.assertNotIn('admin_note',self.teacher_a.get(url).json['items'][0])
+        self.assertEqual(self._patch(self.teacher_a,path,dict(message='再改')).status_code,409)
+
     def test_overview_teachers_spot_check_feedback_triage_export_and_no_secret_leak(self):
         # Save teacher A AI config with a secret key to verify admin NEVER sees the plaintext key.
         with closing(sqlite3.connect(self.db_path)) as conn, conn:

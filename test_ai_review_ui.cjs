@@ -228,3 +228,33 @@ Promise.all([checkVariant({already_exists:true,affected_count:0},/已在可接�
   assert.match(toasts[0],/导入 3 名学生/);
   console.log('PASS: quick-create class excel/csv preview, retry reuse, and import');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Exercise the actual keyboard handler with a pending queue item, without saving a real grade.
+{
+  let keydown, dirty=false, modal=false;
+  const clicks=[];
+  const ctx=vm.createContext({
+    document:{addEventListener:(_,fn)=>{keydown=fn;}},
+    state:{submission:{id:8},activeQuestion:9},attentionContext:{},attentionLoadError:'',
+    attentionQueue:{items:[{submission_id:8,question_id:9}]},
+    isGrading:()=>false,hasDirty:()=>dirty,
+    $:s=>s.startsWith('dialog')?modal:{closest:()=>true,click:()=>clicks.push(s)}
+  });
+  const start=appSource.indexOf("document.addEventListener('keydown', event =>");
+  vm.runInContext(appSource.slice(start,appSource.indexOf('let drag = null',start)),ctx);
+  const press=(key,props={})=>keydown({key,preventDefault(){},target:{closest:()=>false},...props});
+  for(const key of ['1','2','3'])press(key);
+  assert.deepEqual(clicks.map(x=>x.match(/data-action="([^"]+)"/)[1]),['quick-correct','quick-incorrect','defer-review']);
+  press('1',{repeat:true});press('1',{target:{closest:()=>true}});
+  dirty=true;press('2');dirty=false;modal=true;press('1');modal=false;
+  ctx.state.busy=true;press('1');ctx.state.busy=false;ctx.attentionQueue.items=[];press('2');
+  assert.equal(clicks.length,3);
+  console.log('PASS: queue shortcuts and blocked edits');
+}
+{
+  const src=fs.readFileSync('static/classes.js','utf8');
+  const hint=vm.runInNewContext('('+src.slice(src.indexOf('function identityNameHint('),src.indexOf('function identityDifferenceHTML('))+')');
+  assert.ok(hint({name:'林小川',observed_name:'木木小川'}));
+  assert.equal(hint({name:'林小川',observed_name:'林小川'}),'');
+  assert.equal(hint({name:'林小川',observed_name:'李大川'}),'');
+}

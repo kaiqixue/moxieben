@@ -11,6 +11,26 @@ from ocr_anomaly import reread_blocker
 
 
 class GrammarPhase2Tests(unittest.TestCase):
+    def test_single_read_risks_do_not_rewrite_answers(self):
+        for actual, answer in [('where','when'),('they','when'),('the included','included'),
+                               ('recognize','recognized')]:
+            q = dict(kind='grammar',number=2,answer=answer,context='time (2) ____ they left')
+            d = machine_decision(dict(transcript=actual), {}, q, 'existing_ocr')
+            self.assertTrue(d['uncertain'],actual)
+            self.assertEqual(d['transcript'],actual)
+            q['variants']=[actual]
+            self.assertFalse(machine_decision(dict(transcript=actual), {}, q, 'existing_ocr')['uncertain'])
+
+    def test_region_only_function_word_mismatch_needs_review(self):
+        q = dict(kind='grammar', answer='until', variants=['till'])
+        def decision(text, **kwargs):
+            return machine_decision(dict(transcript=text), {}, q, 'region_supplementary_ocr', **kwargs)
+        self.assertTrue(decision('with')['uncertain'])
+        self.assertFalse(decision('until')['uncertain'])
+        self.assertFalse(decision('till')['uncertain'])
+        self.assertFalse(decision('with', check_anomaly=False)['uncertain'])
+        self.assertFalse(machine_decision(dict(transcript='with'), {}, q, 'existing_ocr')['uncertain'])
+
     def setUp(self):
         self.q = dict(kind='grammar', question_id=1, number=5, hint='adopt',
                       answer='have adopted', context='(5) ____ (adopt) the word diversity')
@@ -48,7 +68,8 @@ class GrammarPhase2Tests(unittest.TestCase):
                 ('favor', 'is favored', 'favored is a kind of code'), ('', 'until', 'lunch'),
                 ('', 'why', 'hu'), ('make', 'making', 'maturity'),
                 ('incorporate', 'incorporated', 'in the 1990s'),
-                ('favor', 'is favored', 'foster favored'), ('', 'until', 'anti')]:
+                ('favor', 'is favored', 'foster favored'), ('', 'until', 'anti'),
+                ('make', 'making', 'makes making'), ('make', 'making', 'makes make')]:
             with self.subTest(text=text):
                 q = dict(kind='grammar', hint=hint, answer=answer)
                 self.assertFalse(compare(text, answer, [], kind='grammar')['matched'])

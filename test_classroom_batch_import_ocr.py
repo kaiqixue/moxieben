@@ -43,12 +43,12 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
         self.db_path = Path(self.tmp.name) / 'dictation.sqlite3'
         self.teacher = self._register_teacher('林老师', 'lin@school.test', 'TeacherPass123')
 
-    def _mock_ai(self):
+    def _mock_ai(self, enabled=True):
         return patch(
             'settings.read_ai_review',
             return_value=dict(
                 settings.AI_DEFAULTS,
-                enabled=True,
+                enabled=enabled,
                 base_url='https://mock.invalid/v1',
                 model='deepseek-flash',
                 api_key='mock-key',
@@ -201,7 +201,7 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db_path)) as conn, conn:
             conn.execute(
                 "INSERT INTO pages(submission_id,original,image,width,height,status,error,blocks,created_at,needs_review,answer_layout) "
-                "VALUES(?,?,?,?,?,'done','','[]','2026-12-11T00:00:00+00:00',0,'auto')",
+                "VALUES(?,?,?,?,?,'uploaded','','[]','2026-12-11T00:00:00+00:00',1,'auto')",
                 (sid1, img_name, img_name, 160, 120),
             )
             # Give sid2 raw unverified text without teacher_edited or classroom_photo_transcription
@@ -210,6 +210,9 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
                 ('Raw unverified dictation text', sid2, qid),
             )
 
+        def roster_state():
+            return self.teacher.get(f'/api/assignments/{aid}').json['students'][0]['state']
+        self.assertEqual(roster_state(), 'ocr_pending')
         # Before photo OCR, overview shows 1 photo pending OCR
         ov_before = self.teacher.get(f'/api/assignments/{aid}/scoring').json
         self.assertEqual(ov_before['photo_ocr_pending_count'], 1)
@@ -232,13 +235,24 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
                 response_metadata.update(model='deepseek-flash', usage={'prompt_tokens': 120, 'completion_tokens': 40})
             return fake_ocr_json
 
-        with self._mock_ai(), patch.object(settings, '_chat', side_effect=fake_chat):
-            tr = self._post(f'/api/assignments/{aid}/transcribe-photos', {})
+        with self._mock_ai(enabled=False), patch.object(settings, '_chat', side_effect=fake_chat) as chat:
+            path = f'/api/assignments/{aid}/transcribe-photos'
+            self.assertTrue(self._post(path, {}).json['errors'])
+            chat.assert_not_called()
+            tr = self._post(path, {'confirm_send': True})
+            self.assertEqual(self._post(path, {'confirm_send': True}).json['transcribed'], 0)
+            chat.assert_called_once()
         self.assertEqual(tr.status_code, 200, tr.get_data(as_text=True))
         self.assertEqual(tr.json['transcribed'], 1, tr.json)
 
         ov_after_ocr = self.teacher.get(f'/api/assignments/{aid}/scoring').json
         self.assertEqual(ov_after_ocr['photo_ocr_pending_count'], 0)
+        self.assertEqual(roster_state(), 'review_pending')
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("UPDATE pages SET status='error' WHERE submission_id=?", (sid1,))
+        self.assertEqual(roster_state(), 'ocr_pending')
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute("UPDATE pages SET status='uploaded' WHERE submission_id=?", (sid1,))
         q1_info = ov_after_ocr['students'][0]['questions'][0]
         q2_info = ov_after_ocr['students'][1]['questions'][0]
         self.assertEqual(q1_info['transcript_source'], 'photo_ocr')
@@ -262,6 +276,131 @@ class ClassroomBatchImportAndOcrTests(unittest.TestCase):
         self.assertIsNone(q1_final['score_v2']['teacher_final_score_cents'])
         self.assertEqual(q2_final['state'], 'needs_review')
 
+
+    def _translation_class(self, students, questions):
+        from test_translation_points import rules
+        cid = self._post('/api/classes', dict(name='离线复核班'+str(len(self.teacher.get('/api/classes').json['classes'])))).json['id']
+        items = []
+        for n in range(1, students+1):
+            code = f'T{n:03}'
+            r = self._post(f'/api/classes/{cid}/members', dict(student_code=code, name=f'样卷{n}'))
+            self.assertEqual(r.status_code, 201, r.json)
+            items.append(dict(identifier=code, text='He enjoy read books'))
+        task = self._post('/api/tasks', dict(name='离线逐点验收', questions=[
+            dict(number=n+1, kind='sentence', scoring_mode='translation', source_text='他喜欢阅读。',
+                 points=5, answer='He enjoys reading.') for n in range(questions)])).json
+        for q in task['questions']:
+            path = f"/api/questions/{q['id']}/scoring-standard"
+            rev = self.teacher.get(path).json['binding_revision']
+            r = self._post(path+'/classroom', dict(points_rules=rules(), expected_revision=rev))
+            self.assertEqual(r.status_code, 200, r.json)
+        aid = self._post(f"/api/tasks/{task['id']}/assignments", dict(class_ids=[cid])).json['assignments'][0]['id']
+        for q in task['questions']:
+            r = self._post(f'/api/assignments/{aid}/bulk-text-import', dict(question_id=q['id'], items=items))
+            self.assertEqual(r.json['imported_count'], students, r.json)
+        return f'/api/assignments/{aid}'
+
+    def test_scoring_restart_with_and_without_receipt(self):
+        from test_translation_points import reply
+        from unittest.mock import Mock
+        class PowerLoss(BaseException):
+            pass
+        with self._mock_ai(), patch('settings._chat', side_effect=AssertionError('offline')) as network:
+            for saved in (False, True):
+                path = self._translation_class(1, 1)
+                job = self._post(path+'/scoring-jobs', dict(mode='missing', request_key=f'crash-{saved}')).json['job']
+                model = Mock(return_value=json.dumps(reply()), side_effect=None if saved else PowerLoss)
+                self.app.extensions['translation_model'] = model
+                with patch('translation_grading.score_v2_response', side_effect=PowerLoss):
+                    with self.assertRaises(PowerLoss):
+                        self.app.extensions['grading_jobs'].drain()
+                self.assertEqual(model.call_count, 1)
+                with closing(sqlite3.connect(self.db_path)) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM scoring_receipts").fetchone()[0], int(saved))
+                cookie = self.teacher.get_cookie(self.app.config['SESSION_COOKIE_NAME'])
+                self.app = app_module.create_app(dict(TESTING=True, DATA_DIR=self.tmp.name, TEACHER_TENANT_MODE=True,
+                    SCORE_V2_ENABLED=True, GRADING_JOBS_AUTOSTART=False))
+                self.teacher = self.app.test_client()
+                self.teacher.set_cookie(cookie.key, cookie.value)
+                self.app.extensions['translation_model'] = model
+                runner = self.app.extensions['grading_jobs']
+                runner.drain()
+                r = self._post(f"/api/grading-jobs/{job['id']}/resume", {})
+                self.assertEqual(r.status_code, 202, r.json)
+                runner.drain()
+                r = self._post(path+'/scoring-jobs', dict(mode='missing', request_key=f'again-{saved}'))
+                self.assertEqual(r.status_code, 202, r.json)
+                runner.drain()
+                counts = self.teacher.get(path+'/scoring').json['counts']
+                self.assertEqual(counts['succeeded' if saved else 'unknown'], 1, counts)
+                self.assertEqual(counts['confirmed'], 0)
+                self.assertEqual(model.call_count, 1)
+                with closing(sqlite3.connect(self.db_path)) as db:
+                    self.assertEqual(db.execute('SELECT count(*) FROM scoring_receipts').fetchone()[0], int(saved))
+                    self.assertEqual(db.execute('SELECT count(*) FROM scoring_attempts').fetchone()[0], 1+int(saved))
+                network.assert_not_called()
+
+    def test_whole_translation_class_reopen_regrade_export(self):
+        import csv
+        from openpyxl import load_workbook
+        from test_translation_points import reply
+        from unittest.mock import Mock
+        path = self._translation_class(24, 3)
+        model = Mock(return_value=json.dumps(reply()))
+        self.app.extensions['translation_model'] = model
+        def check(scores, confirmed):
+            detail = self.teacher.get(path).json
+            self.assertEqual({s['student_code']:s['score'] for s in detail['students']}, scores)
+            report = self.teacher.get(path+'/analysis').json['writing_analysis']
+            self.assertEqual(report['total_confirmed_units'], confirmed)
+            finals = [v for v in scores.values() if v is not None]
+            self.assertEqual(detail['final_average'], round(sum(finals)/len(finals), 2) if finals else None)
+            self.assertEqual(len(report['questions']), 3)
+            for question in report['questions']:
+                expected = {code:(None if total is None else total-9) if question['number']==2
+                            else (4.5 if confirmed else None) for code,total in scores.items()}
+                self.assertEqual({s['student_code']:s['final_score'] for s in question['students']}, expected)
+                values = [v for v in expected.values() if v is not None]
+                self.assertEqual(question['avg_final_score'], round(sum(values)/len(values), 2) if values else None)
+            csv_rows = list(csv.reader(io.StringIO(self.teacher.get(path[4:]+'/grades.csv').data.decode('utf-8-sig'))))[1:]
+            book = load_workbook(io.BytesIO(self.teacher.get(path[4:]+'/grades.xlsx').data), data_only=True)
+            excel_rows = list(book.active.values)[1:]
+            for rows in (excel_rows, csv_rows):
+                self.assertEqual(len(rows), 24)
+                self.assertEqual({r[2]:float(r[7]) if r[7] not in ('',None) else None for r in rows}, scores)
+                self.assertEqual(sum(int(r[9]) for r in rows), confirmed)
+                self.assertEqual(sum(r[5]=='最终成绩' for r in rows), sum(v is not None for v in scores.values()))
+        with self._mock_ai(), patch('settings._chat', side_effect=AssertionError('offline')) as network:
+            job = self._post(path+'/scoring-jobs', dict(mode='missing', request_key='full-class'))
+            self.assertEqual(job.status_code, 202, job.json)
+            self.app.extensions['grading_jobs'].drain()
+            overview = self.teacher.get(path+'/scoring').json
+            self.assertEqual(overview['counts']['succeeded'], 72, overview['counts'])
+            scores = {s['student_code']:None for s in overview['students']}
+            check(scores, 0)
+            for action in ('adopt','reopen','manual'):
+                for i,stu in enumerate(self.teacher.get(path+'/scoring').json['students']):
+                    sid = stu['submission_id']
+                    keyword = (0,0,50,100)[i%4]
+                    for q in stu['questions']:
+                        if action!='adopt' and q['number']!=2:
+                            continue
+                        unit = q['native']
+                        data = dict(action=action, expected_revision=unit['revision'], reason='离线教师复核',
+                                    request_key=f"{sid}-{q['number']}-{action}")
+                        if action=='adopt':
+                            data.update(ai_run_id=unit['ai_result']['ai_run_id'])
+                        if action=='manual':
+                            data.update(score=4+keyword/100, components=dict(semantic=3,completeness=keyword/100,grammar=1,expression=0),
+                                criteria=[dict(criterion_id=k, awarded_points_cents=v) for k,v in
+                                          dict(meaning0=300,keyword=keyword,lang0=50,lang1=50).items()])
+                        endpoint = 'reopen' if action=='reopen' else 'confirm'
+                        r = self._post(f"/api/submissions/{sid}/reviews/{q['question_id']}/translation-{endpoint}",data)
+                        self.assertEqual(r.status_code, 200, r.json)
+                    scores[stu['student_code']] = {'adopt':13.5,'reopen':None,'manual':13+keyword/100}[action]
+                check(scores, 48 if action=='reopen' else 72)
+            self.assertEqual(model.call_count, 72)
+            network.assert_not_called()
 
 if __name__ == '__main__':
     unittest.main()

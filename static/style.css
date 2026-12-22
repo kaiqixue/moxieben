@@ -34,6 +34,16 @@ body{--sidebar-width:226px}
 .breadcrumb{color:var(--content-muted);font-size:12px}
 .local-badge{display:flex;align-items:center;color:var(--content-muted);font-size:12px}
 .teacher-logout{margin-inline-start:8px}
+#site-feedback-open{margin-right:8px;min-height:40px;white-space:nowrap;color:#19478d;background:#eef5ff;border-color:#c9dcf9}
+#site-feedback{max-height:88dvh;overflow:auto;overflow-wrap:anywhere}
+#site-feedback form{display:grid;gap:12px}
+#site-feedback textarea{width:100%;font-size:16px;resize:vertical}
+#site-feedback small{color:var(--content-muted);line-height:1.6}
+#site-feedback summary{padding:12px 0;cursor:pointer;font-weight:600}
+#site-feedback article{padding:12px 0;border-top:1px solid var(--border)}
+#site-feedback article p{white-space:pre-wrap}
+#site-feedback [hidden]{display:none}
+@media(max-width:680px){#site-feedback-open{margin:0;min-height:44px;padding:6px 12px}#site-feedback{padding:18px}}
 @media(max-width:680px){.teacher-logout .btn{min-height:44px}}
 .avatar{margin-left:20px;display:grid;place-items:center;width:33px;height:33px;background:var(--surface-accent);color:var(--content-secondary);border-radius:50%;font-size:14px}
 main{padding:32px;max-width:1660px;width:100%;margin:auto;flex:1}

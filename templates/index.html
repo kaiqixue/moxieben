@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='task-create.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='practice.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='practice-entry.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mobile.css') }}">
   <script src="{{ url_for('static', filename='translation.js') }}" defer></script>
   <script src="{{ url_for('static', filename='writing.js') }}" defer></script>
   <script src="{{ url_for('static', filename='navigation.js') }}" defer></script>
@@ -60,6 +61,7 @@
     <header class="topbar">
       <div class="breadcrumb" id="breadcrumb">工作台 / 英语智能批改</div>
       <div class="local-badge">
+        {% if tenant_mode %}<button class="btn small" id="site-feedback-open" type="button" aria-haspopup="dialog">反馈</button>{% endif %}
         <span class="privacy-dot"></span> {{ teacher_name if tenant_mode else '本地运行' }} <span class="avatar" aria-label="教师">师</span>
         {% if teacher_login_enabled %}
         <form class="teacher-logout" method="post" action="{{ url_for('teacher_logout') }}">
@@ -69,6 +71,20 @@
         {% endif %}
       </div>
     </header>
+    {% if tenant_mode %}
+    <dialog id="site-feedback" aria-labelledby="site-feedback-title">
+      <div class="dialog-header"><h2 id="site-feedback-title">问题反馈</h2><button type="button" class="icon-button" aria-label="关闭反馈" data-dismiss>×</button></div>
+      <form>
+        <label class="field">遇到了什么问题，或希望怎么改？
+          <textarea name="message" rows="4" maxlength="2000" required placeholder="例如，改分后我希望直接跳到下一位学生。"></textarea>
+        </label>
+        <small>管理员会看到你的账号和所在页面「<span data-page></span>」。不附带答卷或截图，请勿填写学生隐私。</small>
+        <div class="button-row"><button class="btn" type="button" data-cancel hidden>取消修改</button><button type="submit" class="btn primary">提交反馈</button></div>
+        <div role="status"></div>
+      </form>
+      <details><summary>我的反馈（最近 50 条）</summary><div data-items></div></details>
+    </dialog>
+    {% endif %}
     <main id="main" tabindex="-1"><div class="loading" role="status" aria-live="polite"><p>正在打开工作台…</p><div class="skeleton" aria-hidden="true"><span class="skeleton-line skeleton-title"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span></div></div></main>
     <footer class="page-footer">批改台 · 每一份认真，都值得被看见{% if config.get('PRODUCTION_MODE') %} · <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">渝ICP备2026033513号-1</a>{% endif %}</footer>
   </div>

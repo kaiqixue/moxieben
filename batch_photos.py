@@ -683,6 +683,9 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
     @app.post('/api/batch-photos/<int:pid>/identify')
     def identify_batch_photo(pid):
         payload=request.get_json(silent=True)
+        resume = isinstance(payload, dict) and payload.get('resume_only', False)
+        if not isinstance(resume, bool):
+            fail('resume_only 必须是布尔值。')
         if not isinstance(payload,dict) or not isinstance(payload.get('defer_link',False),bool):
             fail('defer_link 必须是布尔值。')
         with db() as conn:
@@ -692,6 +695,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                 fail('补拍的第二页跟随对应首页，无需单独识别姓名。', 409)
             if item['excluded'] or item['submission_id'] or item['status'] in ('identifying','capture_waiting'):
                 fail('照片已关联或正在识别，不能重复识别身份。', 409)
+            if resume and item['status'] != 'error':
+                fail('只能取回识别失败的照片。',409)
             path = uploads / item['image']
             assignment=row(conn,'assignments',item['assignment_id'])
             if row(conn,'classes',assignment['class_id'])['archived']:
@@ -703,7 +708,8 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
             with db() as conn:
                 task_id = conn.execute('SELECT task_id FROM assignments WHERE id=?', (item['assignment_id'],)).fetchone()['task_id']
                 prefer_vlm = task_prefers_vlm(conn, task_id)
-            result = recognize_selected(db, path, recognize, prefer_vlm=prefer_vlm)
+            result = recognize_selected(db, path, recognize, prefer_vlm=prefer_vlm,
+                                        **({'resume_only': True} if resume else {}))
             blocks = result.get('blocks') if isinstance(result, dict) else []
             if not isinstance(blocks, list):
                 blocks = []

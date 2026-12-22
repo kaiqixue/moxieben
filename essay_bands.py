@@ -77,6 +77,12 @@ def configure(d,q,instructions):
     d['source_metadata'].update(source_version=VERSION,notes='holistic-quality-20261208;prompt='+PROMPT_REVISION,scope='用户提供的高中作文项目试行细则，非已核实官方标准；待教师终审')
     d['policy'].update(task_prompt=q.get('context',''),special_cases=deepcopy(RULES))
     low,high,enabled=word_policy(q,instructions)
+    from writing_grading import config
+    if ((low,high)==(120,150) and d['dimensions']==dict(content=1000,language=1000,organization=500)
+            and config(q.get('writing_config'),'essay',q.get('points',1000))['profile']=='shanghai-essay'):
+        d['policy']['shanghai_essay_caps']=True
+        d['policy']['special_cases'].append('程序执行上海作文限分。内容和语言合计低于15分时组织最多3分。'+
+            ('少于70词时总分最多10分。' if enabled else ''))
     instruction=Path(__file__).with_name('essay_prompt_teacher_v3.md').read_text(encoding='utf8')
     d['policy'].update(word_min=low,word_max=high,word_count_penalty_enabled=enabled,
         essay_prompt_template=dict(revision=PROMPT_REVISION,text=instruction,sha256=hashlib.sha256(instruction.encode()).hexdigest()))
@@ -231,6 +237,13 @@ def score(value,d,text):
         cap=d['dimensions']['content']*20//100;cap=cap//50*50
         result['components']['content']=min(result['components']['content'],cap/100)
         result['component_reviews']['content'].update(score_cents=round(result['components']['content']*100),band_id='b5',reason='按试行规则：严重字数不足或核心含义完全相反，内容归五档。'+result['component_reviews']['content']['reason'])
+    shanghai=d['policy'].get('shanghai_essay_caps',False)
+    parts=result['components']
+    if (shanghai and not any(k in pending for k in parts) and parts['content']+parts['language']<15
+            and parts['organization']>3):
+        parts['organization']=3
+        org=result['component_reviews']['organization']
+        org.update(score_cents=300,band_id='b2',reason='内容和语言合计低于15分，组织最多3分。'+org['reason'])
     if pending:
         result.update(score=None,can_adopt=False,needs_teacher_review=True,partial_result=True,pending_dimensions=pending,review_reason='；'.join(pending.values()))
         for dim in pending:
@@ -248,5 +261,8 @@ def score(value,d,text):
     if status in ('off_topic','copied','opposite'):
         cap=500 if status=='opposite' else 0
         if net>cap:result['total_adjustments'].append(dict(rule='special_cap',delta_cents=cap-net,reason='核心含义相反总分不超过5分' if cap else '完全无关或可证实的全文抄录为0分'));net=min(net,cap)
+    elif shanghai and enabled and count<70 and net>1000:
+        result['total_adjustments'].append(dict(rule='special_cap',delta_cents=1000-net,reason='少于70词，上海作文总分最多10分'))
+        net=1000
     result.update(score=net/100,total_adjustment_cents=net-base,base_score_cents=base)
     return result

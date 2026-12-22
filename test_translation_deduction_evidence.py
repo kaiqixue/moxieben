@@ -53,6 +53,30 @@ class TranslationDeductionEvidenceTests(unittest.TestCase):
                 self.assertFalse(result['can_adopt'])
                 self.assertIsNone(result['suggested_score'])
 
+    def test_same_correction_in_different_quote_windows_blocks_both_dimensions(self):
+        raw=self.valid()
+        raw['scores'].update(semantic=100,grammar=80,expression=90)
+        evidence=raw['deduction_evidence'][0]
+        evidence.update(dimension='grammar',student_quote='go',correction='goes',
+                        explanation='主谓一致',source_quote='')
+        raw['deduction_evidence'].append(dict(evidence,root_cause_id='another',dimension='expression',
+            student_quote='She go home',correction='She goes home'))
+        d=self.strict()
+        d['source_metadata']['notes']='无指定词'
+        result=direct.score(raw,d,'She go home.')
+        self.assertIsNone(result['suggested_score'])
+        self.assertEqual(set(result['pending_dimensions']),{'grammar','expression'})
+        self.assertFalse(result['can_adopt'])
+
+    def test_new_standard_has_one_evidence_first_schema_without_changing_old_prompts(self):
+        q=dict(kind='sentence',scoring_mode='translation',points=5,source_text=CASE['source'],answer='')
+        d=direct.with_deduction_evidence(direct.definition(q))
+        prompt=direct.prompt(q,d,self.answer)
+        self.assertIn('改完后整句相同',prompt)
+        self.assertLess(prompt.index('"deduction_evidence"'),prompt.index('"scores"'))
+        self.assertEqual(prompt.count('只返回JSON'),1)
+        self.assertNotIn('改完后整句相同',direct.prompt(q,self.strict(),self.answer))
+
     def test_missing_misaligned_or_style_evidence_cannot_support_a_deduction(self):
         for change in (dict(root_cause_id=''),dict(student_quote='not in student answer'),
                        dict(source_quote='not in source'),dict(explanation=''),dict(correction=''),

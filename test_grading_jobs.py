@@ -426,6 +426,38 @@ class GradingJobTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM submissions WHERE grading_state='final'").fetchone()[0],2)
             self.assertEqual(conn.execute('SELECT COUNT(*) FROM pages').fetchone()[0],2)
 
+    def test_missing_batch_uses_cached_pages_once_and_preserves_confirmed_grades(self):
+        path = f'/api/assignments/{self.aid}'
+        for code, name in [('001', '张同学'), ('002', '王同学')]:
+            pid = self.photo()
+            with patch('settings.recognize_selected', return_value=self.ocr(code, name)):
+                self.assertEqual(self.post(f'/api/batch-photos/{pid}/identify', {}).status_code, 200)
+        with self.db() as conn:
+            first, second = [r[0] for r in conn.execute('SELECT id FROM submissions ORDER BY id')]
+        self.assertEqual(self.post(f'/api/submissions/{first}/auto-grade', {'reextract': True}).status_code, 200)
+        original = self.client.get(f'/api/submissions/{first}').json
+        qid = original['reviews'][0]['question_id']
+        self.assertEqual(self.post(f'/api/submissions/{first}/reviews/{qid}',
+                                   {'transcript': 'teacher correction', 'confirmed': True}).status_code, 200)
+        before = self.client.get(f'/api/submissions/{first}').json
+        def count():
+            return self.client.get(path+'/attention').json['recoverable']
+        self.assertEqual(count(), 1)
+        url = path+'/grade-missing'
+        self.assertEqual(self.post(url, {}).status_code, 202)
+        self.assertEqual(count(), 0)
+        self.assertEqual(self.post(url, {}).status_code, 409)
+        with patch('settings.recognize_selected') as cloud, patch.dict(self.app.extensions,
+                  {'read_ai_review': lambda: {'enabled': True}}):
+            self.runner.drain()
+            cloud.assert_not_called()
+        self.assertEqual(self.job()['stage'], 'grading')
+        self.assertEqual(self.job()['state'], 'done')
+        self.assertEqual(self.client.get(f'/api/submissions/{second}').json['grading_state'], 'final')
+        self.assertEqual(self.client.get(f'/api/submissions/{first}').json, before)
+        self.assertEqual(count(), 0)
+        self.assertEqual(self.post(url, {}).status_code, 409)
+
     def test_cached_match_keeps_existing_final_grade_and_teacher_history(self):
         original=self.photo();self.start()
         with patch('settings.recognize_selected',return_value=self.ocr()):self.runner.drain()

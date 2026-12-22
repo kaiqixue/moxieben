@@ -205,7 +205,7 @@
       const aiScore = ctx.ai_score_cents != null ? `${money(ctx.ai_score_cents)} / ${ctx.points ?? '—'} 分` : '未出分';
       const tScore = f.teacher_score_cents != null ? `${money(f.teacher_score_cents)} / ${ctx.points ?? '—'} 分` : '未填写';
       const isClassroom = f.source === 'classroom';
-      const refBadge = isClassroom
+      const refBadge = f.source==='site' ? '<span class="pill">网站反馈</span>' : isClassroom
         ? `<span class="pill is-ok">作业答卷 #${f.submission_id}${ctx.student_name ? ' · ' + esc(ctx.student_name) : ''}</span>`
         : `<span class="pill">单独试批 #${f.practice_id}</span>`;
       return `
@@ -223,7 +223,7 @@
               反馈 #${f.id} · ${esc(fmtDate(f.created_at))}
             </div>
           </div>
-          <div class="fb-score-strip">
+          <div class="fb-score-strip" ${f.source==='site'?'hidden':''}>
             <span><strong>AI 建议：</strong>${esc(aiScore)}</span>
             <span><strong>教师期望：</strong>${esc(tScore)}</span>
             <span><strong>模型：</strong>${esc(ctx.model || '—')}</span>
@@ -231,7 +231,7 @@
             ${f.practice_id ? `<button type="button" class="adm-btn small" data-inspect-session="${f.practice_id}">抽查完整试卷 #${f.practice_id}</button>` : ''}
           </div>
           <p class="fb-card-message">${esc(f.message)}</p>
-          <details class="fb-context-fold">
+          <details class="fb-context-fold" ${f.source==='site'?'hidden':''}>
             <summary>展开自动绑定的试卷快照（原题 / 学生作答 / AI 评语）</summary>
             <div class="fb-context-grid">
               ${q.source_text ? `<div><strong>中文原题：</strong><pre class="fb-pre">${esc(q.source_text)}</pre></div>` : ''}

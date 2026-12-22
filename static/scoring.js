@@ -2,7 +2,7 @@
 const Scoring = (() => {
   const labels={translation:'中译英',summary_cloze:'概要填空',summary:'概要写作',essay:'作文'};
   const dimLabels={content:'内容',language:'语言',organization:'组织结构',expression:'表达',semantic:'语义准确',completeness:'要点完整',grammar:'语法规范'};
-  const states={pending:'待批改',requesting:'批改中',succeeded:'待教师确认',failed:'批改失败',unknown:'待重试',needs_review:'待补充作答',confirmed:'已确认',stale:'作答已改·需重批',skipped:'已批改'};
+  const states={pending:'待批改',requesting:'批改中',succeeded:'待教师确认',failed:'批改失败',unknown:'请求结果未知，请先核对费用',needs_review:'待教师核查',confirmed:'已确认',stale:'作答已改·需重批',skipped:'已批改'};
   const policyLabels={standard:'常规模拟（超 1–5 词扣 0.5 分，超 6 词及以上扣 1 分）',lenient:'宽松练习（超词仅提醒，不扣分）',strict:'严苛考场（超 1–10 词扣 1 分，超 11 词及以上扣 2 分）'};
   const busy=new Set(),intents=new Map(),selectedKeys=new Set();
   let overview=null,timer=null,currentAid=null,filters={q:'',status:'all',question:''};
@@ -100,8 +100,8 @@ const Scoring = (() => {
     const id=q.question_id??q.id;
     const p=q.score_v2||{};
     const kind=q.scoring_mode==='translation'?'translation':q.kind;
-    const canQuick=['essay','summary','translation'].includes(kind);
-    return '<div class="button-row" style="margin-bottom:8px">'+(canQuick&&!p.scoring_standard_id?'<button type="button" class="btn small primary" data-score-action="quick-classroom" data-id="'+id+'">启用智能评分</button>':'')+button('standard','查看评分规则',id)+(q.kind==='summary_cloze'?button('slots','逐空录入与核对',id):'')+button('history-detail','评分记录',id)+'</div>';
+    const canQuick=['essay','summary'].includes(kind);
+    return '<div class="button-row" style="margin-bottom:8px">'+(canQuick&&!p.scoring_standard_id?'<button type="button" class="btn small primary" data-score-action="quick-classroom" data-id="'+id+'">启用智能评分</button>':'')+button('standard',kind==='translation'?'查看和确认翻译细则':'查看评分规则',id)+(q.kind==='summary_cloze'?button('slots','逐空录入与核对',id):'')+button('history-detail','评分记录',id)+'</div>';
   }
   function slotHTML(result){
     if(!result?.slot_results?.length)return '';
@@ -111,58 +111,113 @@ const Scoring = (() => {
     const p=item.score_v2,r=item.native?.ai_result||{},text=item.native?.transcript??item.native?.student_answer??'';
     const compLine=Object.entries(p?.component_scores_cents||{}).map(([k,v])=>escapeHTML(dimLabels[k]||k)+' '+money(v)+' 分').join(' · ');
     const errs=(r.errors||[]).map(e=>'<li>'+(e.quote??e.student_segment?'<strong>'+escapeHTML(e.quote??e.student_segment)+'</strong>':'')+(e.suggestion??e.suggested_correction?' → '+escapeHTML(e.suggestion??e.suggested_correction):'')+(e.explanation?'<p class="tiny muted">'+escapeHTML(e.explanation)+'</p>':'')+'</li>').join('');
-    return '<details><summary>查看作答与批改评语</summary><div class="question-context">'+escapeHTML(text||'（暂无作答文字）')+'</div>'+(compLine?'<p><strong>分项得分：</strong>'+compLine+'</p>':'')+(r.feedback?'<p>'+escapeHTML(r.feedback)+'</p>':'')+(errs?'<ul>'+errs+'</ul>':'')+slotHTML(r)+'</details>';
+    const details=[...(r.point_notes||[]),...(r.polish||[]).map(t=>'润色（不扣分） '+t),...(r.uncertainty||[])].map(t=>'<p>'+escapeHTML(t)+'</p>').join('');
+    const breakdown=(r.unit_judgments||[]).map(u=>{const row=r.criteria_results?.find(c=>c.criterion_id===u.id);return '<p>'+escapeHTML(u.quote||'待核')+' · '+money(row?.awarded_points_cents)+' 分 · '+escapeHTML(u.reason)+'</p>';}).join('');
+    return (item.native?.confirmed_blank?'<p>教师已核实空白，请人工确认成绩。</p>':'')+(r.capped_suggestion_cents!=null?'<p>封顶后供核对 '+money(r.capped_suggestion_cents)+' 分</p>':'')+(item.state==='needs_review'&&r.review_reason?'<p class="tiny">'+escapeHTML(r.review_reason)+'</p>':'')+'<details><summary>查看作答与批改评语</summary><div class="question-context">'+escapeHTML(text||'（暂无作答文字）')+'</div>'+(compLine?'<p><strong>分项得分：</strong>'+compLine+'</p>':'')+(r.feedback?'<p>'+escapeHTML(r.feedback)+'</p>':'')+(errs?'<ul>'+errs+'</ul>':'')+breakdown+details+slotHTML(r)+'</details>';
+  }
+  const answerText=q=>String(q.native?.student_answer||q.native?.transcript||'').trim().replace(/\s+/g,' ');
+  function nearbyAnswer(text,anchor){
+    if(text===anchor)return true;
+    const a=text.split(' '),b=anchor.split(' ');
+    if(Math.min(a.length,b.length)<4||Math.abs(a.length-b.length)>1)return false;
+    let i=0;
+    while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+    return a.slice(i+Number(a.length>=b.length)).join(' ')===b.slice(i+Number(b.length>=a.length)).join(' ');
   }
   function matchesRow(s,q){
+    if(filters.near&&(q.question_id!==filters.near.qid||!nearbyAnswer(answerText(q),filters.near.text)))return false;
     const query=filters.q.trim().toLowerCase();
     if(query&&!`${s.student_code||''} ${s.name||''}`.toLowerCase().includes(query))return false;
     if(filters.question&&String(q.question_id)!==filters.question)return false;
-    if(filters.status==='pending_confirm')return q.score_v2?.suggested_score_cents!=null&&q.state!=='confirmed';
+    if(filters.status==='pending_confirm')return q.score_v2?.suggested_score_cents!=null&&q.state==='succeeded'&&!q.disposition&&!q.native?.ai_result?.needs_teacher_review;
     if(filters.status==='confirmed')return q.state==='confirmed';
     if(filters.status==='not_submitted')return !s.submission_id;
-    if(filters.status==='issues')return ['failed','unknown','needs_review','stale'].includes(q.state);
+    if(filters.status==='issues')return q.state!=='confirmed'&&(q.disposition||q.native?.ai_result?.needs_teacher_review||['failed','unknown','needs_review','stale'].includes(q.state));
     return true;
   }
   function overviewHTML(data){
     const job=data.jobs?.[0],locked=data.assignment.archived;
-    const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
+    const pendingRules=(data.questions||[]).filter(q=>q.kind==='translation'&&!q.scoring_standard_id);
+    const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary'].includes(q.kind));
     const hasUnboundSummary=unbound.some(q=>q.kind==='summary');
-    const quickBindBanner=unbound.length&&!locked?`<div class="notice" style="margin-bottom:10px"><strong>有 ${unbound.length} 道题尚未启用评分方案</strong>：一键启用默认评分方案（作文三维定档 / 上海概要 A–F 六档 / 中译英分项）并开始全班批量批改。${hasUnboundSummary?'<label class="inline-check" style="margin-left:8px">概要超词规则 <select id="batch-summary-word-policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''} <button type="button" class="btn small primary" data-score-action="bind-and-batch">一键启用并全班批改</button></div>`:'';
+    const translationButtons=(pendingRules.length?'<p class="notice"><strong>请先确认 '+pendingRules.length+' 道翻译题的评分细则。</strong> 可先保存作答，确认前不发送翻译答案批改。AI 仅提供建议，异常须逐题复核。</p>':'')+(data.questions||[]).filter(q=>q.kind==='translation'&&!locked).map(q=>button('standard','第 '+q.number+' 题 · '+(q.scoring_standard_id?'查看细则':'待确认细则'),q.question_id)).join('');
+    const quickBindBanner=unbound.length&&!locked&&!pendingRules.length?`<div class="notice" style="margin-bottom:10px"><strong>有 ${unbound.length} 道题尚未启用评分方案</strong>：一键启用默认评分方案（作文三维定档 / 上海概要 A–F 六档）并开始全班批量批改。${hasUnboundSummary?'<label class="inline-check" style="margin-left:8px">概要超词规则 <select id="batch-summary-word-policy"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select></label>':''} <button type="button" class="btn small primary" data-score-action="bind-and-batch">一键启用并全班批改</button></div>`:'';
     const allUnits=[];
     for(const s of data.students||[]){
       if(s.exempt)continue;
       for(const q of s.questions||[])allUnits.push({s,q,key:s.submission_id?`${s.submission_id}:${q.question_id}`:''});
     }
-    const adoptableKeys=new Set(allUnits.filter(u=>u.key&&u.q.score_v2?.suggested_score_cents!=null&&u.q.state!=='confirmed'&&!locked).map(u=>u.key));
-    for(const k of [...selectedKeys])if(!adoptableKeys.has(k))selectedKeys.delete(k);
+    const adoptableKeys=new Set(allUnits.filter(u=>u.key&&u.q.score_v2?.suggested_score_cents!=null&&u.q.state==='succeeded'&&!u.q.native?.ai_result?.needs_teacher_review&&!u.q.disposition&&!locked).map(u=>u.key));
+
     const scoredCount=allUnits.filter(u=>u.q.score_v2?.suggested_score_cents!=null).length;
     const visibleRows=allUnits.filter(u=>matchesRow(u.s,u.q));
     const visibleAdoptable=visibleRows.filter(u=>adoptableKeys.has(u.key));
+    const visibleKeys=new Set(visibleAdoptable.map(u=>u.key));
+    for(const k of selectedKeys)if(!visibleKeys.has(k))selectedKeys.delete(k);
+    const issue=u=>u.q.state!=='confirmed'&&(['failed','unknown','needs_review','stale'].includes(u.q.state)||Boolean(u.q.disposition||u.q.native?.ai_result?.needs_teacher_review));
+    const errorNames={grammar:'语法',syntax:'句法',vocabulary:'用词',spelling:'拼写',semantic:'语义',punctuation:'标点',collocation:'搭配',word_order:'语序',omission:'漏译'};
+    const errorGroup=u=>{const e=u.q.native?.ai_result?.errors?.[0];return e?.affected_criterion==='keyword'?'指定词':errorNames[e?.error_type]||e?.error_type||'无错误分类';};
+    const group=u=>filters.view==='error'?errorGroup(u):filters.view==='question'?'第 '+u.q.number+' 题':'';
+    const answerKey=u=>answerText(u.q);
+    const answerGroup=u=>u.q.question_id+'|'+answerKey(u);
+    const repeats=new Map();
+    for(const u of visibleRows)if(answerKey(u))repeats.set(answerGroup(u),(repeats.get(answerGroup(u))||0)+1);
+    visibleRows.sort((a,b)=>Number(issue(b))-Number(issue(a))||group(a).localeCompare(group(b),'zh',{numeric:true})||(filters.view==='question'?answerKey(a).localeCompare(answerKey(b)):0));
     const allChecked=visibleAdoptable.length>0&&visibleAdoptable.every(u=>selectedKeys.has(u.key));
-    const filterBar=`<div class="recognition-toolbar" style="margin:10px 0"><label class="field recognition-search">搜索学生<input type="search" data-score-filter="q" value="${escapeHTML(filters.q)}" placeholder="姓名或学号"></label><label class="field">筛选状态<select data-score-filter="status"><option value="all" ${filters.status==='all'?'selected':''}>全部（${allUnits.length}）</option><option value="pending_confirm" ${filters.status==='pending_confirm'?'selected':''}>待确认 AI 建议（${adoptableKeys.size}）</option><option value="confirmed" ${filters.status==='confirmed'?'selected':''}>教师已确认</option><option value="not_submitted" ${filters.status==='not_submitted'?'selected':''}>尚未录入</option><option value="issues" ${filters.status==='issues'?'selected':''}>失败或待核查</option></select></label>${(data.questions||[]).length>1?`<label class="field">题号<select data-score-filter="question"><option value="">全部题目</option>${data.questions.map(q=>`<option value="${q.question_id}" ${filters.question===String(q.question_id)?'selected':''}>第 ${q.number} 题 · ${escapeHTML(labels[q.kind]||q.kind)}</option>`).join('')}</select></label>`:''}</div>`;
+    const unsubmitted=allUnits.filter(u=>!u.s.submission_id).length;
+    const statusCounts=Object.entries(data.counts||{}).filter(([k])=>k!=='total')
+      .map(([k,v])=>[states[k]||k,k==='pending'?v-unsubmitted:v]);
+    if(unsubmitted)statusCounts.unshift(['未交',unsubmitted]);
+    const viewControl='<label class="field">复核视图<select data-score-filter="view">'+Object.entries({student:'按学生',question:'按题目',error:'按首个错误类型'}).map(([k,v])=>'<option value="'+k+'" '+(filters.view===k?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
+    const filterBar=`<div class="recognition-toolbar" style="margin:10px 0">${viewControl}<label class="field recognition-search">搜索学生<input type="search" data-score-filter="q" value="${escapeHTML(filters.q)}" placeholder="姓名或学号"></label><label class="field">筛选状态<select data-score-filter="status"><option value="all" ${filters.status==='all'?'selected':''}>全部（${allUnits.length}）</option><option value="pending_confirm" ${filters.status==='pending_confirm'?'selected':''}>待确认 AI 建议（${adoptableKeys.size}）</option><option value="confirmed" ${filters.status==='confirmed'?'selected':''}>教师已确认</option><option value="not_submitted" ${filters.status==='not_submitted'?'selected':''}>尚未录入</option><option value="issues" ${filters.status==='issues'?'selected':''}>失败或待核查</option></select></label>${(data.questions||[]).length>1?`<label class="field">题号<select data-score-filter="question"><option value="">全部题目</option>${data.questions.map(q=>`<option value="${q.question_id}" ${filters.question===String(q.question_id)?'selected':''}>第 ${q.number} 题 · ${escapeHTML(labels[q.kind]||q.kind)}</option>`).join('')}</select></label>`:''}</div>`;
+    const groupHint=filters.near?'<p class="notice">第 '+escapeHTML(String(filters.near.number))+' 题 · 对照「'+escapeHTML(filters.near.text)+'」。仅显示当前筛选范围内相同或相差一个词的作答（至少四词才比较差异）。请核对否定、时态等差异，每份仍使用各自的建议分。 '+button('leave-group','退出分组')+'</p>':'';
     const rowsHtml=visibleRows.length?visibleRows.map(({s,q,key:rowKey})=>{
-      const canAdopt=adoptableKeys.has(rowKey),hasScore=q.score_v2?.suggested_score_cents!=null;
+      const selectable=adoptableKeys.has(rowKey),canAdopt=selectable,hasScore=q.score_v2?.suggested_score_cents!=null;
+      const ai=q.native?.ai_result, adoptedRun=q.native?.teacher_confirmation?.source_ai_run_id;
+      const adoptedScore=q.state==='confirmed'&&adoptedRun!=null&&ai?.ai_run_id===adoptedRun&&Number.isFinite(ai.suggested_score)
+        ?Math.round(ai.suggested_score*100):null;
+      const aiLabel=adoptedScore==null?'AI':'已采纳 AI 建议';
+      const aiScore=adoptedScore??q.score_v2?.suggested_score_cents;
+      const same=repeats.get(answerGroup({q}))||0;
+      const sameBadge=(same>1?'<span class="badge blue">同题相同作答 '+same+' 份</span>':'')+
+        (q.kind==='translation'&&rowKey&&answerText(q)&&!filters.near?button('near','查看相似作答',rowKey):'');
       const srcBadge=q.transcript_source==='photo_ocr'?' <span class="badge blue" title="来自手写照片多模态识图，复核采纳时建议对照原图">照片识图</span>':'';
       const photoLink=q.photo_page_id?`<a class="btn small" href="/api/pages/${q.photo_page_id}/image" target="_blank" rel="noopener">查看原图</a>`:'';
-      const moreMenu=s.submission_id?`<details class="action-menu"><summary class="btn small">更多</summary><div class="action-menu-content">${photoLink}${button('manual','教师改判',rowKey,locked||q.state==='confirmed')}${button('grade','重新评分 / 处理异常',rowKey,locked||q.state==='confirmed')}${button('feedback','反馈问题',rowKey)}${button('defer','暂缓处理',rowKey,locked)}${button('detail','标记详细批改',rowKey,locked)}</div></details>`:'';
-      return `<tr><td>${canAdopt?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td><strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong>${srcBadge}<p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p></td><td>${badge(states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>AI <strong>${money(q.score_v2?.suggested_score_cents)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${escapeHTML(q.disposition)}</span>`:''}</td><td>${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
+      const moreMenu=s.submission_id?`<details class="action-menu"><summary class="btn small">更多</summary><div class="action-menu-content">${photoLink}${q.kind==='translation'?'':button('manual','教师改判',rowKey,locked||q.state==='confirmed')}${button('grade','重新评分 / 处理异常',rowKey,locked||q.state==='confirmed')}${button('feedback','反馈问题',rowKey)}${q.disposition?button('ready','返回正常复核',rowKey,locked):button('defer','暂缓处理',rowKey,locked||q.state==='confirmed')}${button('detail','标记详细批改',rowKey,locked||q.state==='confirmed')}</div></details>`:'';
+      return `<tr><td>${selectable?`<input type="checkbox" data-score-select="${rowKey}" aria-label="选择 ${escapeHTML(s.name)} 第 ${q.number} 题" ${selectedKeys.has(rowKey)?'checked':''}>`:''}</td><td>${filters.view==='error'?badge(escapeHTML(group({q})),'blue'):''}<strong>${escapeHTML(s.student_code)} ${escapeHTML(s.name)}</strong>${srcBadge}<p class="tiny muted">第 ${q.number} 题 · ${labels[q.kind]}</p>${q.kind==='translation'&&s.submission_id&&q.state!=='confirmed'?button('manual','改总分',rowKey,locked):''}</td><td>${badge(!s.submission_id?'未交':states[q.state]||q.state,q.state==='confirmed'?'green':hasScore?'blue':q.state==='failed'?'red':'amber')}<p>${aiLabel} <strong>${money(aiScore)}</strong> / 最终 <strong>${money(q.score_v2?.teacher_final_score_cents)}</strong></p>${q.disposition?`<span class="tiny muted">${q.disposition==='deferred'?'暂缓处理':'需要详细批改'}</span>`:''}</td><td>${sameBadge}${evidenceHTML(q)}</td><td><div class="button-row">${s.submission_id?`<a class="btn small" data-nav href="/submissions/${s.submission_id}?question=${q.question_id}">打开详卷</a>${canAdopt?`<button type="button" class="btn small primary" data-score-action="adopt" data-id="${rowKey}">采纳建议</button>`:''}${hasScore?button('student-pdf','学生版 PDF',rowKey):''}${moreMenu}`:`<button type="button" class="btn small primary" data-score-action="enter-text" data-id="${s.id}" ${locked?'disabled':''}>录入并核对文字</button><a class="btn small" data-nav href="/assignments/${data.assignment.id}?tab=upload&student=${s.id}">上传照片</a>`}</div>${s.submission_id&&q.kind!=='translation'&&canAdopt?`<label class="inline-check tiny muted" style="margin-top:4px"><input type="checkbox" data-confirm-feedback="${rowKey}">核对批注并用于讲评</label>`:''}</td></tr>`;
     }).join(''):'<tr><td colspan="5" class="muted">没有符合筛选条件的学生记录。</td></tr>';
-    const photoOcrBtn=(data.photo_ocr_pending_count>0&&!locked)?`<button type="button" class="btn small soft" data-score-action="transcribe-photos">批量识图转写照片（${data.photo_ocr_pending_count} 份）</button>`:'';
-    return '<div class="card-header"><div><h2>全班批量批改与复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(locked?'':'<button type="button" class="btn small soft" data-score-action="bulk-text-import">批量导入文字作答</button>')+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+quickBindBanner+'<p>'+Object.entries(data.counts||{}).filter(([k,v])=>k!=='total'&&v>0).map(([k,v])=>(states[k]||k)+' '+v+' 人').join(' · ')+'</p><div class="button-row"><button type="button" class="btn small primary" data-score-action="batch" '+(locked?'disabled':'')+'>一键批量 AI 批改</button>'+photoOcrBtn+(data.counts?.failed?button('retry-failed','重试失败项','',locked):'')+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选成绩（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未完成项',job.id,locked):'')+'</div><p class="tiny muted" style="margin:8px 0">AI 建议分须经教师核对后逐份或勾选批量采纳，未确认成绩不计入总分统计。</p><p role="status" aria-live="polite">'+(job?'批改进度：'+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'正在批改',done:'已完成',interrupted:'已暂停',failed:'部分失败'})[job.state]||'处理中'):'')+'</p>'+filterBar+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>作答与评语</th><th>操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>已确认的班级讲评要点</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
+    const photoCount=new Set(allUnits.filter(u=>u.q.needs_photo_ocr).map(u=>u.s.submission_id)).size;
+    const photoOcrBtn=(data.photo_ocr_pending_count>0&&!locked&&!pendingRules.length)?`<button type="button" class="btn small soft" data-score-action="transcribe-photos">批量识图转写照片（${photoCount} 份，${data.photo_ocr_pending_count} 题）</button>`:'';
+    return '<div class="card-header"><div><h2>全班批量批改与复核</h2><p>'+escapeHTML(data.class_name)+' · '+escapeHTML(data.task_name)+' · '+data.student_count+' 名学生</p></div><div class="button-row">'+(locked?'':'<button type="button" class="btn small soft" data-score-action="bulk-text-import">批量导入文字作答</button>')+(scoredCount?`<button type="button" class="btn small" data-score-action="batch-student-pdf">全班学生版 PDF（${scoredCount} 份）</button>`:'')+button('refresh','刷新')+'</div></div><div class="card-content">'+translationButtons+quickBindBanner+'<p>'+statusCounts.filter(([,v])=>v>0).map(([label,v])=>label+' '+v+' 题').join(' · ')+'</p><div class="button-row"><button type="button" class="btn small primary" data-score-action="batch" '+(locked||pendingRules.length?'disabled':'')+'>一键批量 AI 批改</button>'+photoOcrBtn+(data.counts?.failed?button('retry-failed','重试失败项','',locked):'')+(adoptableKeys.size?`<button type="button" class="btn small primary" data-score-action="batch-adopt" ${selectedKeys.size===0||locked?'disabled':''}>采纳已勾选成绩（${selectedKeys.size}）</button>`:'')+(job&&['interrupted','failed'].includes(job.state)?button('resume','继续未完成项',job.id,locked):'')+'</div><p class="tiny muted" style="margin:8px 0">AI 建议分须经教师核对后逐份或勾选批量采纳，未确认成绩不计入总分统计。</p><p role="status" aria-live="polite">'+(job?'批改进度：'+job.completed+' / '+job.total+' · '+escapeHTML(({queued:'排队中',running:'正在批改',done:'已完成',interrupted:'已暂停',failed:'部分失败'})[job.state]||'处理中'):'')+'</p>'+filterBar+groupHint+'<div class="table-wrap"><p class="tiny muted">显示 '+visibleRows.length+' / '+allUnits.length+' 条记录</p><table><thead><tr><th style="width:32px"><input type="checkbox" data-score-select-all aria-label="全选当前可采纳项" '+(allChecked?'checked':'')+(visibleAdoptable.length?'':' disabled')+'></th><th>学生 / 题目</th><th>状态与分数</th><th>作答与评语</th><th>操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div><details><summary>已确认的班级讲评要点</summary><p>'+escapeHTML(data.feedback?.note||'')+'</p><p>'+Object.entries(data.feedback?.frequent_errors||{}).map(([k,v])=>escapeHTML(k)+' '+v).join(' · ')+'</p>'+(data.feedback?.evaluations||[]).map(e=>'<p>第 '+e.question_id+' 题 · '+escapeHTML(e.feedback)+'</p>').join('')+'</details></div>';
   }
-  async function mountAssignment(data){
+  async function mountAssignment(data,background=false){
     if(!enabled())return;
     const version=state.routeVersion,result=await api('/api/assignments/'+data.id+'/scoring');
     if(version!==state.routeVersion||!result.questions.length)return;
     if(currentAid!==data.id){currentAid=data.id;selectedKeys.clear();filters={q:'',status:'all',question:''};}
-    overview=result;
+    const activeJob=result.jobs.some(j=>['queued','running'].includes(j.state));
+    const schedule=(keep=activeJob)=>{
+      clearTimeout(timer);
+      if(keep)timer=setTimeout(()=>{
+        if(location.pathname==='/assignments/'+data.id)mountAssignment(data,true).catch(e=>toast(e.message,true));
+      },1800);
+    };
     let host=document.querySelector('#scoring-overview');
+    // Keep the visible rows and their expected revisions together during review.
+    if(background&&host?.querySelector('details[open],[data-score-select]:checked,[data-confirm-feedback]:checked')){
+      const pendingSync=JSON.stringify(result.counts)!==JSON.stringify(overview?.counts)||JSON.stringify(result.jobs)!==JSON.stringify(overview?.jobs);
+      schedule(activeJob||pendingSync);
+      return;
+    }
+    overview=result;
     if(!host){host=document.createElement('section');host.id='scoring-overview';host.className='card';document.querySelector('#assignment-students')?.before(host);}
-    if(!host.contains(document.activeElement)&&!document.querySelector('[data-score-dialog]'))host.innerHTML=overviewHTML(result);
-    clearTimeout(timer);
-    if(result.jobs.some(j=>['queued','running'].includes(j.state)))timer=setTimeout(()=>{
-      if(location.pathname==='/assignments/'+data.id)mountAssignment(data).catch(e=>toast(e.message,true));
-    },1800);
+    // Closing an import dialog restores focus to its button. Only defer for active edits.
+    const editing=host.querySelector('[data-score-filter]:focus')||document.querySelector('[data-score-dialog][open]');
+    if(!editing)host.innerHTML=overviewHTML(result);
+    schedule(activeJob);
+    if(!activeJob&&editing)editing.addEventListener(editing.matches('dialog')?'close':'blur',()=>{
+      if(version===state.routeVersion&&overview===result&&!host.querySelector('details[open]'))rerenderOverview();
+    },{once:true});
   }
   async function mountTask(task){
     if(!enabled())return;
@@ -170,12 +225,12 @@ const Scoring = (() => {
     if(!questions.length)return;
     let host=document.querySelector('#scoring-standards');
     if(!host){host=document.createElement('section');host.id='scoring-standards';host.className='card';document.querySelector('#task-class-panel')?.after(host);}
-    host.innerHTML='<div class="card-header"><div><h2>评分方案</h2><p>系统已为作文（三维定档）、上海概要（A–F 六档）和中译英自动配置默认评分规则，可按需调整概要超词扣分规则。</p></div></div><div class="card-content">'+questions.map(q=>{
+    host.innerHTML='<div class="card-header"><div><h2>评分方案</h2><p>作文和概要可启用默认规则。中译英请逐题查看、修改并确认，异常作答须单独复核。</p></div></div><div class="card-content">'+questions.map(q=>{
       const qid=q.id??q.question_id,kind=q.scoring_mode==='translation'?'translation':q.kind;
       const bound=Boolean(q.scoring_standard_id);
-      const canQuick=['essay','summary','translation'].includes(kind);
+      const canQuick=['essay','summary'].includes(kind);
       const policySel=kind==='summary'?' <select data-task-word-policy="'+qid+'"><option value="standard" selected>常规模拟（超1-5词扣0.5，超6词扣1）</option><option value="lenient">宽松练习（仅提醒不扣分）</option><option value="strict">严苛考场（超1-10词扣1，超11词扣2）</option></select>':'';
-      return '<p>第 '+q.number+' 题 · '+escapeHTML(labels[kind])+'（'+q.points+' 分） '+(bound?'<span class="badge green">已启用评分方案</span> ':'<span class="badge amber">待启用</span> ')+policySel+(canQuick&&(!bound||kind==='summary')?' <button type="button" class="btn small primary" data-score-action="quick-classroom-task" data-id="'+qid+'">'+(bound?'应用超词规则':'启用默认评分方案')+'</button> ':'')+button('standard','查看评分规则',qid)+'</p>';
+      return '<p>第 '+q.number+' 题 · '+escapeHTML(labels[kind])+'（'+q.points+' 分） '+(bound?'<span class="badge green">已启用评分方案</span> ':'<span class="badge amber">待启用</span> ')+policySel+(canQuick&&(!bound||kind==='summary')?' <button type="button" class="btn small primary" data-score-action="quick-classroom-task" data-id="'+qid+'">'+(bound?'应用超词规则':'启用默认评分方案')+'</button> ':'')+button('standard',kind==='translation'?'查看和确认翻译细则':'查看评分规则',qid)+'</p>';
     }).join('')+'</div>';
   }
   function dialog(title,html){
@@ -185,20 +240,117 @@ const Scoring = (() => {
     el.querySelector('[data-score-action=close]').onclick=()=>el.close();el.showModal();return el;
   }
 
+  function pointsEditor(el,qid,binding,def){
+    const source=def.policy.source_text,total=def.total_score_cents;
+    const current=def.policy.points_rules;
+    const keyword=current?.keyword??source.match(/[（(]\s*([A-Za-z-]+)\s*[）)]/)?.[1]??'';
+    const step=total%50===0?50:1;
+    const init=current||{mode:'practice',step,penalty:step,reserve:Math.min(2*step,total),reverse:Math.floor(total*.4/step)*step,isolated:Math.floor(total*.2/step)*step,instructions:binding.requirements||'',keyword};
+    const field=(k,label,v,type='text')=>'<label class="field">'+label+'<input data-point="'+k+'" type="'+type+'" '+(type==='number'?'min="0" step="0.01"':'')+' value="'+escapeHTML(String(v??''))+'"></label>';
+    const num=(k,label,v)=>field(k,label,money(v),'number');
+    const root=document.createElement('section');
+    root.innerHTML='<h4>逐点评分 · '+escapeHTML(source)+'</h4><label class="field">模式<select data-point="mode"><option value="practice">日常练习</option><option value="exam">考试</option></select></label>'+
+      '<div class="button-row">'+field('keyword','指定词（选填）',keyword)+Object.entries({step:'评分步长',reserve:'语言分上限',penalty:'每处明确错误扣分',reverse:'核心反译上限',isolated:'孤立词上限'}).map(([k,v])=>num(k,v,init[k])).join('')+'</div>'+
+      '<label class="field">原卷细则或补充要求<textarea data-point="instructions" maxlength="4000">'+escapeHTML(init.instructions)+'</textarea></label>'+
+      '<p class="tiny muted">考试优先按原卷细则，请核对具体分值。部分分填 0 表示无中间档。轻微问题仅提醒，同根只扣一次。</p>'+
+      '<div data-points></div><div class="button-row"><button type="button" class="btn" data-add>添加得分点</button><button type="button" class="btn" data-draft>AI 起草本题细则</button></div>'+
+      '<details><summary>个人答案库<span data-library-count></span></summary>'+field('answer','可接受译文','')+field('basis','适用条件与评分依据','')+'<button type="button" class="btn" data-save>存入个人库</button><div data-library></div></details>'+
+      '<p data-sum aria-live="polite"></p><button type="button" class="btn primary" data-publish>确认并应用于全班本题</button><p class="tiny muted">修改后旧建议需重新核查，保留已确认成绩。保存不会重新调用模型。</p>';
+    el.querySelector('[role=alert]').before(root);
+    const get=k=>root.querySelector('[data-point="'+k+'"]'),list=root.querySelector('[data-points]');
+    get('mode').value=init.mode;
+    const fusion=document.createElement('input');
+    fusion.type='checkbox';
+    fusion.checked=['translation-points-v3','translation-points-v4','translation-points-v5'].includes(def.source_metadata?.source_version);
+    const fusionLabel=document.createElement('label');
+    fusionLabel.className='inline-check';
+    fusionLabel.append(fusion,' 融合评分（试用） · 先核对整句含义，再按得分点判断。待核试算须手动定分。');
+    root.querySelector('[data-points]').before(fusionLabel);
+    const read=box=>Object.fromEntries([...box.querySelectorAll('[data-point]')].map(e=>[e.dataset.point,e.type==='number'?Math.round(e.valueAsNumber*100):e.type==='checkbox'?e.checked:e.value.trim()]));
+    function settings(){
+      const {mode,keyword,instructions,step,reserve,penalty,reverse,isolated}=read(root);
+      return {mode,keyword,instructions,step,reserve,penalty,reverse,isolated};
+    }
+    function sum(){
+      const n=[...list.children].reduce((n,row)=>n+read(row).amount,settings().reserve);
+      root.querySelector('[data-sum]').textContent='得分点与语言分合计 '+money(n)+' / '+money(total)+' 分';
+    }
+    function add(p={}){
+      const row=document.createElement('div');row.className='button-row';
+      row.innerHTML=field('quote','原题片段',p.quote)+field('description','得分条件',p.description)+num('amount','满分',p.amount??0)+num('partial','部分分',p.partial??0)+'<label><input type="checkbox" data-point="isKeyword" '+(p.keyword===true?'checked':'')+'>指定词</label><button class="btn small" type="button">移除</button>';
+      row.querySelector('button').onclick=()=>{row.remove();sum();};list.append(row);sum();
+    }
+    (current?.points||[{quote:source,description:'核心含义与必要信息',amount:total-init.reserve-(keyword?2*step:0),partial:0},...(keyword?[{quote:source,description:'正确使用 '+keyword,amount:2*step,partial:step,keyword:true}]:[])]).forEach(add);
+    root.oninput=sum;
+    root.querySelector('[data-add]').onclick=()=>add();
+    const path='/api/questions/'+qid+'/',alert=el.querySelector('[role=alert]');
+    const post=(url,body)=>api(path+url,{method:'POST',body});
+    const action=(name,fn)=>{
+      const btn=root.querySelector('[data-'+name+']');
+      btn.onclick=async()=>{btn.disabled=true;alert.textContent='';try{await fn();}catch(e){alert.textContent=e.message;}finally{btn.disabled=false;}};
+    };
+    const expected_revision=binding.binding_revision;
+    action('draft',async()=>{
+      if(!confirm('发送题目、参考译文与要求起草细则，可能计费一次。已有草稿将直接读取。将替换当前编辑的得分点，确认后才应用。'))return;
+      const rules=settings();
+      const r=await post('points-draft',{rules,expected_revision,confirm_send:true});
+      if(JSON.stringify(settings())!==JSON.stringify(rules))throw Error('设置已发生变化，请恢复原设置后读取草稿');
+      list.replaceChildren();r.points.forEach(add);
+      alert.textContent=[r.reused?'已读取本题历史草稿，没有重新调用。请核对当前要求。':'请核对草稿及分配。',...r.changes].join(' ');
+      for(const input of list.querySelectorAll('[data-point=quote]')){input.required=true;input.placeholder='请从中文原题复制';}
+    });
+    action('publish',async()=>{
+      if(!el.querySelector('form').reportValidity())return;
+      const points=[...list.children].map(row=>{const {isKeyword,...p}=read(row);return {...p,keyword:isKeyword};});
+      const result=await post('scoring-standard/classroom',{expected_revision,fusion:fusion.checked,points_rules:{...settings(),points}});
+      el.close();await route();toast('已应用细则，本地重算 '+result.recalculated+' 份，已确认成绩保留');
+    });
+    function showLibrary(data,word){
+      if(get('keyword').value.trim()!==word)return;
+      root.querySelector('[data-library-count]').textContent=data.items.length?' · 同题同指定词可参考 '+data.items.length+' 条':'';
+      const box=root.querySelector('[data-library]');box.textContent=data.items.length?'同题同指定词的历史译法':'暂无匹配译法';
+      for(const item of data.items){
+        const line=document.createElement('p'),btn=document.createElement('button');
+        line.textContent=item.answer+' · '+item.basis+' ';btn.type='button';btn.className='btn small';btn.textContent='纳入本次草稿';
+        const entry='可接受译法：'+item.answer+'。适用条件：'+item.basis;
+        btn.onclick=()=>{
+          const target=get('instructions');
+          if(target.value.split('\n').includes(entry))return;
+          const next=[target.value,entry].filter(Boolean).join('\n');
+          if(next.length>target.maxLength){alert.textContent='超出补充要求长度，请先精简后再纳入。';return;}
+          target.value=next;
+        };
+        line.append(btn);box.append(line);
+      }
+    }
+    const loadLibrary=async()=>{
+      const word=get('keyword').value.trim();
+      root.querySelector('[data-library-count]').textContent='';
+      root.querySelector('[data-library]').replaceChildren();
+      try{showLibrary(await api(path+'personal-translations?keyword='+encodeURIComponent(word)),word);}catch(e){alert.textContent=e.message;}
+    };
+    get('keyword').onchange=loadLibrary;
+    void loadLibrary();
+    action('save',async()=>{
+      const word=get('keyword').value.trim();
+      showLibrary(await post('personal-translations',{answer:get('answer').value,basis:get('basis').value,keyword:word}),word);
+    });
+  }
   async function manageStandard(qid){
     const binding=await api('/api/questions/'+qid+'/scoring-standard');
     const def=binding.standard?.definition||binding.draft||{};
     const kind=def.question_type||'essay';
     const totalPts=money(def.total_score_cents);
-    const dims=Object.entries(def.dimensions||{}).map(([k,v])=>`<li><strong>${escapeHTML(dimLabels[k]||k)}</strong>：${money(v)} 分</li>`).join('');
+    const dimsLabel=def.policy?.criteria?.some(c=>c.dimension==='completeness'&&c.description==='指定词汇运用')?{...dimLabels,completeness:'指定词运用'}:dimLabels;
+    const dims=Object.entries(def.dimensions||{}).map(([k,v])=>`<li><strong>${escapeHTML(dimsLabel[k]||k)}</strong>：${money(v)} 分</li>`).join('');
     const currentPolicy=def.policy?.word_policy||'standard';
     const policyControl=kind==='summary'
       ?`<label class="field">概要超词扣分规则<select data-rule-word-policy><option value="standard" ${currentPolicy==='standard'?'selected':''}>${policyLabels.standard}</option><option value="lenient" ${currentPolicy==='lenient'?'selected':''}>${policyLabels.lenient}</option><option value="strict" ${currentPolicy==='strict'?'selected':''}>${policyLabels.strict}</option></select></label><div class="button-row" style="margin-bottom:10px"><button type="button" class="btn small primary" data-rule-save-policy>应用此超词规则</button></div>`:'';
     const criteria=(def.policy?.criteria||[]).length
-      ?`<p><strong>评分要点</strong></p><ul>${def.policy.criteria.map(c=>`<li>${escapeHTML(c.description||'')}（${escapeHTML(dimLabels[c.dimension]||c.dimension)} · 满分 ${money(c.max_points_cents)} 分）</li>`).join('')}</ul>`:'';
+      ?`<p><strong>评分要点</strong></p><ul>${def.policy.criteria.map(c=>`<li>${escapeHTML(c.description||'')}（${escapeHTML(dimsLabel[c.dimension]||c.dimension)} · 满分 ${money(c.max_points_cents)} 分）</li>`).join('')}</ul>`:'';
     const summaryNote=kind==='summary'?'<p class="tiny muted">按上海高考概要写作 A–F 六档规则分别评估内容（5 分）与语言（5 分），自动核对核心要点覆盖、词数与照抄改写。</p>'
-      :kind==='essay'?'<p class="tiny muted">按内容、语言、组织结构三个维度综合定档评分，并生成逐句修改建议与学生版反馈单。</p>'
-      :kind==='translation'?'<p class="tiny muted">按语义准确、要点完整、语法规范与表达地道四个维度分项评判，支持多种合理译法得分。</p>':'';
+      :kind==='essay'?'<p class="tiny muted">按内容、语言、组织结构三个维度综合定档评分，并生成逐句修改建议与学生版反馈单。</p>'+(def.policy?.shanghai_essay_caps?'<p>内容和语言合计低于 15 分时，组织最多 3 分。'+(def.policy.word_count_penalty_enabled?'少于 70 词时，总分最多 10 分。':'')+'</p>':'')
+      :kind==='translation'?'<p class="tiny muted">按下方评分要点分项评判，支持多种合理译法得分。</p>':'';
     const el=dialog('本题评分规则',`
       <p><strong>题型与满分：</strong>${escapeHTML(labels[kind]||kind)} · 满分 ${totalPts} 分</p>
       ${summaryNote}
@@ -207,6 +359,7 @@ const Scoring = (() => {
       ${policyControl}
       <p class="tiny muted">所有 AI 评分结果仅作为批改建议，最终成绩以教师确认为准。</p>
     `);
+    if(kind==='translation')pointsEditor(el,qid,binding,def);
     const saveBtn=el.querySelector('[data-rule-save-policy]');
     if(saveBtn){
       saveBtn.onclick=async()=>{
@@ -250,7 +403,8 @@ const Scoring = (() => {
   }
   async function grade(sid,qid,current){
     const {q}=await nativeQuestion(sid,qid),p=q.score_v2,kind=q.scoring_mode==='translation'?'translation':q.kind;
-    if(!p?.scoring_standard_id&&['essay','summary','translation'].includes(kind)){
+    if(!p?.scoring_standard_id&&kind==='translation')return manageStandard(qid);
+    if(!p?.scoring_standard_id&&['essay','summary'].includes(kind)){
       await bindClassroomStandard(qid,kind==='summary'?'standard':'');
     }
     const body={mode:p?.execution_state==='failed'?'retry_failed':'regrade_unconfirmed',question_ids:[qid]};
@@ -258,6 +412,7 @@ const Scoring = (() => {
       if(!confirm('上次模型请求结果未知，重试可能重复计费。请先核对历史；确定逐题重新调用吗？'))return;
       body.mode='retry_unknown';body.retry_of_attempt_id=p.attempt_id;body.expected_input_hash=current||q.current_input_hash||p.input_hash;body.acknowledge_possible_recharge=true;
     }
+    if(body.mode!=='retry_unknown'&&!confirm('本题将发起 1 次评分请求，可能产生费用。继续？'))return;
     const response=await enqueue('/api/submissions/'+sid,body);toast('已排入后台，建议需教师确认。');watchDetail(response.job,sid);
   }
   function watchDetail(job,sid){
@@ -273,15 +428,95 @@ const Scoring = (() => {
     const sub=await api('/api/submissions/'+state.submission.id);
     state.submission=sub;await Promise.all([Writing.loadSubmission(sub),Translation.loadSubmission(sub)]);renderSubmission();
   }
-  async function adopt(sid,qid,confirmFeedback=false){
+  async function adopt(sid,qid,confirmFeedback=false,expected){
     const {q,engine}=await nativeQuestion(sid,qid);
+    if(expected&&(q.revision!==expected.revision||(engine==='translation'?q.ai_result?.ai_run_id!==expected.ai_result?.ai_run_id:q.ai_result?.event_id!==expected.ai_result?.event_id)))throw Error('建议已变化，请重新查看');
     const payload=engine==='writing'?{action:'adopt',event_id:q.ai_result?.event_id,expected_revision:q.revision,confirm_feedback:confirmFeedback}:
       {action:'adopt',ai_run_id:q.ai_result?.ai_run_id,expected_revision:q.revision,request_key:key()};
     return api('/api/submissions/'+sid+'/reviews/'+qid+'/'+engine+'-confirm',{method:'POST',body:payload});
   }
 
+  function quickScore(sid,qid,q,student,next,afterSave){
+    const max=Math.round(q.points*100),ai=q.ai_result;
+    const suggested=ai?.can_adopt&&!ai.stale&&q.status==='awaiting_confirmation'?q.score_v2?.suggested_score_cents:null;
+    const choices=[];
+    if(max<=1000){
+      for(let i=0;i<max;i+=50)choices.push(i);
+      choices.push(max);
+    }
+    const parts=(q.rubric?.criteria||[]).map(c=>{
+      const part=ai?.criteria_results?.find(x=>x.criterion_id===c.id);
+      const value=ai?.stale?null:part?.awarded_points_cents;
+      return '<li>'+escapeHTML(c.description)+' <b>'+money(value)+' / '+money(c.max_points_cents)+'</b></li>';
+    }).join('');
+    const el=dialog('教师改分',`
+      <p class="tiny muted">${escapeHTML(student)} · 第 ${q.number} 题 · AI 建议 ${suggested==null?'待核':money(suggested)+' 分'}</p>
+      <div class="quick-answer"><strong>${escapeHTML(q.source_text)}</strong><p>${escapeHTML(q.student_answer||'未作答')}</p></div>
+      <label for="teacher-total">教师总分（满分 ${money(max)}）</label>
+      <div class="quick-step"><button class="btn" type="button" data-delta="-50" aria-label="减 0.5 分">−</button>
+      <input id="teacher-total" name="score" type="number" inputmode="decimal" min="0" max="${money(max)}" step="0.01" required placeholder="请输入" value="${suggested==null?'':money(suggested)}">
+      <button class="btn" type="button" data-delta="50" aria-label="加 0.5 分">＋</button></div>
+      <div class="quick-picks">${choices.map(n=>'<button class="btn" type="button" data-pick="'+n+'">'+money(n)+'</button>').join('')}</div>
+      <details><summary>详细评分项（仅供参考）</summary><p>参考译文　${escapeHTML(q.reference_answer||'—')}</p><ul>${parts}</ul></details>
+      <label class="field">改分理由（选填）<textarea name="reason" rows="1" maxlength="1000"></textarea></label>
+      <div class="button-row"><button class="btn ${next?'':'primary'}" type="submit">确认保存</button>
+      ${next?'<button class="btn primary" type="submit" value="next">确认并下一题</button>':''}</div>`);
+    el.classList.add('quick-score');
+    const form=el.querySelector('form'),input=form.elements.score,close=form.querySelector('[data-score-action=close]');
+    close.textContent='取消';
+    form.querySelector('.button-row').prepend(close);
+    const update=()=>{
+      const value=input.valueAsNumber*100;
+      for(const b of form.querySelectorAll('[data-pick]'))b.setAttribute('aria-pressed',value===Number(b.dataset.pick));
+      for(const b of form.querySelectorAll('[data-delta]'))b.disabled=!Number.isFinite(value)||(Number(b.dataset.delta)<0?value<=0:value>=max);
+    };
+    form.oninput=update;
+    form.onclick=e=>{
+      const b=e.target.closest('[data-pick],[data-delta]');
+      if(!b)return;
+      const n=b.dataset.pick!=null?Number(b.dataset.pick):Math.round(input.valueAsNumber*100)+Number(b.dataset.delta);
+      input.value=money(Math.max(0,Math.min(max,n)));update();
+    };
+    update();
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(form.dataset.saving)return;
+      form.dataset.saving='1';
+      const buttons=form.querySelectorAll('button');
+      buttons.forEach(b=>b.disabled=true);
+      el.oncancel=e=>e.preventDefault();
+      const advance=event.submitter?.value==='next';
+      try{
+        await api('/api/submissions/'+sid+'/reviews/'+qid+'/translation-confirm',{method:'POST',body:{
+          action:'manual',total_only:true,score:input.valueAsNumber,reason:form.elements.reason.value,
+          expected_revision:q.revision,request_key:key()}});
+      }catch(e){
+        form.querySelector('[role=alert]').textContent=e.message;
+        delete form.dataset.saving;buttons.forEach(b=>b.disabled=false);el.oncancel=null;update();return;
+      }
+      el.close();
+      try{
+        await afterSave();
+        toast('教师总分已保存');
+        if(advance&&next)await manual(...next);
+      }catch(e){toast('本题已保存，请刷新查看。'+e.message,true);}
+    };
+  }
   async function manual(sid,qid){
     const {q,engine}=await nativeQuestion(sid,qid),criteria=q.rubric?.criteria||[];
+    if(engine==='translation'&&q.allow_total_only){
+      if(q.teacher_confirmation)throw new Error('本题已确认，请刷新后查看。');
+      const rows=Array.from(document.querySelectorAll('#scoring-overview tbody [data-score-action=manual]'));
+      const pos=rows.findIndex(b=>b.dataset.id===sid+':'+qid);
+      const following=pos<0?null:rows.slice(pos+1).find(b=>{
+        if(b.disabled)return false;
+        const [student,question]=b.dataset.id.split(':').map(Number);
+        const item=overview.students.find(s=>s.submission_id===student)?.questions.find(x=>x.question_id===question);
+        return item?.kind==='translation'&&!item.disposition&&item.state!=='confirmed'&&!!answerText(item);
+      });
+      const student=overview.students.find(s=>s.submission_id===sid);
+      return quickScore(sid,qid,q,[student?.student_code,student?.name].filter(Boolean).join(' '),following?.dataset.id.split(':').map(Number),()=>mountAssignment(overview.assignment));
+    }
     const el=dialog('教师改判','<p>教师分数进入正式统计；原AI建议与操作历史保留。</p>'+(engine==='translation'?criteria.map(c=>'<label class="field">'+escapeHTML(c.description||c.id)+'（最多 '+money(c.max_points_cents)+'）<input type="number" min="0" step="0.01" max="'+c.max_points_cents/100+'" data-manual-criterion="'+escapeHTML(c.id)+'" value="0"></label>').join(''):'<label class="field">教师最终分<input type="number" min="0" max="'+q.points+'" step="0.01" name="score" required></label>')+'<label class="field">改判理由<textarea name="reason" required maxlength="1000"></textarea></label><button class="btn primary" type="submit">确认教师评分</button>');
     el.querySelector('form').onsubmit=async event=>{
       event.preventDefault();const control=el.querySelector('[type=submit]');if(control.disabled)return;control.disabled=true;
@@ -446,8 +681,12 @@ const Scoring = (() => {
       btn.addEventListener('click',async()=>{
         if(!parsedItems.length){alertEl.textContent='请先粘贴或上传学生作答。';return;}
         const runGrade=btn.dataset.bulkSubmit==='import-and-grade';
+        if(runGrade&&questions.some(q=>q.kind==='translation'&&!q.scoring_standard_id)){
+          alertEl.textContent='请先逐题确认翻译细则，或选择仅导入文字。';return;
+        }
         const qid=Number(el.querySelector('[name="question_id"]').value);
         const overwrite=el.querySelector('[name="overwrite_existing"]').checked;
+        if(runGrade&&!confirm('导入后将批改本班缺少结果的作答，范围包括此前录入的答案。全班共 '+activeStudents.length*questions.length+' 个作答位置，每题按实际调用计费。继续？'))return;
         const buttons=el.querySelectorAll('button');
         buttons.forEach(b=>b.disabled=true);alertEl.textContent='正在导入学生作答…';
         try{
@@ -460,7 +699,7 @@ const Scoring = (() => {
           if(res.unmatched_count)msg+=`，未匹配 ${res.unmatched_count} 条`;
           if(runGrade&&res.imported_count>0){
             alertEl.textContent=msg+'，正在启动全班批量 AI 批改…';
-            const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
+            const unbound=(data.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary'].includes(q.kind));
             for(const q of unbound)await bindClassroomStandard(q.question_id,q.kind==='summary'?'standard':'');
             await enqueue('/api/assignments/'+data.assignment.id,{mode:'missing'});
             toast(msg+'，已启动全班批量 AI 批改。');
@@ -505,6 +744,17 @@ const Scoring = (() => {
       dialog('本题评分记录',`<p><strong>AI 批改记录</strong></p>${attHtml}<p><strong>教师核对与改分记录</strong></p>${evHtml}`);return;
     }
     if(!overview)return;
+    if(action==='near'||action==='leave-group'){
+      if(action==='near'){
+        const [sid,qid]=id.split(':').map(Number);
+        const q=overview.students.find(s=>s.submission_id===sid)?.questions.find(q=>q.question_id===qid);
+        if(!q||!answerText(q))return;
+        filters.near={qid,number:q.number,text:answerText(q)};
+      }else delete filters.near;
+      selectedKeys.clear();
+      rerenderOverview();
+      return;
+    }
     if(action==='enter-text'){
       const created=await api('/api/assignment-students/'+id+'/submission',{method:'POST',body:{}});
       return Nav.go('/submissions/'+created.id+'?question='+overview.questions[0].question_id);
@@ -513,18 +763,23 @@ const Scoring = (() => {
     if(action==='refresh')return mountAssignment(overview.assignment);
     if(action==='bulk-text-import')return openBulkTextImport(overview);
     if(action==='transcribe-photos'){
-      const res=await api('/api/assignments/'+aid+'/transcribe-photos',{method:'POST',body:{}});
-      toast(res.transcribed?`已完成 ${res.transcribed} 题手写照片识图转写，可直接点击「生成缺失建议」。`:(res.errors?.length?`识图未完成（${res.errors[0].error}），请检查 AI 配置。`:'暂无待识图的照片。'),Boolean(res.errors?.length&&!res.transcribed));
+      const count=overview.students.filter(s=>s.questions?.some(q=>q.needs_photo_ocr)).length;
+      if(!confirm('将把本次作业中待转写的照片发送到已配置的 AI 服务，最多 '+count+' 次转写，可能含学生信息并产生费用。确认转写？'))return;
+      const res=await api('/api/assignments/'+aid+'/transcribe-photos',{method:'POST',body:{confirm_send:true}});
+      toast(res.errors?.length?`已转写 ${res.transcribed} 题，已暂停。请核对原图、手动补录不清楚的题目，并检查调用记录后再继续。`:res.transcribed?`已转写 ${res.transcribed} 题，请核对后点击「一键批量 AI 批改」。`:'暂无待识图的照片。',Boolean(res.errors?.length));
       await mountAssignment(overview.assignment);return;
     }
     if(action==='batch-student-pdf')return openBatchStudentReports(overview);
     if(action==='batch-adopt'){
-      const keys=[...selectedKeys];
-      if(!keys.length)return;
+      const keys=[...document.querySelectorAll('#scoring-overview [data-score-select]:checked')].map(box=>box.dataset.scoreSelect).filter(k=>selectedKeys.has(k));
+      const displayed=overview;
+      if(!keys.length||!confirm('将采纳当前勾选的 '+keys.length+' 条建议为正式成绩。仅处理已勾选的可见正常项。确认？'))return;
       let ok=0,fail=0;
       for(const k of keys){
         const [sid,qid]=k.split(':').map(Number);
-        try{await adopt(sid,qid,!!document.querySelector('[data-confirm-feedback="'+k+'"]')?.checked);selectedKeys.delete(k);ok++;}
+        const expected=displayed.students.find(s=>s.submission_id===sid)?.questions.find(q=>q.question_id===qid)?.native;
+        if(!expected){fail++;continue;}
+        try{await adopt(sid,qid,!!document.querySelector('[data-confirm-feedback="'+k+'"]')?.checked,expected);selectedKeys.delete(k);ok++;}
         catch{fail++;}
       }
       toast(fail?`已采纳 ${ok} 项建议，${fail} 项未成功（请逐项查看）。`:`已采纳 ${ok} 项 AI 建议为教师最终成绩。`,fail>0);
@@ -534,11 +789,15 @@ const Scoring = (() => {
     }
     if(action==='bind-and-batch'){
       const policy=document.querySelector('#batch-summary-word-policy')?.value||'standard';
-      const unbound=(overview.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary','translation'].includes(q.kind));
+      const unbound=(overview.questions||[]).filter(q=>!q.scoring_standard_id&&['essay','summary'].includes(q.kind));
       for(const q of unbound)await bindClassroomStandard(q.question_id,q.kind==='summary'?policy:'');
       await enqueue('/api/assignments/'+aid,{mode:'missing'});
       toast('已绑定新版课堂标准并启动全班批量批改。');
       await mountAssignment(overview.assignment);return;
+    }
+    if(action==='batch'||action==='retry-failed'){
+      const count=overview.students.filter(s=>s.submission_id&&!s.exempt).flatMap(s=>s.questions||[]).filter(q=>!q.native?.confirmed_blank&&(action==='batch'?q.state!=='confirmed':q.state==='failed')).length;
+      if(!confirm('预计最多发送 '+count+' 个评分请求。每题按接口实际用量计费，建议分须教师确认。继续？'))return;
     }
     if(action==='batch'||action==='retry-failed')await enqueue('/api/assignments/'+aid,{mode:action==='batch'?'missing':'retry_failed'});
     else if(action==='resume')await api('/api/grading-jobs/'+id+'/resume',{method:'POST',body:{}});
@@ -551,10 +810,10 @@ const Scoring = (() => {
       if(action==='feedback'){
         openSubmissionFeedback(sid,qid,{number:item?.number,kind:item?.kind,points:overview.questions?.find(x=>x.question_id===qid)?.points,student:[stu?.student_code,stu?.name].filter(Boolean).join(' '),ai_score_cents:item?.score_v2?.suggested_score_cents,teacher_score_cents:item?.score_v2?.teacher_final_score_cents});return;
       }
-      if(action==='adopt')await adopt(sid,qid,!!document.querySelector('[data-confirm-feedback="'+id+'"]')?.checked);
+      if(action==='adopt')await adopt(sid,qid,!!document.querySelector('[data-confirm-feedback="'+id+'"]')?.checked,item?.native);
       else if(action==='manual')return manual(sid,qid);
       else if(action==='grade')await grade(sid,qid,item?.current_input_hash);
-      else if(action==='detail'||action==='defer')await api('/api/submissions/'+sid+'/reviews/'+qid+'/scoring-disposition',{method:'POST',body:{disposition:action==='detail'?'detail':'deferred',reason:action==='detail'?'教师标记需要详细批改':'教师暂缓处理'}});
+      else if(['detail','defer','ready'].includes(action))await api('/api/submissions/'+sid+'/reviews/'+qid+'/scoring-disposition',{method:'POST',body:{disposition:action==='defer'?'deferred':action,reason:{detail:'教师标记需要详细批改',defer:'教师暂缓处理',ready:'教师恢复复核'}[action]}});
     }
     await mountAssignment(overview.assignment);
   }
@@ -593,5 +852,5 @@ const Scoring = (() => {
     if(busy.has(token)||control.disabled)return;busy.add(token);control.disabled=true;
     try{await handle(control);}catch(e){toast(e.message,true);}finally{busy.delete(token);if(control.isConnected)control.disabled=false;}
   });
-  return {enabled,questionTools,slotHTML,evidenceHTML,overviewHTML,mountAssignment,mountTask,grade,refreshDetail,adopt,enqueue,money,bindClassroomStandard,openClassroomStudentReport,openBatchStudentReports,openSubmissionFeedback};
+  return {enabled,quickScore,questionTools,slotHTML,evidenceHTML,overviewHTML,mountAssignment,mountTask,grade,refreshDetail,adopt,enqueue,money,bindClassroomStandard,openClassroomStudentReport,openBatchStudentReports,openSubmissionFeedback};
 })();

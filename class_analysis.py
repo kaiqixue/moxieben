@@ -176,6 +176,9 @@ def register(app, db, row, submission_summaries):
                     sub_ids,
                 ):
                     parsed=json.loads(tr['result_json'] or '{}')
+                    if isinstance(parsed,dict) and parsed.get('unit_judgments'):
+                        from translation_points import flag_conflicts
+                        flag_conflicts(parsed)
                     if isinstance(parsed,dict):
                         if parsed.get('suggested_score') is None and parsed.get('total_score') is not None:
                             parsed['suggested_score']=parsed['total_score']

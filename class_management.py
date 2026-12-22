@@ -162,6 +162,11 @@ def register_class_routes(app, db, body, row, submission_detail, task_detail, su
             elif detail['is_final']:
                 state = 'completed'
                 final_scores.append(detail['score'])
+            # Classroom photo transcription leaves the generic page OCR status at 'uploaded'.
+            elif (is_pure_ai_scoring and detail['grading_state']=='final' and not detail.get('capture_hold')
+                  and all(p['status'] in ('uploaded','done') and not p.get('error') for p in pages)
+                  and all(r['confirmed_blank'] or r['transcript'].strip() for r in detail['reviews'])):
+                state = 'review_pending'
             elif any(p['status'] != 'done' and p.get('needs_review') for p in pages):
                 state = 'ocr_pending'
             else:

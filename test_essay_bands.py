@@ -30,6 +30,23 @@ class EssayBandTests(unittest.TestCase):
                 self.assertEqual(r['components'],dict(content=10,language=10,organization=5))
                 self.assertEqual(r['total_adjustment_cents'],-penalty*100)
                 contract.result_for_storage('essay',r,25)
+    def test_shanghai_limits_are_frozen_and_apply_only_below_thresholds(self):
+        q=question()
+        q['writing_config']=json.dumps(dict(profile='shanghai-essay',word_min=120,word_max=150))
+        d=direct.definition(q,'')
+        for words,language,organization,total in [(69,8,5,10),(70,8,5,18),(120,7.5,3,17.5),(120,8,5,20)]:
+            with self.subTest(words=words,language=language):
+                v=reply()
+                v['components']['content'].update(band_id='b2',score=7)
+                v['components']['language'].update(band_id='b2',score=language)
+                r=direct.score(v,d,' '.join(['word']*words))
+                self.assertEqual(r['components']['organization'],organization)
+                self.assertEqual(r['component_reviews']['organization']['score_cents'],organization*100)
+                self.assertEqual(r['score'],total)
+                contract.result_for_storage('essay',r,25)
+        self.assertEqual(self.score(text='word '*69)['score'],23)
+        self.assertEqual(direct.score(reply(),direct.definition(q,'80–100词'),'word '*69)['score'],24)
+
     def test_explicit_word_range_overrides_default(self):
         q=question();q['context']+=' Write 80–100 words.';d=direct.definition(q,'')
         self.assertEqual(d['policy']['word_min'],80)

@@ -7,6 +7,11 @@ test-results/
 outputs/
 tmp-roster-builder/
 .workbuddy/
+/ppt-work/
+/tools/
+/working files/
+/pelican.html
+/打开服务器测试版.cmd
 .env
 local-data-dir.txt
 .env.*
@@ -33,6 +38,8 @@ secrets/
 !/tests/fixtures/grammar_region_upright.json
 /docs/*
 !/docs/DEPLOY/
+!/docs/网站交付验收清单.md
+!/docs/翻译72题首轮验收.md
 !/docs/VLM-REVIEW-01-IMPLEMENTATION.md
 /scripts/*
 !/scripts/migrate_single_teacher.py

@@ -194,6 +194,9 @@ def recognize(path, config, *, db=None):
         with db() as conn:
             saved = conn.execute('SELECT job_id FROM cloud_ocr_jobs WHERE request_key=?', (request_key,)).fetchone()
             job_id = saved['job_id'] if saved else None
+    resume_only = config.get('resume_only', False)
+    if resume_only and not job_id:
+        raise ValueError('未找到匹配的原任务，已停止，未重新提交。')
     completed_response = None
 
     def run():
@@ -263,6 +266,10 @@ def recognize(path, config, *, db=None):
         try:
             return run()
         except (_EmptyResult, requests.Timeout) as exc:
+            if resume_only and isinstance(exc, _EmptyResult):
+                raise ValueError('原任务未识别到文字，未重新提交。') from None
+            if isinstance(exc, requests.Timeout) and not job_id:
+                raise ValueError('PaddleOCR 提交超时，未取得任务编号，未自动重复提交。') from None
             if isinstance(exc, _EmptyResult):
                 job_id = completed_response = None  # A new job is needed for an empty result.
             time.sleep(1.5)

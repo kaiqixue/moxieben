@@ -153,9 +153,10 @@ class ClassroomUnifiedGradingTests(unittest.TestCase):
         self.assertEqual(b_essay.status_code, 200, b_essay.json)
         self.assertEqual(b_essay.json['standard']['definition']['source_metadata']['source_version'], 'practice-essay-bands-v2')
 
+        self.assertTrue(b_essay.json['standard']['definition']['policy']['shanghai_essay_caps'])
         b_trans = self._post(self.teacher, f"/api/questions/{q_trans['id']}/scoring-standard/classroom", {})
-        self.assertEqual(b_trans.status_code, 200, b_trans.json)
-        self.assertEqual(b_trans.json['standard']['definition']['source_metadata']['source_version'], 'teacher-translation-percent-v2')
+        self.assertEqual(b_trans.status_code,409)
+        self.assertIsNone(self.teacher.get(f"/api/questions/{q_trans['id']}/scoring-standard").json['standard'])
 
         # 4. Assign task to class & create submissions for both students
         assign_res = self._post(self.teacher, f'/api/tasks/{tid}/assignments', dict(class_ids=[cid]))
@@ -197,6 +198,17 @@ class ClassroomUnifiedGradingTests(unittest.TestCase):
         self.assertIsNone(scores_by_sid[sids[0]]['teacher_final_score_cents'])
         self.assertEqual(scores_by_sid[sids[1]]['suggested_score_cents'], 700)  # 70 words -> 8.0 - 1.0 = 7.0/10
         self.assertEqual(scores_by_sid[sids[1]]['total_adjustment_cents'], -100)
+
+        with self._mock_ai():
+            path=f"/api/submissions/{sids[0]}/reviews/{q_sum['id']}"
+            original=self.teacher.get(f'/api/submissions/{sids[0]}/writing').json['questions'][0]
+            for flag in ('detail','deferred'):
+                self.assertEqual(self._post(self.teacher,path+'/scoring-disposition',dict(disposition=flag,reason='复核')).status_code,200)
+                stale=self._post(self.teacher,path+'/writing-confirm',dict(action='adopt',
+                    expected_revision=original['revision'],event_id=original['ai_result']['event_id']))
+                self.assertEqual(stale.status_code,409)
+            self.assertEqual(self._post(self.teacher,path+'/scoring-disposition',dict(disposition='ready',reason='恢复')).status_code,200)
+            self.assertIsNone(self.teacher.get(f'/api/assignments/{aid}/scoring').json['students'][0]['questions'][0]['disposition'])
 
         # 5b. Verify workbench assignment metadata, pure-AI flag, and writing class analysis!
         wb = self.teacher.get('/api/workbench/assignments').json['assignments'][0]

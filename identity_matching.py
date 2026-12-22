@@ -175,5 +175,19 @@ def _text_evidence(blocks, students):
         for item in candidates:
             if item['student_code']!=code:
                 item['auto_eligible']=False
+    # A handwritten 一 may be read as a dash. Keep this hint out of automatic matching.
+    if not names and not codes:
+        hints = {line.strip() for line in text.splitlines()
+                 if re.fullmatch(r'[一-龥][-－—–][一-龥]', line.strip())}
+        if len(hints) == 1:
+            raw = hints.pop()
+            for s in students:
+                if s['name'] == raw[0] + '一' + raw[2]:
+                    observed = raw
+                    candidates.append({k:s[k] for k in ('id','student_code','name')} | {
+                        'observed_name':raw, 'differences':name_edits(raw,s['name'])[1],
+                        'comparison':'edit','distance':1,'rank':3,'auto_eligible':False,
+                        'ambiguous_name':duplicate_names[s['name']]>1,'supplementary':False})
+                    reason='横线可能是“一”，请对照原图确认姓名。'
     return {'text':text,'code':code,'name':observed,'names':sorted(names),
             'exact_id':exact_id,'blocked':blocked,'reason':reason,'candidates':candidates}

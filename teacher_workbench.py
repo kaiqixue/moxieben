@@ -287,10 +287,21 @@ def quick_image(source, boxes, rect, angle, full):
     return image
 
 
+def recoverable(detail):
+    return (detail['grading_state'] == 'idle' and not detail.get('processing_job')
+            and not detail.get('capture_hold') and bool(detail['pages'])
+            and not (detail.get('identity') or {}).get('exempt')
+            and all(p['status'] == 'done' and not p['error'] for p in detail['pages'])
+            and all(q['kind'] not in writing_grading.KINDS and q.get('scoring_mode') != 'translation'
+                    and not (q['confirmed'] or q['teacher_edited'] or q['auto_result'])
+                    for q in detail['reviews']))
+
+
 def register(app, db, row, submission_detail, uploads, submission_summaries):
     def attention_response(conn, assignment_ids, submissions):
         conn.execute('BEGIN')
-        snapshot = attention_snapshot(conn, assignment_ids, submission_summaries(conn, submissions).values(), True)
+        details = submission_summaries(conn, submissions).values()
+        snapshot = attention_snapshot(conn, assignment_ids, details, True)
         pending = {}
         for item in snapshot['items']:
             if item['kind'] == 'question':
@@ -316,7 +327,8 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
                 sid, qid = r['submission_id'], r['question_id']
                 if qid in pending[sid]:
                     pending[sid][qid]['crop_kind'] = question_region(pages[sid], r, current.get(sid, {}).get(qid, {}))[3]
-        return jsonify(summary=snapshot['summary'], items=snapshot['items'])
+        return jsonify(summary=snapshot['summary'], items=snapshot['items'],
+                       recoverable=sum(1 for d in details if recoverable(d)))
 
     @app.get('/api/workbench/assignments')
     def workbench_assignments():
@@ -413,11 +425,32 @@ def register(app, db, row, submission_detail, uploads, submission_summaries):
                     assignment['status'] = 'unavailable'
             return jsonify(assignments=assignments)
 
+    def submitted_ids(conn, aid):
+        return [r['id'] for r in conn.execute('SELECT s.id FROM submissions s JOIN assignment_students a ON a.id=s.assignment_student_id WHERE a.assignment_id=? AND a.exempt=0',(aid,))]
+
+    @app.post('/api/assignments/<int:aid>/grade-missing')
+    def grade_missing(aid):
+        runner = app.extensions['grading_jobs']
+        with db() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            assignment = row(conn, 'assignments', aid)
+            if assignment['archived'] or row(conn, 'classes', assignment['class_id'])['archived']:
+                abort(409, description='请先恢复已归档的班级或作业。')
+            if conn.execute("SELECT 1 FROM grading_jobs WHERE assignment_id=? AND state IN ('queued','running','interrupted')", (aid,)).fetchone():
+                abort(409, description='请先完成当前后台任务。')
+            details = submission_summaries(conn, submitted_ids(conn, aid))
+            ids = [sid for sid, d in details.items() if recoverable(d)]
+            if not ids:
+                abort(409, description='没有可补批的已识别答卷，请刷新列表。')
+            job = runner._insert_job(conn, aid, None, None, {'missing_only': True, 'reextract': True}, 'grading', [], ids)
+        runner.kick()
+        return jsonify(job=runner.dto(job)), 202
+
     @app.get('/api/assignments/<int:aid>/attention')
     def assignment_attention(aid):
         with db() as conn:
             row(conn,'assignments',aid)
-            sids = [r['id'] for r in conn.execute('SELECT s.id FROM submissions s JOIN assignment_students a ON a.id=s.assignment_student_id WHERE a.assignment_id=? AND a.exempt=0',(aid,))]
+            sids = submitted_ids(conn, aid)
             return attention_response(conn,[aid],sids)
 
     @app.get('/api/tasks/<int:tid>/attention')

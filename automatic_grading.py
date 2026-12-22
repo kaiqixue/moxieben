@@ -43,6 +43,17 @@ def machine_decision(item, previous, q_row, source, *, check_anomaly=True):
         report = ocr_anomaly.detect_ocr_anomaly(clean_transcript, q_row)
         if report['is_ood']:
             ocr_anomaly.flag_decision(decision, report)
+        elif (not uncertain and q_kind == 'grammar' and source == 'region_supplementary_ocr'
+              and len(evidence) == 1 and clean_transcript.lower() in ocr_anomaly.ENGLISH_FUNCTION_WORDS):
+            answers = ocr_anomaly.accepted(q_row)
+            if (answers and answers[0].lower() in ocr_anomaly.ENGLISH_FUNCTION_WORDS
+                    and not compare(clean_transcript, answers[0], answers[1:], kind=q_kind)['matched']):
+                decision.update(uncertain=True, reason='仅局部补识别读到功能词，与参考答案不符，请核对原图。')
+        if (not decision['uncertain'] and q_kind == 'grammar' and len(evidence) == 1
+                and source == 'existing_ocr'):
+            risk = ocr_anomaly.single_read_risk(clean_transcript, q_row)
+            if risk:
+                decision.update(uncertain=True, reason=risk)
     return decision
 
 
@@ -185,7 +196,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
     app.extensions['page_ocr'] = ocr_page
 
     def region_ocr(page, box, questions):
-        from settings import recognize_selected
+        from settings import RecognitionError, recognize_selected
         pid = page['id']
         with db() as conn:
             previous = conn.execute("SELECT result FROM ocr_runs WHERE page_id=? AND success=1 AND json_extract(result,'$.source')='automatic_region_supplement' ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
@@ -235,16 +246,17 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,1,?)', (pid,stamp(),dumps(saved)))
                 conn.execute("UPDATE pages SET region_supplement_attempted=1,error='' WHERE id=?",(pid,))
             return saved
-        except Exception:
+        except Exception as exc:
             message = '局部补识别失败，原图与整页识别结果已保留，可再次点击重试。'
             app.logger.warning('Region OCR failed on page %s',pid)
             with db() as conn:
                 conn.execute('UPDATE pages SET region_supplement_attempted=0 WHERE id=?',(pid,))
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,0,?)',
                              (pid,stamp(),dumps({'source':'automatic_region_supplement','error':message,'crop_box':box})))
-            return None
+            # A provider failure may still have a billable job in flight.
+            return False if isinstance(exc, (RecognitionError, TimeoutError)) else None
 
-    def stored_region_candidates(conn, value):
+    def stored_region_candidates(conn, value, full):
         """Supplement evidence stays separate: never replace a full-page transcription with a crop."""
         result = {}
         for page in value['pages']:
@@ -261,12 +273,20 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                     continue
             cropped = dict(value, pages=[dict(page, blocks=saved['blocks'])])
             # A number on multiple original pages is ambiguous even if a crop can read it.
-            for qid,item in candidates(cropped).items():
+            cropped_answers = candidates(cropped)
+            for qid,item in cropped_answers.items():
                 q = next(q for q in value['reviews'] if q['question_id']==qid)
                 occurrences = sum(number_occurrences(p).count(q['number']) for p in value['pages'])
                 if occurrences!=1:
                     continue
                 item.update(source='region_supplementary_ocr',reason='从题号所在局部区域补识别，按原词严格计分。')
+                if qid not in full and page.get('answer_layout') == 'separate' and any(
+                    abs(other['number'] - q['number']) == 1 and
+                    item['transcript'] in (full.get(other['question_id'], {}).get('transcript'),
+                                           cropped_answers.get(other['question_id'], {}).get('transcript'))
+                    for other in value['reviews']
+                ):
+                    item.update(uncertain=True, reason='局部补识别与相邻题作答相同，请核对空白和题号。')
                 item['regions'] = [dict(r,block_ids=[]) for r in item['regions']]
                 refine_grammar_region(q, value['pages'], item)
                 result[qid] = item
@@ -283,6 +303,10 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
         with db() as conn:
             conn.execute('BEGIN IMMEDIATE')
             current=detail(conn,sid)
+            if payload.get('missing_only'):
+                from teacher_workbench import recoverable
+                if not local_only or not recoverable(dict(current, processing_job=None)):
+                    return jsonify(current)
             if current['grading_state']=='running' or any(p['status']=='running' for p in current['pages']):
                 fail('答卷正在批改，请等待完成。',409)
             from settings import read_settings
@@ -327,7 +351,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                         item.update(uncertain=True, regions=[], reason='补识别未取得有效对应作答，保留已有判读')
                 persist_candidates(conn,sid,baseline,prior)
                 persist_candidates(conn,sid,first,prior)
-                existing=stored_region_candidates(conn,value)
+                existing=stored_region_candidates(conn,value,first)
                 persist_candidates(conn,sid,existing,prior)
                 unresolved={q['question_id'] for q in value['reviews'] if not q['teacher_edited']} - first.keys()
                 unresolved-=existing.keys()
@@ -337,6 +361,8 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                     box=missing_answer_crop(page,questions)
                     if box:
                         supplement=region_ocr(page,box,questions)
+                        if supplement is False:
+                            continue
                         if supplement and {q['number'] for q in questions} <= set(supplement['question_numbers']):
                             continue
                         # The cloud request can be HTTP-successful yet return unrelated text.
@@ -354,7 +380,7 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 with db() as conn:
                     second=full_candidates(conn,detail(conn,sid))
                     persist_candidates(conn,sid,second,prior)
-                    region_results=stored_region_candidates(conn,detail(conn,sid))
+                    region_results=stored_region_candidates(conn,detail(conn,sid),second)
                     persist_candidates(conn,sid,region_results,prior)
                     second.update(region_results)
                     # Preserve a valid first reading when the second pass cannot locate it.
