@@ -6,7 +6,7 @@ from pathlib import Path
 from scoring_quotes import resolve_quote
 
 VERSION='practice-essay-bands-v2'
-PROMPT_REVISION='essay-unified-20261210-v3'
+PROMPT_REVISION='essay-unified-20261223-v4'
 RADAR=dict(relevance='切题度',development='内容充实度',vocabulary='词汇丰富度',grammar='语法准确性',variety='句式多样性',coherence='逻辑连贯性',structure='结构清晰度')
 DESCRIPTIONS={
  'content':[
@@ -189,13 +189,18 @@ def score(value,d,text):
     normalized=dict(scores={k:0 if n is None else n for k,n in scores.items()},reasons={k:reviews.get(k,{}).get('reason','需确认') for k in scores},feedback=value.get('feedback'),priority_action=value.get('priority_action'),comments=verified+(comments if isinstance(comments,list) else []))
     legacy=deepcopy(d);legacy['source_metadata']['source_version']=direct.NATURAL_SCORE_VERSION
     result=direct.score(normalized,legacy,text,all_comments=True)
-    # Same complete edited text proves two different citation spans describe
-    # the same correction. No fuzzy matching or overlap-only merging.
-    edits=set();unique=[];duplicates=0
+    # Same complete edited text or exact same quote span proves two annotations
+    # target the same spot. No fuzzy matching or overlap-only merging.
+    edits={};spans={};unique=[];duplicates=0
     for error in result['errors']:
         edited=text[:error['start']]+error['suggestion']+text[error['end']:]
-        if edited in edits:duplicates+=1;continue
-        edits.add(edited);unique.append(error)
+        span=(error['start'],error['end'])
+        existing=edits.get(edited) or spans.get(span)
+        if existing is not None:
+            if not existing.get('advanced') and error.get('advanced'):
+                existing['advanced']=error['advanced']
+            duplicates+=1;continue
+        edits[edited]=error;spans[span]=error;unique.append(error)
     result.update(errors=unique,duplicate_annotations=duplicates,task_feedback=task_feedback)
     result.update(prompt_version=VERSION,component_reviews=reviews,radar_indicators={},word_count=word_count(text),word_range=[d['policy']['word_min'],d['policy']['word_max']],total_adjustment_cents=0,total_adjustments=[],rubric_scope=d['source_metadata']['scope'])
     template=d['policy'].get('essay_prompt_template');enabled=d['policy'].get('word_count_penalty_enabled',True)

@@ -324,4 +324,25 @@ class EssayBandWorkflowTests(unittest.TestCase):
         vf=validation_failure(ctx.exception)
         self.assertEqual(vf['code'],'essay_band_score_mismatch')
         self.assertIn('档位区间不一致',vf['message'])
+    def test_v4_evidence_first_and_explanation_consistency_constraints(self):
+        d=direct.definition(question(),'')
+        text=direct.prompt(question(),d,TEXT)
+        self.assertIn('先析后评',text)
+        self.assertIn('issues → reason → band_id → score',text)
+        self.assertIn('不能因全文读得懂就给到良好档高分',text)
+        self.assertIn('严禁修改词正确但解释结论写反',text)
+        self.assertEqual(d['policy']['essay_prompt_template']['revision'],'essay-unified-20261223-v4')
+    def test_duplicate_exact_span_merges_and_keeps_advanced(self):
+        v=reply()
+        v['components']['language'].update(
+            band_id='b2',score=7.5,reason='局部用词不当',
+            issues=[dict(kind='grammar',quote='We was happy',correction='We were happy / We felt happy',explanation='主谓一致')])
+        v['comments']=[
+            dict(quote='We was happy',explanation='硬性错误：主谓一致',suggestion='We were happy',advanced='We were delighted'),
+            dict(quote='We was happy at the book fair.',explanation='另一范围的不同改法',suggestion='We had a great time at the book fair.',advanced='')]
+        r=direct.score(v,direct.definition(question(),''),TEXT)
+        self.assertEqual(len(r['errors']),2)
+        self.assertEqual(r['duplicate_annotations'],1)
+        self.assertEqual(r['errors'][0]['suggestion'],'We were happy / We felt happy')
+        self.assertEqual(r['errors'][0]['advanced'],'We were delighted')
 if __name__=='__main__':unittest.main()
