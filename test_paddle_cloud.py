@@ -49,6 +49,24 @@ class PaddleCloudTests(unittest.TestCase):
         self.assertNotIn('Authorization',get.call_args_list[-1].kwargs.get('headers',{}))
         self.assertEqual(get.call_count,4,'Only download JSONL, never third-party images.')
 
+    def test_poll_backoff_caps_at_three_seconds_and_remaining_budget(self):
+        import paddle_cloud
+        elapsed = 0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch('paddle_cloud.MAX_WAIT', 10.5), patch('paddle_cloud.time') as clock, patch(
+                'paddle_cloud.requests.post', return_value=self.response({'data': {'jobId': 'j'}})), patch(
+                'paddle_cloud.requests.get', return_value=self.response({'data': {'state': 'running'}})) as get:
+            clock.monotonic.side_effect = lambda: elapsed
+            clock.sleep.side_effect = advance
+            with self.assertRaisesRegex(ValueError, '等待任务超时'):
+                paddle_cloud.recognize(self.path, self.config)
+            self.assertEqual([c.args[0] for c in clock.sleep.call_args_list], [0.8, 1.2, 2, 3, 3, 0.5])
+            self.assertEqual(get.call_count, 6)
+
     def test_markdown_fallback_and_no_silent_empty_on_bad_result(self):
         import paddle_cloud
         done=self.response({'data':{'state':'done','resultUrl':{'jsonUrl':'https://example.test/r'}}})

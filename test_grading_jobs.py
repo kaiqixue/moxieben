@@ -4,6 +4,8 @@ import io
 import json
 import sqlite3
 import tempfile
+import threading
+from types import SimpleNamespace
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -302,6 +304,75 @@ class GradingJobTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT COUNT(*) FROM batch_photos').fetchone()[0],1)
             sub = conn.execute('SELECT id FROM submissions').fetchone()[0]
         self.assertEqual(self.client.get(f'/api/submissions/{sub}').json['score'], 2)
+
+    def test_window_refills_and_saves_progress_while_first_photo_waits(self):
+        ids = [self.photo() for _ in range(4)]
+        self.app.config['IDENTIFY_CONCURRENCY'] = 2
+        self.start()
+        fourth = threading.Event()
+        progress = []
+
+        def identify(app, path, payload, **kwargs):
+            pid = int(path.split('/')[-2])
+            if pid == ids[0]:
+                self.assertTrue(fourth.wait(5), '第四张被第一张阻塞')
+            elif pid == ids[3]:
+                fourth.set()
+            if pid != ids[0]:
+                with self.db() as conn:
+                    progress.append(conn.execute('SELECT completed FROM grading_jobs').fetchone()[0])
+            return SimpleNamespace(status_code=200)
+
+        with patch('grading_jobs.internal_post', side_effect=identify) as post:
+            self.runner.run_next()
+        self.assertEqual(post.call_count, 4)
+        self.assertEqual(self.job()['completed'], 4)
+        self.assertEqual(self.job()['errors'], [])
+        self.assertEqual(progress[:2], [0, 1])
+
+    def test_resume_out_of_order_failure_and_success_before_progress_commit(self):
+        first, bad, saved, last = [self.photo() for _ in range(4)]
+        self.app.config['IDENTIFY_CONCURRENCY'] = 2
+        job = self.start()
+        release = threading.Event()
+        from grading_jobs import internal_post
+
+        def identify(app, path, payload, **kwargs):
+            if path == f'/api/batch-photos/{first}/identify':
+                if not release.wait(5):
+                    raise AssertionError('未触发中断')
+                raise SystemExit
+            return internal_post(app, path, payload, **kwargs)
+
+        save = self.runner.save
+
+        def interrupt(job, **changes):
+            if changes.get('completed') == 2:
+                release.set()
+                raise SystemExit
+            save(job, **changes)
+
+        with patch('grading_jobs.internal_post', side_effect=identify), patch.object(
+                self.runner, 'save', side_effect=interrupt), patch(
+                'settings.recognize_selected', side_effect=[RuntimeError(), self.ocr()]) as cloud:
+            with self.assertRaises(SystemExit):
+                self.runner.run_next()
+            self.assertEqual(cloud.call_count, 2)
+        self.restart()
+        self.assertEqual(self.job()['completed'], 1)
+        self.assertEqual(self.job()['errors'][0]['photo_id'], bad)
+        self.app.config['IDENTIFY_CONCURRENCY'] = 2
+        self.post(f"/api/grading-jobs/{job['id']}/resume", {})
+        with patch('grading_jobs.internal_post', wraps=internal_post) as post, patch(
+                'settings.recognize_selected', return_value=self.ocr()) as cloud:
+            self.runner.run_next()
+            self.assertCountEqual([call.args[1] for call in post.call_args_list],
+                                  [f'/api/batch-photos/{pid}/identify' for pid in (first, last)])
+            self.assertEqual(cloud.call_count, 2)
+        self.assertEqual(self.job()['completed'], 4)
+        with self.db() as conn:
+            self.assertEqual(conn.execute('SELECT status FROM batch_photos WHERE id=?', (saved,)).fetchone()[0],
+                             'identified')
 
     def test_restart_requires_resume_and_reuses_completed_identity(self):
         self.photo(); self.photo()

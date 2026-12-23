@@ -211,7 +211,7 @@ def recognize(path, config, *, db=None):
             if db:
                 with db() as conn:
                     conn.execute('INSERT OR REPLACE INTO cloud_ocr_jobs(request_key,job_id) VALUES(?,?)', (request_key,job_id))
-        # ponytail: sequential polling suits this single-teacher app; a worker queue is unnecessary here.
+        intervals = iter((0.8, 1.2, 2.0))
         while True:
             remaining = MAX_WAIT - (time.monotonic() - started)
             if remaining <= 0:
@@ -261,7 +261,9 @@ def recognize(path, config, *, db=None):
                         'warning': 'PaddleOCR 云端位置为版面区域参考，不提供字母级定位或 OCR 置信度，请逐题核对。'}
             if state not in ('pending', 'running'):
                 raise ValueError('PaddleOCR 返回未知任务状态，请检查服务后重试。')
-            time.sleep(min(3, max(0, MAX_WAIT - (time.monotonic() - started))))
+            remaining = MAX_WAIT - (time.monotonic() - started)
+            if remaining > 0:
+                time.sleep(min(next(intervals, 3.0), remaining))
     try:
         try:
             return run()
