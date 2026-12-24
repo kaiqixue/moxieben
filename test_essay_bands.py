@@ -331,7 +331,9 @@ class EssayBandWorkflowTests(unittest.TestCase):
         self.assertIn('issues → reason → band_id → score',text)
         self.assertIn('不能因全文读得懂就给到良好档高分',text)
         self.assertIn('严禁修改词正确但解释结论写反',text)
-        self.assertEqual(d['policy']['essay_prompt_template']['revision'],'essay-unified-20261223-v4')
+        self.assertIn('无硬性语法错误同样不是进入优秀档',text)
+        self.assertIn('组织不得给到4.5–5分',text)
+        self.assertEqual(d['policy']['essay_prompt_template']['revision'],'essay-unified-20261224-v5')
     def test_duplicate_exact_span_merges_and_keeps_advanced(self):
         v=reply()
         v['components']['language'].update(

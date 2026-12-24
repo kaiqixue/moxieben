@@ -6,7 +6,7 @@ from pathlib import Path
 from scoring_quotes import resolve_quote
 
 VERSION='practice-essay-bands-v2'
-PROMPT_REVISION='essay-unified-20261223-v4'
+PROMPT_REVISION='essay-unified-20261224-v5'
 RADAR=dict(relevance='切题度',development='内容充实度',vocabulary='词汇丰富度',grammar='语法准确性',variety='句式多样性',coherence='逻辑连贯性',structure='结构清晰度')
 DESCRIPTIONS={
  'content':[
@@ -19,7 +19,7 @@ DESCRIPTIONS={
   '语言支离破碎，拼写错误密集，零星单词可辨，无法读懂。',
   '词汇匮乏、错误密集，简单句堆砌，无有效变化，严重影响可读性。',
   '基本表意清楚或可辨，但基础结构问题在不同句子中多处反复出现，语言控制不够稳定；或词汇句式有限、误用较多，部分句子影响理解。不能因全文仍可读就自动升入二档。',
-  '词汇能较充分表意，有有效句式变化；基础结构总体稳定，问题以偶发或局部小错为主，表达基本得体。须综合准确性、可读性与表达质量，通顺不是单独升档依据，不按错误条数给分。',
+  '词汇能较充分表意，有有效句式变化；基础结构总体稳定，问题以偶发或局部小错为主，表达基本得体。须综合准确性、可读性与表达范围，通顺或仅无硬错但句式词汇偏基础平淡者落在二档中下沿（7–7.5），不按错误条数给分。',
   '词汇准确丰富、搭配自然；恰当熟练运用高中核心句式，表达多样得体；偶发笔误不影响整体质量，不以错误次数机械定档。'],
  'organization':[
   '完全不成篇，无组织结构。',
