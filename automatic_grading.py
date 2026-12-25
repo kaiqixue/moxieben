@@ -1,5 +1,6 @@
 """One synchronous, resumable grading path for individual and batch uploads."""
 import ocr_anomaly
+import usage_quota
 import json
 import math
 import re
@@ -180,6 +181,11 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,1,?)',
                     (pid,stamp(),dumps(dict(result,source='automatic_supplement' if supplementary else 'manual_primary' if manual else 'automatic_primary'))))
             return True
+        except usage_quota.QuotaExceededError:
+            with db() as conn:
+                conn.execute('UPDATE pages SET status=?,needs_review=? WHERE id=?',
+                             (page['status'],page['needs_review'],pid))
+            raise
         except Exception:
             # Provider exceptions can contain credentials. Never log their content or traceback.
             message='识别失败：识别服务未返回有效结果，请检查网络、接口额度和设置后重试。'
@@ -246,6 +252,8 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 conn.execute('INSERT INTO ocr_runs(page_id,created_at,success,result) VALUES(?,?,1,?)', (pid,stamp(),dumps(saved)))
                 conn.execute("UPDATE pages SET region_supplement_attempted=1,error='' WHERE id=?",(pid,))
             return saved
+        except usage_quota.QuotaExceededError:
+            raise
         except Exception as exc:
             message = '局部补识别失败，原图与整页识别结果已保留，可再次点击重试。'
             app.logger.warning('Region OCR failed on page %s',pid)
@@ -411,6 +419,10 @@ def register(app, db, row, detail, suggestions, uploads, recognize, stamp, dumps
                 conn.execute("UPDATE pages SET error='' WHERE submission_id=? AND status='done' AND error!=''",(sid,))
                 conn.execute("UPDATE submissions SET grading_state='final',grading_error='',updated_at=? WHERE id=?",(stamp(),sid))
                 return jsonify(detail(conn,sid))
+        except usage_quota.QuotaExceededError as exc:
+            with db() as conn:
+                conn.execute("UPDATE submissions SET grading_state='failed',grading_error=? WHERE id=?",(exc.message,sid))
+            raise
         except Exception:
             message='批改失败：照片识别未完成，原图和已有记录已保留，请重试。'
             app.logger.warning('Automatic grading failed on submission %s',sid)

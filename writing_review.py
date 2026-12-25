@@ -1,10 +1,11 @@
 """Audited writing suggestions; teachers alone confirm final scores."""
 import hashlib
+import usage_quota
 import json
 import math
 import threading
 from uuid import uuid4
-from flask import jsonify,request
+from flask import g,jsonify,request
 import writing_grading as grading
 import scoring_contract as contract
 
@@ -239,6 +240,7 @@ def register(app,db,row,detail,stamp):
                 fail('上次请求未成功或是否完成未知；本次未重复请求，请明确重试。',409)
             config=settings.read_ai_review(db)
             if not all(config.get(k) for k in ('base_url','model','api_key')):fail('请先配置当前账号的 AI 服务。')
+            usage_quota.check_and_consume(conn, getattr(g,'teacher_id',None), 'ai_grade')
             token=uuid4().hex
             event(conn,sid,qid,dict(action='writing_ai_request',input_hash=fingerprint,request_id=token,
                   model=config['model'],prompt_version=grading.PROMPT_VERSION,

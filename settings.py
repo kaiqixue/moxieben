@@ -3,6 +3,7 @@ import base64
 import hmac
 from datetime import datetime, timezone
 import io
+import usage_quota
 import json
 import math
 import os
@@ -203,10 +204,12 @@ def recognize_selected(db, path, local_recognize, *, layout_detection=True, pref
         if has_app_context() and current_app.config.get('PRODUCTION_MODE'):
             raise RecognitionError('OCR 与 AI 视觉服务均未配置完整，请先在设置中补充凭据。')
         return local_recognize(path)
+    owner = getattr(g, 'teacher_id', None) if has_app_context() else None
     if provider == 'vlm_direct':
         ai_cfg = read_ai_review(db)
         if not all(ai_cfg.get(k) for k in ('base_url', 'model', 'api_key')):
             raise RecognitionError('AI 视觉直读复用「AI 服务设置」；请先在 AI 服务设置中配置支持图片的模型和密钥。')
+        usage_quota.check_and_consume(db, owner, 'ocr')
         try:
             return recognize_vlm_direct(path, ai_cfg)
         except ValueError as exc:
@@ -221,8 +224,11 @@ def recognize_selected(db, path, local_recognize, *, layout_detection=True, pref
     try:
         if provider == 'paddle_cloud':
             from paddle_cloud import recognize
-            return recognize(path, dict(config, paddle_layout_detection=layout_detection), db=db)
+            return recognize(path, dict(config, paddle_layout_detection=layout_detection, quota_owner=owner), db=db)
+        usage_quota.check_and_consume(db, owner, 'ocr')
         return recognize_openai(path, config)
+    except usage_quota.QuotaExceededError:
+        raise
     except ValueError as exc:
         message = str(exc).replace(config['api_key'], '[已隐藏]') if config['api_key'] else str(exc)
         if config.get('paddle_token'):

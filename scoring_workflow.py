@@ -5,6 +5,7 @@ translation_ai_runs / review_events; teacher grades remain in reviews.
 """
 from copy import deepcopy
 from contextlib import nullcontext
+import usage_quota
 import json
 import os
 from uuid import uuid4
@@ -380,6 +381,7 @@ def register(app,db,row,stamp,uploads=None):
                       input_hash,input_snapshot,state,retry_of,created_at) VALUES(?,?,?,?,?,?,'pending',?,?)""",
                       (attempt,owner,submission,qid,digest,canonical(context),retry,stamp()))
                     item['attempt_id']=attempt
+            usage_quota.check_and_consume(conn, owner, 'ai_grade', sum(u['outcome'] is None for u in units))
             options=dict(scoring_only=True,task_id=task_id,scoring_units=units,request_key=value['request_key'],payload_hash=signature)
             result=runner.enqueue_frozen_scoring(conn,assignment_id=aid,submission_id=sid,options=options)
         runner.kick()

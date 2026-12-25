@@ -1,4 +1,5 @@
 """Anonymous batch sample grading: 1 shared prompt x N unnamed text/image samples."""
+import usage_quota
 import csv
 import io
 import json
@@ -86,6 +87,10 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
     def save_item(sid,seq,**fields):
         with db() as conn:
             conn.execute('UPDATE practice_sample_items SET '+','.join(k+'=?' for k in fields)+' WHERE set_id=? AND seq=?',(*fields.values(),sid,seq))
+
+    def quota_stop(sid, seq, message):
+        with db() as conn:
+            conn.execute('UPDATE practice_sample_items SET error=? WHERE set_id=? AND seq>=?',(message,sid,seq))
 
     def owned_set(conn, sid):
         s = conn.execute('SELECT * FROM practice_sample_sets WHERE id=? AND owner_id=?', (sid, g.teacher_id)).fetchone()
@@ -610,6 +615,9 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     question_points=question_points or None,
                     )
                     save_item(set_id,idx,image_import_id=res['id'])
+                except usage_quota.QuotaExceededError as error:
+                    quota_stop(set_id,idx,error.message)
+                    raise
                 except HTTPException as error:save_item(set_id,idx,error=error.description)
             return jsonify(view_set(set_id)), 202
 
@@ -717,7 +725,11 @@ def register(app, db, row, stamp, uploads, decode_photo, *, call, dto):
                     mode='missing',
                     standard_mode=standard_mode,
                 ))
-            except HTTPException as error:save_item(set_id,it['seq'],error=error.description)
+            except HTTPException as error:
+                if error.response is not None and error.response.status_code == 429:
+                    quota_stop(set_id,it['seq'],error.response.json['error'])
+                    raise
+                save_item(set_id,it['seq'],error=error.description)
         return jsonify(view_set(set_id)), 202
 
     @app.patch('/api/practice/sample-sets/<int:sid>/items/<int:item_id>')

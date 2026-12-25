@@ -1,5 +1,6 @@
 """Versioned translation suggestions. Only teachers write final grades."""
 import hashlib
+import usage_quota
 import json
 import sqlite3
 import time
@@ -755,6 +756,11 @@ def register(app, db, row, stamp, detail):
                     return
             if ocr_blocked(review):
                 runner.error(job,'请先核对本题转录；OCR空白或不确定不计零分。',submission_id=sid,question_id=qid)
+                return
+            try:
+                usage_quota.check_and_consume(conn, getattr(g,'teacher_id',None), 'ai_grade')
+            except usage_quota.QuotaExceededError as exc:
+                runner.error(job,exc.message,submission_id=sid,question_id=qid)
                 return
             attempt=conn.execute('SELECT COUNT(*) FROM translation_ai_runs WHERE submission_id=? AND question_id=?',(sid,qid)).fetchone()[0]+1
             run_id=conn.execute('''INSERT INTO translation_ai_runs(job_id,submission_id,question_id,rubric_id,attempt_no,

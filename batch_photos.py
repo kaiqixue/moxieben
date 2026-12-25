@@ -1,4 +1,5 @@
 """Batch photo intake and teacher-confirmed identity linking."""
+import usage_quota
 import json
 import hashlib
 import sqlite3
@@ -729,6 +730,13 @@ def register_batch_routes(app, db, row, uploads, submission_detail, decode_photo
                 saved = photo_dict(conn.execute('SELECT * FROM batch_photos WHERE id=?', (pid,)).fetchone())
             saved.update(code=evidence['code'],name=evidence['name'],linked_submission_ids=linked)
             return jsonify(saved)
+        except usage_quota.QuotaExceededError:
+            with db() as conn:
+                conn.execute('''UPDATE batch_photos SET status=?,error=?,blocks=?,ocr_result=?,identified_text=?,
+                    suggested_student_id=?,candidates=?,updated_at=? WHERE id=?''',
+                    (item['status'],item['error'],item['blocks'],item['ocr_result'],item['identified_text'],
+                     item['suggested_student_id'],item['candidates'],item['updated_at'],pid))
+            raise
         except HTTPException:
             raise
         except Exception as exc:

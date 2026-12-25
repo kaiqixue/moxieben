@@ -4,6 +4,7 @@ import gzip
 import ocr_anomaly
 import hashlib
 import io
+import usage_quota
 import json
 import logging
 import math
@@ -269,6 +270,10 @@ def create_app(config=None):
                             response.headers['ETag'] = 'W/' + etag
         return response
 
+    @app.errorhandler(usage_quota.QuotaExceededError)
+    def quota_error(exc):
+        return jsonify(error=exc.message, code='daily_quota_exceeded'), 429
+
     @app.errorhandler(HTTPException)
     def http_error(exc):
         messages = {404: '没有找到这条记录。', 413: '照片超过 10MB，请缩小后重新上传。',
@@ -337,6 +342,7 @@ def create_app(config=None):
             page_id INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
             PRIMARY KEY(submission_id, question_id, page_id));
         ''')
+        usage_quota.migrate(conn)
         conn.execute("UPDATE pages SET status='error', error='上次识别被中断，请点击重新识别。' WHERE status='running'")
         if tenant_mode:
             conn.execute('''CREATE TABLE IF NOT EXISTS students (

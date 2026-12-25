@@ -1,4 +1,5 @@
 """One translation page, one visual request; native scoring records remain authoritative."""
+import usage_quota
 import json
 import re
 from contextlib import nullcontext
@@ -348,6 +349,7 @@ def register(app,db,row,stamp,uploads,decode_photo,*,call,dto):
                 if check_unknown:
                     unknown=conn.execute("SELECT id FROM practice_question_imports WHERE owner_id=? AND state IN ('requesting','unknown') AND json_extract(result,'$.purpose') IN ('translation_image','practice_image') LIMIT 1",(g.teacher_id,)).fetchone()
                     if unknown:abort(409,description='上一张图片请求结果未知，已保留记录；请先核查，不会自动重发')
+                usage_quota.check_and_consume(conn, g.teacher_id, 'ai_grade')
                 name='practice-image-'+uuid4().hex+'.png';image.save(uploads/name,format='PNG')
                 reference_name='practice-reference-'+uuid4().hex+'.png' if answer_image else None
                 if answer_image:answer_image.save(uploads/reference_name,format='PNG')

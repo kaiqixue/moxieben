@@ -1,5 +1,6 @@
 """Teacher-owned trial contexts; all scoring stays in the existing engines/queue."""
 import io
+import usage_quota
 import json
 from uuid import uuid4
 from functools import wraps
@@ -62,6 +63,8 @@ def register(app,db,row,stamp,uploads,decode_photo):
             response=client.open(path,method=method,json=value if data is None else None,data=data,
                 headers={'X-CSRF-Token':app.config['CSRF_TOKEN']},environ_overrides={
                     'moxieben.internal_request':teacher_auth._INTERNAL_REQUEST,'moxieben.internal_owner_id':g.teacher_id})
+        if response.status_code == 429 and (response.json or {}).get('code') == 'daily_quota_exceeded':
+            abort(response)
         if response.status_code>=400:abort(response.status_code,description=(response.json or {}).get('error','试批操作未完成'))
         return response.json
     def payload(allowed):
@@ -208,6 +211,11 @@ def register(app,db,row,stamp,uploads,decode_photo):
             text='\n'.join(b['text'] for b in result.get('blocks',[]))
             if not text.strip() or len(text)>200000:raise ValueError('Unusable transcription')
             state='succeeded';saved=dict(text=text,note='原始题图转录，尚未创建题目；请区分题干、参考答案与学生作答后核对。')
+        except usage_quota.QuotaExceededError:
+            with db() as conn:
+                conn.execute("DELETE FROM practice_question_imports WHERE id=?", (iid,))
+            (uploads/name).unlink(missing_ok=True)
+            raise
         except Exception as error:
             state='unknown' if isinstance(error,(TimeoutError,ConnectionError)) or any(t in str(error).lower() for t in ('超时','timeout','无法连接')) else 'failed'
             saved=dict(error='题图识别未完成，原图保留；结果未知时请先核查，重新请求可能计费。')
@@ -485,6 +493,11 @@ def register(app,db,row,stamp,uploads,decode_photo):
             transcript='\n'.join(b['text'] for b in blocks)
             saved=dict(text=transcript,blocks=blocks,note='这是整张图的原始识别；请只保留学生答案，核对后才能评分。')
             state='succeeded'
+        except usage_quota.QuotaExceededError:
+            with db() as conn:
+                conn.execute('UPDATE practice_sessions SET ocr_state=?,ocr_request_key=? WHERE id=?',
+                             (p['ocr_state'],p['ocr_request_key'],pid))
+            raise
         except (TimeoutError,ConnectionError):state='unknown';saved=dict(error='请求结果未知，图片保留；请先核查，避免重复计费。')
         except Exception as error:
             state='unknown' if any(t in str(error).lower() for t in ('超时','timeout','无法连接')) else 'failed'

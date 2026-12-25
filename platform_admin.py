@@ -1,6 +1,7 @@
 """Platform Administrator Console (/admin) — cross-teacher monitoring, feedback triage, spot-checking & account management."""
 import csv
 import io
+import usage_quota
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -442,6 +443,7 @@ def register(app, db, stamp, submission_summaries):
         avg_delta_cents = round(sum(deltas) / len(deltas)) if deltas else None
         cache_hit_rate = round(usage_totals['cache_hit'] / usage_totals['prompt'], 4) if usage_totals['prompt'] else None
         return jsonify(
+            daily_quota_limits=usage_quota.get_limits(),
             teachers_total=teachers_total,
             teachers_active=teachers_active,
             teachers_disabled=teachers_disabled,
@@ -523,6 +525,7 @@ def register(app, db, stamp, submission_summaries):
                             entry['open'] += r['c']
 
             items = []
+            today = usage_quota.get_today_usage_by_owner(conn)
             for u in users:
                 uid = u['id']
                 sess = by_owner_sessions.get(uid, [])
@@ -557,6 +560,8 @@ def register(app, db, stamp, submission_summaries):
                 last_active = max(last_active, work.get('last_active_at', ''))
                 items.append(dict(
                     id=uid,
+                    today_ai_grade_calls=today.get(uid, {}).get('ai_grade', 0),
+                    today_ocr_calls=today.get(uid, {}).get('ocr', 0),
                     name=u['name'],
                     email=u['email'],
                     disabled=u['disabled_at'] is not None,
@@ -578,7 +583,7 @@ def register(app, db, stamp, submission_summaries):
                     feedback_open=fb['open'],
                     **cfg,
                 ))
-        return jsonify(teachers=items)
+        return jsonify(teachers=items, daily_quota_limits=usage_quota.get_limits())
 
     @app.post('/api/admin/teachers')
     def admin_teachers_create():

@@ -202,6 +202,9 @@ def recognize(path, config, *, db=None):
     def run():
         nonlocal job_id, completed_response
         if not job_id:
+            if db and config.get('quota_owner') is not None:
+                import usage_quota
+                usage_quota.check_and_consume(db, config['quota_owner'], 'ocr')
             response = requests.post(endpoint, headers=headers,
                 data={'model': model, 'optionalPayload': json.dumps(options)},
                 files={'file': (upload_name, io.BytesIO(upload_bytes), upload_mime)}, timeout=(15, 60), allow_redirects=False)
