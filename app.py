@@ -448,7 +448,8 @@ def create_app(config=None):
                 if not getattr(g, 'admin_id', None):
                     fail('此页面需要平台管理员权限。', 403)
                 return
-            if getattr(g, 'admin_id', None) and request.endpoint == 'index' and request.path == '/':
+            if (getattr(g, 'admin_id', None) and not getattr(g, 'teacher_id', None)
+                    and request.endpoint == 'index' and request.path == '/'):
                 from flask import redirect
                 return redirect('/admin')
             if not getattr(g, 'teacher_id', None):
@@ -839,6 +840,7 @@ def create_app(config=None):
     @app.get('/students/<int:record_id>')
     def index(record_id=None):
         return render_template('index.html', csrf_token=teacher_auth.csrf_token(app),
+                               can_open_admin=bool(getattr(g, 'admin_id', None)),
                                teacher_login_enabled=teacher_auth.auth_required(app),
                                settings_available=True,
                                tenant_mode=tenant_mode, teacher_name=getattr(g, 'teacher_name', ''),

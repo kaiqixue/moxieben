@@ -356,6 +356,7 @@ def register(app, db, stamp, submission_summaries):
             'admin.html',
             csrf_token=teacher_auth.csrf_token(app),
             admin_name=getattr(g, 'admin_name', '平台管理员'),
+            can_teach=bool(getattr(g, 'teacher_id', None)),
             practice_enabled=bool(app.config.get('PRACTICE_ENABLED')),
         )
 

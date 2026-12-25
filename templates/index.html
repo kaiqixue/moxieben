@@ -61,6 +61,7 @@
     <header class="topbar">
       <div class="breadcrumb" id="breadcrumb">工作台 / 英语智能批改</div>
       <div class="local-badge">
+        {% if can_open_admin %}<a class="btn small" href="/admin">管理后台</a>{% endif %}
         {% if tenant_mode %}<button class="btn small" id="site-feedback-open" type="button" aria-haspopup="dialog">反馈</button>{% endif %}
         <span class="privacy-dot"></span> {{ teacher_name if tenant_mode else '本地运行' }} <span class="avatar" aria-label="教师">师</span>
         {% if teacher_login_enabled %}

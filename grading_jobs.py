@@ -4,7 +4,7 @@ import json
 import threading
 
 from flask import abort, g, jsonify, request
-from teacher_auth import internal_post
+from teacher_auth import active_teaching_owner, internal_post
 
 
 def ai_review_summary(options):
@@ -392,8 +392,7 @@ class GradingJobs:
                     job = dict(found)
                     if self.tenant_mode:
                         g.teacher_id = job['owner_id']
-                        if not conn.execute('SELECT 1 FROM users WHERE id=? AND role=? AND disabled_at IS NULL',
-                                            (g.teacher_id, 'teacher')).fetchone():
+                        if not active_teaching_owner(conn, g.teacher_id):
                             raise ValueError('job owner unavailable')
                         self.row(conn, 'grading_jobs', job['id'])
                         if job.get('task_id'):

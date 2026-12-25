@@ -17,6 +17,12 @@ _INTERNAL_REQUEST = object()
 SESSION_SECONDS = 12 * 60 * 60
 
 
+def active_teaching_owner(conn, owner_id):
+    return conn.execute("""SELECT 1 FROM users WHERE id=? AND disabled_at IS NULL
+                           AND (role='teacher' OR (role='platform_admin' AND can_teach=1))""",
+                        (owner_id,)).fetchone() is not None
+
+
 def is_internal_request():
     return request.environ.get('moxieben.internal_request') is _INTERNAL_REQUEST
 
@@ -98,7 +104,8 @@ def register(app, db):
                 id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL CHECK(role IN ('teacher','platform_admin')),
-                disabled_at INTEGER);
+                disabled_at INTEGER,
+                can_teach INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS user_sessions (
                 digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 expires_at INTEGER NOT NULL);
@@ -115,6 +122,9 @@ def register(app, db):
                 digest TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
         ''')
 
+        if accounts and 'can_teach' not in {row[1] for row in conn.execute('PRAGMA table_info(users)')}:
+            conn.execute('ALTER TABLE users ADD COLUMN can_teach INTEGER NOT NULL DEFAULT 0')
+
     failed_attempts = deque()
     preview_attempts = deque()
     attempt_lock = threading.Lock()
@@ -125,7 +135,7 @@ def register(app, db):
         if not digest:
             return None
         with db() as conn:
-            query = ('''SELECT u.id,u.name,u.role FROM user_sessions s JOIN users u ON u.id=s.user_id
+            query = ('''SELECT u.id,u.name,u.role,u.can_teach FROM user_sessions s JOIN users u ON u.id=s.user_id
                         WHERE s.digest=? AND s.expires_at>? AND u.disabled_at IS NULL''' if accounts else
                      'SELECT 1 FROM teacher_sessions WHERE digest=? AND expires_at>?')
             return conn.execute(query, (digest, int(time.time()))).fetchone()
@@ -177,10 +187,8 @@ def register(app, db):
                 if type(owner_id) is not int or owner_id < 1:
                     abort(403, description='后台任务缺少教师身份。')
                 with db() as conn:
-                    owner = conn.execute('SELECT 1 FROM users WHERE id=? AND role=? AND disabled_at IS NULL',
-                                         (owner_id, 'teacher')).fetchone()
-                if owner is None:
-                    abort(403, description='后台任务的教师账号已失效。')
+                    if not active_teaching_owner(conn, owner_id):
+                        abort(403, description='后台任务的教师账号已失效。')
                 g.teacher_id = owner_id
             return
         user = actor()
@@ -197,6 +205,10 @@ def register(app, db):
             g.admin_id = user['id']
             g.admin_name = user['name']
             g.user_role = 'platform_admin'
+            if user['can_teach']:
+                g.teacher_id = user['id']
+                g.teacher_name = user['name']
+                g.can_teach = True
         if preview and request.endpoint != 'teacher_logout':
             if request.endpoint != 'account_preview':
                 abort(403, description='账号预览仅开放注册和登录。')
